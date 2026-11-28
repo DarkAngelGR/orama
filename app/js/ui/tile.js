@@ -52,10 +52,17 @@ function initials(name) {
   return String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 }
 
+const WIDE = { wide: true, land: true, episode: true };
+
+// A wide tile with no wide art left: the poster, shown whole rather than cropped.
+function posterInWide(item, kind) {
+  return !!WIDE[kind] && item.type !== 'person' && item.type !== 'episode' && !item.art;
+}
+
 function artFor(item, kind) {
   if (item.type === 'person') return item.thumb;
-  if (kind === 'wide' || kind === 'episode') {
-    if (item.type === 'episode') return item.thumb || item.art;
+  if (WIDE[kind]) {
+    if (item.type === 'episode') return item.thumb || item.grandparentArt || item.art;
     return item.art || item.thumb;
   }
   if (item.type === 'episode') return item.grandparentThumb || item.parentThumb || item.thumb;
@@ -141,6 +148,7 @@ export function fillTile(tile, item) {
   const path = artFor(item, kind);
   // The web layer is 1920x1080, so tile size is exactly the pixels we need.
   load(tile.img, server ? server.image(path, tile.size.w, tile.size.h) : '');
+  toggleClass(tile.img, 'fit', posterInWide(item, kind));
   setText(tile.ph, item.type === 'person' ? initials(item.title) : titleFor(item, kind));
 
   let p = progress(item);
