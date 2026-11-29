@@ -8,6 +8,14 @@ import { plexListingParams } from './filters.js';
 
 const SUPPORTED_HUB_TYPES = { movie: 1, show: 1, episode: 1, season: 1, mixed: 1, clip: 1 };
 
+function asCollection(d) {
+  if (!d) return null;
+  if (d.ratingKey) return d;
+  const key = String(d.key || '').split('/').filter(Boolean).pop();
+  if (!key) return null;
+  return { ratingKey: key, title: d.title || '', type: 'collection', thumb: d.thumb || '' };
+}
+
 export class Server {
   constructor({ uri, token, name, id, owned }) {
     this.owned = owned;
@@ -254,6 +262,21 @@ export class Server {
       (mc.Metadata || []).forEach(m => found.push(m));
     }
     return found;
+  }
+
+  async collections(sectionId) {
+    const mc = await this.get('/library/sections/' + sectionId + '/collections');
+    return (mc.Metadata || mc.Directory || []).map(asCollection).filter(Boolean);
+  }
+
+  async playlists() {
+    const mc = await this.get('/playlists', { playlistType: 'video' });
+    return (mc.Metadata || []).filter(p => p && p.ratingKey && (!p.playlistType || p.playlistType === 'video'));
+  }
+
+  async playlistItems(id) {
+    const mc = await this.get('/playlists/' + id + '/items');
+    return mc.Metadata || [];
   }
 
   // Which of these plex:// guids does this server hold?

@@ -131,7 +131,7 @@ export function rememberJellyfinUser(serverId, auth) {
 
 // --- translating items -------------------------------------------------------------
 
-const TYPES = { Movie: 'movie', Series: 'show', Season: 'season', Episode: 'episode', Trailer: 'clip', Video: 'clip', Person: 'person' };
+const TYPES = { Movie: 'movie', Series: 'show', Season: 'season', Episode: 'episode', Trailer: 'clip', Video: 'clip', Person: 'person', BoxSet: 'collection', Playlist: 'playlist' };
 const ms = t => (t ? Math.round(t / TICKS) : 0);
 const epoch = d => (d ? Math.floor(Date.parse(d) / 1000) : undefined);
 
@@ -214,6 +214,7 @@ export function toPlex(it) {
   const leaf = it.RecursiveItemCount || 0;
   const o = {
     ratingKey: it.Id, key: it.Id, type, title: it.Name || '', jellyfin: true,
+    mediaType: it.MediaType || '',
     year: it.ProductionYear, summary: it.Overview || '', tagline: (it.Taglines || [])[0] || '',
     contentRating: it.OfficialRating || '', duration: ms(it.RunTimeTicks),
     viewOffset: ms(ud.PlaybackPositionTicks) || undefined, viewCount: ud.Played ? 1 : 0,
@@ -419,6 +420,33 @@ export class JellyfinServer {
       EnableTotalRecordCount: true,
     }, extra) });
     return { total: r.TotalRecordCount || 0, items: plexList(r && r.Items) };
+  }
+
+  async collections(sectionId) {
+    const base = {
+      Recursive: true, IncludeItemTypes: 'BoxSet', SortBy: 'SortName', SortOrder: 'Ascending', Fields: LIST_FIELDS,
+    };
+    const scoped = await this.req(this.u('/Items'), { params: Object.assign({ ParentId: sectionId }, base) });
+    const items = plexList(scoped && scoped.Items);
+    if (items.length) return items;
+    // shortcut: a box set filed outside the library shows on every library, until the server says which one it belongs to
+    const all = await this.req(this.u('/Items'), { params: base });
+    return plexList(all && all.Items);
+  }
+
+  async playlists() {
+    const r = await this.req(this.u('/Items'), { params: {
+      Recursive: true, IncludeItemTypes: 'Playlist', MediaTypes: 'Video',
+      SortBy: 'SortName', SortOrder: 'Ascending', Fields: LIST_FIELDS,
+    } });
+    return plexList(r && r.Items).filter(p => {
+      const t = String(p.mediaType || '').toLowerCase();
+      return !t || t === 'video';
+    });
+  }
+
+  async playlistItems(id) {
+    return this.children(id);
   }
 
   // Plex's "first character" index for the letter jump: titles in A–Z order,

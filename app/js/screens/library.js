@@ -16,6 +16,8 @@ import { useAmbience } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
 import { enabled as kidsOn, filterItems, listingFilter } from '../util/kids.js';
 import { openItem, playItem } from '../nav.js';
+import * as router from '../router.js';
+import { pickRandom } from '../util/pick.js';
 import { error } from '../util/log.js';
 import { lettersIfCurrent } from '../util/shape.js';
 import { notice } from '../ui/notice.js';
@@ -341,6 +343,65 @@ export function LibraryScreen(section) {
     return decades.concat(years);
   }
 
+  function openBrowse(opts) {
+    router.pushAsync(() => import('./browse.js').then(m => m.BrowseScreen(Object.assign({ section }, opts))));
+  }
+
+  function openCollections() {
+    openBrowse({
+      title: 'Collections',
+      load: () => session.server.collections(section.key),
+      empty: 'No collections in ' + section.title,
+      onSelect: col => openBrowse({
+        title: col.title || 'Collection',
+        load: async () => {
+          const list = await session.server.children(col.ratingKey);
+          list.forEach(it => { if (it && !it.librarySectionID) it.librarySectionID = section.key; });
+          return filterItems(list, section.key);
+        },
+        empty: 'This collection is empty',
+        onSelect: openItem,
+      }),
+    });
+  }
+
+  function openPlaylists() {
+    openBrowse({
+      title: 'Playlists',
+      load: () => session.server.playlists(),
+      empty: 'No video playlists',
+      onSelect: pl => openBrowse({
+        title: pl.title || 'Playlist',
+        load: async () => {
+          const list = await session.server.playlistItems(pl.ratingKey);
+          list.forEach(it => { if (it && !it.librarySectionID) it.librarySectionID = section.key; });
+          return filterItems(list, section.key);
+        },
+        empty: 'This playlist is empty',
+        onSelect: openItem,
+      }),
+    });
+  }
+
+  // A random unwatched movie from the titles this library is already showing.
+  // shortcut: the first 200 matches; page further if a library needs a deeper draw.
+  async function surprise() {
+    const gen = generation;
+    setText(focusInfo, 'Picking a movie…');
+    try {
+      const res = await session.server.items(section.key, 0, 200, {
+        sort: SORTS[sortIndex].id, type: 1, unwatched: true, filters,
+      });
+      if (gen !== generation) return;
+      const pool = filterItems(res.items || [], section.key).filter(it => it && !it.viewCount);
+      const pick = pickRandom(pool);
+      if (!pick) setText(focusInfo, 'No unwatched movies match');
+      else { setText(focusInfo, ''); openItem(pick); }
+    } catch (e) {
+      if (gen === generation) setText(focusInfo, 'Couldn\'t pick a movie (' + (e.message || e) + ')');
+    }
+  }
+
   async function openFilters() {
     const gen = generation;
     if (!filterLists) {
@@ -349,14 +410,17 @@ export function LibraryScreen(section) {
         filterLists = await session.server.sectionFilters(section.key);
       } catch (e) {
         error('library filters failed', e);
-        if (gen === generation) setText(focusInfo, 'Couldn\'t load filters');
-        return;
+        filterLists = {};
       }
       if (gen !== generation) return;
     }
     const lists = filterLists || {};
     const mark = title => title ? ' · ' + title : '';
-    const opts = [];
+    const opts = [
+      { label: 'Collections', value: 'collections' },
+      { label: 'Playlists', value: 'playlists' },
+    ];
+    if (section.type !== 'show') opts.push({ label: 'Surprise me', value: 'surprise' });
     if (lists.genre && lists.genre.length) opts.push({ label: 'Genre' + mark(filters.genreTitle), value: 'genre' });
     if ((lists.year && lists.year.length) || (lists.decade && lists.decade.length)) {
       opts.push({ label: 'Year' + mark(filters.yearTitle || filters.decadeTitle), value: 'year' });
@@ -366,8 +430,11 @@ export function LibraryScreen(section) {
       opts.push({ label: 'Content rating' + mark(filters.contentRatingTitle), value: 'contentRating' });
     }
     if (hasActiveFilters(filters)) opts.push({ label: 'Clear filters', value: 'clear' });
-    if (!opts.length) { setText(focusInfo, 'This library has no filters'); return; }
+    if (items.length) setText(focusInfo, '');
     picker.open('Filter', opts, value => {
+      if (value === 'collections') { openCollections(); return; }
+      if (value === 'playlists') { openPlaylists(); return; }
+      if (value === 'surprise') { surprise(); return; }
       if (value === 'clear') {
         FILTER_KEYS.forEach(k => { filters[k] = undefined; });
         rememberFilters();

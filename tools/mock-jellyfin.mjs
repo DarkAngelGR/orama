@@ -46,6 +46,9 @@ const episode = (s, n) => ({
 const movies = MOVIES.map(movie);
 const shows = SHOWS.map(show);
 const all = new Map([...movies, ...shows].map(x => [x.Id, x]));
+all.set('box1', { Id: 'box1', Name: 'Harbor Stories' });
+all.set('box2', { Id: 'box2', Name: 'Signal Collection' });
+all.set('pl1', { Id: 'pl1', Name: 'Late Night' });
 const sources = id => [{
   Id: 'src' + id, Container: 'mkv', Bitrate: 18000000, Size: 9e9, Path: '/media/x.mkv', DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: -1,
   MediaStreams: [
@@ -135,6 +138,24 @@ location.href='/index.html';
   if (p === `/Users/${U}/Items/Latest`) return json(res, q.get('ParentId') === 'lib-s' ? shows : movies.slice(6, 20));
   if (p === `/Users/${U}/Items`) {
     const pid = q.get('ParentId') || '';
+    const types = q.get('IncludeItemTypes') || '';
+    if (types === 'BoxSet') {
+      const sets = [
+        { Id: 'box1', Name: 'Harbor Stories', Type: 'BoxSet', ProductionYear: 2018, ParentId: 'lib-m', ChildCount: 3, ImageTags: { Primary: 'p' }, Overview: SUMMARY },
+        { Id: 'box2', Name: 'Signal Collection', Type: 'BoxSet', ProductionYear: 2020, ParentId: 'lib-s', ChildCount: 2, ImageTags: { Primary: 'p' }, Overview: SUMMARY },
+      ];
+      const items = pid ? sets.filter(b => b.ParentId === pid) : sets;
+      return json(res, { Items: items, TotalRecordCount: items.length });
+    }
+    if (types === 'Playlist') {
+      const media = q.get('MediaTypes') || '';
+      const lists = [{ Id: 'pl1', Name: 'Late Night', Type: 'Playlist', MediaType: 'Video', ChildCount: 4, ImageTags: { Primary: 'p' }, Overview: SUMMARY }];
+      const items = media && media !== 'Video' ? [] : lists;
+      return json(res, { Items: items, TotalRecordCount: items.length });
+    }
+    if (pid === 'box1') return json(res, { Items: movies.slice(0, 3), TotalRecordCount: 3 });
+    if (pid === 'box2') return json(res, { Items: shows.slice(0, 2), TotalRecordCount: 2 });
+    if (pid === 'pl1') return json(res, { Items: movies.slice(3, 7), TotalRecordCount: 4 });
     // Detail → Top rated: every episode of the show, with a few scores.
     if (q.get('IncludeItemTypes') === 'Episode' && q.get('Recursive') === 'true' && /^s\d+$/.test(pid)) {
       const s = all.get(pid);
