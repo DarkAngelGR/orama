@@ -1,14 +1,39 @@
 // Search for subtitles, then ask the server to download the one the user picks.
 // Both the detail page and the player's track list use this. Back closes the
-// language list and the results list (the picker does that). A response that
-// arrives after the screen is gone is dropped.
+// language list, the results, and the "Searching…" / "Downloading…" row, and
+// that cancels the request. A newer track change, a hidden screen, or the end
+// of playback invalidates the same token so a late answer is never applied.
 import { notice, hideNotice } from './notice.js';
 import { languageLabel, subtitleSearchLanguages } from '../player/subprefs.js';
 import { streamsOf } from '../player/options.js';
-import { subtitleHitLabel, subtitleSearchError, newSubtitleStream } from '../plex/subtitles.js';
+import {
+  subtitleHitLabel, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
+  subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp,
+} from '../plex/subtitles.js';
 
-function delay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
+const op = createSearchOp();
+let stopHook = null;
+
+function delay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) {
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      reject(err);
+      return;
+    }
+    const t = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      const err = new Error('aborted');
+      err.name = 'AbortError';
+      reject(err);
+    };
+    if (signal) signal.addEventListener('abort', onAbort);
+  });
 }
 
 function partOf(item, mediaId) {
@@ -17,74 +42,124 @@ function partOf(item, mediaId) {
   return media && media.Part && media.Part[0];
 }
 
-async function waitForSubtitle(server, item, mediaId, before, language, still) {
-  for (let i = 0; i < 8; i++) {
-    await delay(i ? 1500 : 800);
-    if (!still()) return null;
-    try { server.invalidate(); } catch (e) { /* a server with no cache */ }
-    const full = await server.metadata(item.ratingKey);
-    if (!still()) return null;
-    const stream = newSubtitleStream(streamsOf(partOf(full, mediaId), 3), before, language);
-    if (stream) return { item: full, stream };
+async function waitForSubtitle(server, item, mediaId, itemId, before, language, still, signal) {
+  try {
+    for (let i = 0; i < 8; i++) {
+      await delay(i ? 1500 : 800, signal);
+      if (!still()) return null;
+      try { server.invalidate(); } catch (e) { /* a server with no cache */ }
+      const full = await server.metadata(itemId);
+      if (!still()) return null;
+      const merged = mergeRefreshedItem(item, full, mediaId);
+      const stream = newSubtitleStream(streamsOf(partOf(merged, mediaId), 3), before, language);
+      if (stream) return { item: merged, stream };
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return null;
+    throw e;
   }
   return null;
 }
 
-let searchGen = 0;
+// Drop whatever search is in flight. 'back' is the user; anything else is the
+// screen going away or a newer track/version choice.
+export function cancelSubtitleSearch(reason) {
+  op.invalidate();
+  const fn = stopHook;
+  stopHook = null;
+  if (fn) fn(reason || 'hide');
+}
 
-export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, alive, onAdded }) {
+export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, alive, onAdded, onCancel }) {
   if (!alive()) return;
+  cancelSubtitleSearch('replaced');
   if (!server || typeof server.searchSubtitles !== 'function' || typeof server.downloadSubtitle !== 'function') {
     notice('Subtitle search isn\'t available on this server', 6000);
     return;
   }
-  const gen = ++searchGen;
-  const still = () => alive() && gen === searchGen;
+  const run = op.start();
+  const itemId = subtitleItemId(item, (item.Media || []).find(m => mediaId != null && String(m.id) === String(mediaId)));
+  const still = () => alive() && op.current(run.token);
+  const signal = run.signal;
+
+  function closePicker() {
+    if (!picker) return;
+    picker.onClose = null;
+    if (picker.isOpen) picker.close();
+  }
+
+  // Retire this run. restore puts focus back on the subtitle row that opened it.
+  function finish(restore) {
+    if (!op.current(run.token)) return;
+    stopHook = null;
+    op.invalidate();
+    hideNotice();
+    closePicker();
+    if (restore && onCancel) onCancel();
+  }
+
+  stopHook = (reason) => {
+    hideNotice();
+    closePicker();
+    if (reason === 'back' && onCancel) onCancel();
+  };
+
+  const back = () => cancelSubtitleSearch('back');
   const langs = subtitleSearchLanguages(audioLang).map(l => ({ label: l.label, value: l.id, on: l.on }));
-  picker.open('Subtitle language', langs, code => { search(code); });
+  picker.open('Subtitle language', langs, code => { search(code); }, back);
+
+  function pending(title) {
+    if (!still()) return;
+    picker.open(title, [{ label: title, value: null }], back, back);
+  }
 
   async function search(code) {
     if (!still()) return;
-    notice('Searching for ' + languageLabel(code) + ' subtitles…', 30000);
+    const title = 'Searching for ' + languageLabel(code) + ' subtitles…';
+    pending(title);
     let hits;
     try {
-      hits = await server.searchSubtitles(item, code);
+      hits = await server.searchSubtitles(item, code, { signal, itemId });
     } catch (e) {
       if (!still()) return;
-      hideNotice();
+      finish(true);
       notice(subtitleSearchError(e), 8000);
       return;
     }
     if (!still()) return;
     hideNotice();
     if (!hits || !hits.length) {
+      finish(true);
       notice('No ' + languageLabel(code) + ' subtitles found', 6000);
       return;
     }
     picker.open(languageLabel(code) + ' subtitles', hits.map((hit, i) => ({
       label: subtitleHitLabel(hit), value: i,
-    })), i => { download(hits[i], code); });
+    })), i => { download(hits[i], code); }, back);
   }
 
   async function download(hit, code) {
     if (!still() || !hit) return;
-    notice('Downloading ' + languageLabel(code) + ' subtitles…', 70000);
+    const title = 'Downloading ' + languageLabel(code) + ' subtitles…';
+    pending(title);
     try {
-      const before = new Set(streamsOf(partOf(item, mediaId), 3).map(s => String(s.id)));
-      await server.downloadSubtitle(item, hit);
-      const found = await waitForSubtitle(server, item, mediaId, before, hit.language || code, still);
+      const before = externalSubtitleKeys(streamsOf(partOf(item, mediaId), 3));
+      await server.downloadSubtitle(item, hit, { signal, itemId });
+      const found = await waitForSubtitle(server, item, mediaId, itemId, before, hit.language || code, still, signal);
       if (!still()) return;
-      hideNotice();
       if (!found) {
-        notice('Downloaded. The server hasn\'t added the file yet. Try again in a minute.', 8000);
+        finish(true);
+        notice(subtitleDownloadUnconfirmed(), 8000);
         return;
       }
-      await onAdded(found);
-      if (!still()) return;
+      const applied = onAdded(found);
+      finish(false);
+      await applied;
+      if (!alive()) return;
       notice(languageLabel(code) + ' subtitles added', 5000);
     } catch (e) {
       if (!still()) return;
-      hideNotice();
+      finish(true);
       notice(subtitleSearchError(e), 8000);
     }
   }

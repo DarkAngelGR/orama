@@ -22,14 +22,15 @@ import {
 } from '../player/options.js';
 import { subtitleForcesConversion } from '../player/decide.js';
 import { ConfirmScreen } from './confirm.js';
-import { pickTracks, rememberShowTracks, showKeyOf, langsOf, rememberShowGenres, learnShowGenres } from '../player/tracks.js';
+import { pickTracks, rememberShowTracks, showKeyOf, langsOf, rememberShowGenres, learnShowGenres, SUBTITLE_OFF, plexSubtitleId } from '../player/tracks.js';
 import { ownsServer } from '../session.js';
 import { removeFromWatchlist } from '../plex/discover.js';
 import { notice, hideNotice } from '../ui/notice.js';
 import { enabled as kidsOn, allows as ratingAllows, read as kidsState, filterItems } from '../util/kids.js';
 import { pickRandom } from '../util/pick.js';
 import { subLang } from '../player/subprefs.js';
-import { openSubtitleSearch } from '../ui/subsearch.js';
+import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
+import { newSubtitleStream, externalSubtitleKeys, subtitleDownloadUnconfirmed } from '../plex/subtitles.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import * as lang from '../util/lang.js';
 
@@ -396,14 +397,18 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   function resetStreams() {
     const picked = pickTracks(choice.full, currentPart());
     choice.audioId = picked.audio ? picked.audio.id : undefined;
-    choice.subId = picked.sub ? picked.sub.id : 0;
+    choice.subId = picked.sub ? picked.sub.id : SUBTITLE_OFF;
+  }
+
+  function chosenSub(part) {
+    if (!part || choice.subId === SUBTITLE_OFF) return null;
+    return streamsOf(part, 3).find(x => x.id === choice.subId) || null;
   }
 
   function rememberPick() {
     const part = currentPart();
     const a = streamsOf(part, 2).find(x => x.id === choice.audioId);
-    const sub = choice.subId ? streamsOf(part, 3).find(x => x.id === choice.subId) : null;
-    rememberShowTracks(showKeyOf(choice.full), langsOf(a, sub));
+    rememberShowTracks(showKeyOf(choice.full), langsOf(a, chosenSub(part)));
   }
 
   async function prepareChoice() {
@@ -424,7 +429,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     await learnShowGenres(full, session.server);
     const now = target();
     if (!alive || !now || now.ratingKey !== t.ratingKey) return;
-    choice = { key: t.ratingKey, full, mediaIndex: rememberedVersion(full), audioId: undefined, subId: 0 };
+    choice = { key: t.ratingKey, full, mediaIndex: rememberedVersion(full), audioId: undefined, subId: SUBTITLE_OFF };
     if (!currentPart()) { choice = null; renderOptions(); return; }
     resetStreams();
     renderOptions();
@@ -449,7 +454,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       o.innerHTML = icon;
       h('span', 'opt-name', o).textContent = name;
       h('span', 'opt-value', o).textContent = value;
-      options.push({ el: o, open });
+      options.push({ el: o, open, name });
     };
     if (multiVersion) {
       add(icons.versions, 'Version', versionTitle(media) + '  (' + (choice.mediaIndex + 1) + ' of ' + choice.full.Media.length + ')', pickVersion);
@@ -462,10 +467,18 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     const texts = streamsOf(part, 3);
     if (part) {
-      const s = choice.subId ? texts.find(x => x.id === choice.subId) : null;
+      const s = chosenSub(part);
       add(icons.subtitles, 'Subtitles', s ? subtitleLabel(s) : 'Off', pickSubtitles);
     }
     optionIndex = Math.max(0, Math.min(optionIndex, options.length - 1));
+    renderFocus();
+  }
+
+  function focusOption(name) {
+    const i = options.findIndex(o => o.name === name);
+    if (i < 0) return;
+    zone = 'options';
+    optionIndex = i;
     renderFocus();
   }
 
@@ -474,7 +487,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   function saveStreams() {
     const part = currentPart();
     if (!part || part.id == null) return;
-    session.server.selectStreams(part.id, { audioStreamID: choice.audioId, subtitleStreamID: choice.subId || 0 });
+    session.server.selectStreams(part.id, { audioStreamID: choice.audioId, subtitleStreamID: plexSubtitleId(choice.subId) });
   }
 
   // Which file to play, when the server has more than one.
@@ -484,6 +497,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }));
     picker.open('Version', opts, i => {
       if (i === choice.mediaIndex) return;
+      cancelSubtitleSearch('replaced');
       choice.mediaIndex = i;
       rememberVersion(choice.full, i);
       resetStreams();
@@ -501,7 +515,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function pickAudio() {
     const opts = streamsOf(currentPart(), 2).map(s => ({ label: audioLabel(s), on: s.id === choice.audioId, value: s.id }));
-    picker.open('Audio', opts, id => { choice.audioId = id; saveStreams(); rememberPick(); renderOptions(); });
+    picker.open('Audio', opts, id => {
+      cancelSubtitleSearch('replaced');
+      choice.audioId = id; saveStreams(); rememberPick(); renderOptions();
+    });
   }
 
   function subConverts(s) {
@@ -516,7 +533,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function pickSubtitles() {
-    const opts = [{ label: 'Off', on: !choice.subId, value: 0 }]
+    const opts = [{ label: 'Off', on: choice.subId === SUBTITLE_OFF, value: SUBTITLE_OFF }]
       .concat(streamsOf(currentPart(), 3).map(s => ({
         label: subtitleLabel(s) + (subConverts(s) ? ' · converts' : ''),
         on: s.id === choice.subId, value: s.id,
@@ -528,6 +545,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     picker.open('Subtitles', opts, id => {
       if (id === 'bazarr') { findSubtitles(); return; }
       if (id === 'search') { searchServerSubtitles(); return; }
+      cancelSubtitleSearch('replaced');
       choice.subId = id; saveStreams(); rememberPick(); renderOptions();
     });
   }
@@ -543,6 +561,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       picker, server: session.server, item: t, mediaId: media && media.id,
       audioLang: lang.ofStream(audio),
       alive: () => alive && !!choice && choice.full && choice.full.ratingKey === t.ratingKey,
+      onCancel() { focusOption('Subtitles'); },
       onAdded(found) {
         const idx = (found.item.Media || []).findIndex(m => media && String(m.id) === String(media.id));
         if (idx >= 0) choice.mediaIndex = idx;
@@ -605,7 +624,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const server = session.server;
     notice('Downloading ' + langName(result.language) + ' subtitles…', 60000);
     try {
-      const before = new Set(streamsOf(currentPart(), 3).map(s => s.id));
+      const before = externalSubtitleKeys(streamsOf(currentPart(), 3));
       await watchlist.downloadSubtitle(token, index);
       await server.refresh(t.ratingKey);
       for (let tries = 0; tries < 10 && alive; tries++) {
@@ -615,8 +634,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         if (!alive || !choice || choice.key !== t.ratingKey || !full) return;
         const media = (full.Media || [])[choice.mediaIndex] || (full.Media || [])[0];
         const part = media && media.Part && media.Part[0];
-        const fresh = streamsOf(part, 3).find(s => !before.has(s.id) && lang.ofStream(s) === result.language) ||
-          streamsOf(part, 3).find(s => !before.has(s.id));
+        const fresh = newSubtitleStream(streamsOf(part, 3), before, result.language);
         if (fresh) {
           fullCache.set(t.ratingKey, full);
           choice.full = full;
@@ -628,7 +646,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           return;
         }
       }
-      notice('Downloaded. Your server hasn\'t picked the file up yet: check again in a minute.', 8000);
+      notice(subtitleDownloadUnconfirmed(), 8000);
     } catch (e) {
       error('subtitle download failed', e);
       notice(e.message || 'Download failed', 8000);
@@ -1198,7 +1216,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (action === 'back' && zone !== 'buttons') { zone = 'buttons'; renderFocus(); return true; }
       return false;
     },
-    onHide() { shownNow = false; themeMusic.stopSoon(); },
-    destroy() { alive = false; viewGen++; clearTimeout(epTimer); themeMusic.stopSoon(); },
+    onHide() { shownNow = false; themeMusic.stopSoon(); cancelSubtitleSearch('hide'); },
+    destroy() { alive = false; viewGen++; clearTimeout(epTimer); themeMusic.stopSoon(); cancelSubtitleSearch('hide'); },
   };
 }

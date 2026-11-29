@@ -113,13 +113,21 @@ export function langsOf(audio, sub) {
   return { audio: lang.ofStream(audio), sub: sub ? lang.ofStream(sub) : null, subForced: !!(sub && sub.forced) };
 }
 
+// Explicit "subtitles off". Jellyfin uses stream index 0 for a real track, so
+// off cannot be 0. Plex's selectStreams still wants 0; plexSubtitleId does that.
+export const SUBTITLE_OFF = -1;
+
+export function plexSubtitleId(id) {
+  return id == null || id === SUBTITLE_OFF ? 0 : id;
+}
+
 // { audio, sub, switched } where switched is the track the TV couldn't play
 // when another was chosen instead.
 export function pickTracks(item, part, { audioStreamID, subtitleStreamID, langs } = {}) {
   const audios = streamsOf(part, 2);
   const texts = streamsOf(part, 3);
   let audio = (audioStreamID != null && audios.find(s => s.id === audioStreamID)) || null;
-  let sub = subtitleStreamID === 0 ? null
+  let sub = subtitleStreamID === SUBTITLE_OFF ? null
     : (subtitleStreamID != null && texts.find(s => s.id === subtitleStreamID)) || undefined;
   const remembered = langs || showTracks(showKeyOf(item));
   const anime = !remembered && isAnime(item, part);

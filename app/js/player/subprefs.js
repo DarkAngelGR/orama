@@ -316,10 +316,12 @@ function sameClass(texts, sub) {
 
 // A Signs & Songs pick swapped for the full track in the same language.
 // Anything else keeps its class and only moves to a better text kind.
+// When the language has no full dialogue, the signs class still prefers text.
 function fullTrack(texts, sub) {
   if (!sub || !isSigns(sub)) return bestSub(sameClass(texts, sub), sub) || sub;
   const want = lang.ofStream(sub);
-  return bestSub(texts.filter(t => lang.ofStream(t) === want && !t.forced && !isSigns(t))) || sub;
+  const full = bestSub(texts.filter(t => lang.ofStream(t) === want && !t.forced && !isSigns(t)));
+  return full || bestSub(sameClass(texts, sub), sub) || sub;
 }
 
 // The subtitle to start with: `current` (Plex's pick) adjusted to the

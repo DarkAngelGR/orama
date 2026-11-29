@@ -1,6 +1,7 @@
 // Plex Media Server API, scoped to the features this client uses.
 import { request, withQuery, identity, unreadable } from './client.js';
-import { mapPlexSubtitleSearch, plexDownloadParams } from './subtitles.js';
+import { mapPlexSubtitleSearch, plexDownloadParams, subtitleItemId } from './subtitles.js';
+import { hlsCueBase, plexBurnQuery } from '../player/options.js';
 import { plexProfileExtra } from '../player/caps.js';
 import { hasPlayableMedia, matchMedia, mediaIds, playbackState } from './availability.js';
 import { asObj } from '../util/shape.js';
@@ -27,13 +28,13 @@ export class Server {
     this.cache = new Map();
   }
 
-  async get(path, params, { maxAge = 0, timeout } = {}) {
+  async get(path, params, { maxAge = 0, timeout, signal } = {}) {
     const key = withQuery(path, params);
     if (maxAge) {
       const hit = this.cache.get(key);
       if (hit && Date.now() - hit.t < maxAge) return hit.data;
     }
-    const json = await request(this.uri + path, { token: this.token, params, timeout });
+    const json = await request(this.uri + path, { token: this.token, params, timeout, signal });
     if (!asObj(json)) throw unreadable(this.uri + path);
     const data = json.MediaContainer || json;
     if (!asObj(data)) throw unreadable(this.uri + path);
@@ -362,11 +363,14 @@ export class Server {
       mediaIndex, partIndex: 0,
       protocol: 'hls', fastSeek: 1,
       directPlay: 0, directStream: forceVideo ? 0 : 1, directStreamAudio: 1,
-      offset: Math.floor(offsetMs / 1000),
+      // Whole seconds, matching hlsCueBase. The stream ids travel with the
+      // decision so PMS does not burn whatever selectStreams last stored.
+      offset: hlsCueBase(offsetMs, false) / 1000,
       videoQuality: 100, videoResolution: resolution, maxVideoBitrate: maxBitrate,
       // 'none' lets PMS copy the video. Picture tracks pass an id and burn.
       // Embedded text is fetched separately (embeddedTextUrls) and drawn here.
-      subtitles: subtitleStreamID ? 'burn' : 'none', subtitleSize: 100,
+      ...plexBurnQuery(audioStreamID, subtitleStreamID),
+      subtitleSize: 100,
       audioBoost: 100, location: 'lan', copyts: 1,
       session, 'X-Plex-Session-Identifier': session,
       'X-Plex-Client-Profile-Extra': extra,
@@ -377,16 +381,20 @@ export class Server {
   // On-demand subtitles. Search returns the normalized hits; download asks Plex
   // to save the one the user picked. Plex answers the download before the file
   // is in the library, so the caller re-reads the item.
-  searchSubtitles(item, language) {
-    return this.get('/library/metadata/' + item.ratingKey + '/subtitles', {
+  searchSubtitles(item, language, opts) {
+    const o = opts || {};
+    const id = o.itemId || subtitleItemId(item);
+    return this.get('/library/metadata/' + id + '/subtitles', {
       language, hearingImpaired: 0, forced: 0,
-    }, { timeout: 25000 }).then(mapPlexSubtitleSearch);
+    }, { timeout: 25000, signal: o.signal }).then(mapPlexSubtitleSearch);
   }
 
-  downloadSubtitle(item, result) {
+  downloadSubtitle(item, result, opts) {
+    const o = opts || {};
+    const id = o.itemId || subtitleItemId(item);
     // 2xx is enough. PMS often answers this PUT with an empty body or XML.
-    return request(this.uri + '/library/metadata/' + item.ratingKey + '/subtitles', {
-      method: 'PUT', token: this.token, timeout: 60000, raw: true,
+    return request(this.uri + '/library/metadata/' + id + '/subtitles', {
+      method: 'PUT', token: this.token, timeout: 60000, raw: true, signal: o.signal,
       params: plexDownloadParams(result),
     });
   }

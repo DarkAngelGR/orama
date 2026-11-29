@@ -83,11 +83,21 @@ export function asTimeout(e) {
   return err;
 }
 
-export async function request(url, { method = 'GET', token, params, timeout = 15000, body, raw } = {}) {
+// Stop our timeout controller when the caller's signal aborts. Returns a detach.
+export function linkAbort(ctrl, signal) {
+  if (!ctrl || !signal) return () => {};
+  const onAbort = () => ctrl.abort();
+  if (signal.aborted) ctrl.abort();
+  else signal.addEventListener('abort', onAbort);
+  return () => signal.removeEventListener('abort', onAbort);
+}
+
+export async function request(url, { method = 'GET', token, params, timeout = 15000, body, raw, signal } = {}) {
   const headers = Object.assign({ Accept: 'application/json' }, identity());
   if (token) headers['X-Plex-Token'] = token;
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
+  const detach = linkAbort(ctrl, signal);
   const full = withQuery(url, params);
   try {
     const res = await fetch(full, { method, headers, body, signal: ctrl ? ctrl.signal : undefined });
@@ -98,5 +108,6 @@ export async function request(url, { method = 'GET', token, params, timeout = 15
     throw asTimeout(e);
   } finally {
     clearTimeout(timer);
+    detach();
   }
 }

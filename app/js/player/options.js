@@ -4,12 +4,50 @@ import * as store from '../util/store.js';
 
 export const TEXT_SUBS = { srt: 1, subrip: 1, ass: 1, ssa: 1, mov_text: 1, vtt: 1, webvtt: 1, smi: 1 };
 
+// Plex's start URL floors to whole seconds. Jellyfin StartTimeTicks does not.
+// Lives here so the server clients can share it without importing the player.
+export function hlsCueBase(offsetMs, jellyfin) {
+  const ms = Math.max(0, Math.floor(Number(offsetMs) || 0));
+  return jellyfin ? ms : Math.floor(ms / 1000) * 1000;
+}
+
+export function jellyfinStartTicks(offsetMs) {
+  return Math.floor(Math.max(0, Number(offsetMs) || 0)) * 10000;
+}
+
+// The play URL has to carry the same origin the cue clock uses.
+export function withJellyfinStart(url, offsetMs) {
+  const ticks = String(jellyfinStartTicks(offsetMs));
+  const u = String(url || '');
+  if (/[?&]StartTimeTicks=\d+/i.test(u)) return u.replace(/([?&]StartTimeTicks=)\d+/i, '$1' + ticks);
+  return u + (u.indexOf('?') < 0 ? '?' : '&') + 'StartTimeTicks=' + ticks;
+}
+
+// audioStreamID and subtitleStreamID belong on the Plex start URL.
+// subtitleStreamID 0 is a real stream index, so only null/undefined means "do not burn".
+export function plexBurnQuery(audioStreamID, subtitleStreamID) {
+  const burn = subtitleStreamID != null;
+  return {
+    audioStreamID: audioStreamID != null ? audioStreamID : undefined,
+    subtitleStreamID: burn ? subtitleStreamID : undefined,
+    subtitles: burn ? 'burn' : 'none',
+  };
+}
+
+// Jellyfin gives embedded and external text the same .srt delivery key.
+// `external` is the real flag; a Plex sidecar is external because it has a key.
+export function isExternalSub(s) {
+  if (!s) return false;
+  if (s.external != null) return !!s.external;
+  return !!s.key;
+}
+
 // Lower is better: an external text file, then text inside the video, then a
 // picture track (PGS, VobSub, DVB). Picture codecs are not in TEXT_SUBS.
 export function textSubRank(s) {
-  if (s && s.key && TEXT_SUBS[String(s.codec || '').toLowerCase()]) return 0;
-  if (s && s.index != null && !s.key && TEXT_SUBS[String(s.codec || '').toLowerCase()]) return 1;
-  return 2;
+  const codec = String(s && s.codec || '').toLowerCase();
+  if (!s || !TEXT_SUBS[codec]) return 2;
+  return isExternalSub(s) ? 0 : 1;
 }
 
 export function streamsOf(part, type) {
@@ -25,8 +63,9 @@ export function subtitleLabel(s) {
   // The track's own name tells same-language tracks apart ("Full Subtitles",
   // "Signs & Songs").
   if (title && s.title && title.toLowerCase().indexOf(s.title.toLowerCase()) < 0) title += ' · ' + s.title;
-  const kind = (s.codec || '').toUpperCase() + (s.key ? ' · external' : '');
-  return title ? title + (s.key ? ' · external' : '') : kind || 'Subtitle';
+  const external = isExternalSub(s);
+  const kind = (s.codec || '').toUpperCase() + (external ? ' · external' : '');
+  return title ? title + (external ? ' · external' : '') : kind || 'Subtitle';
 }
 
 // "Original" plays the file as-is (direct play when the TV can decode it).

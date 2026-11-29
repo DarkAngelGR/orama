@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   mapPlexSubtitleSearch, mapJellyfinSubtitleSearch, plexDownloadParams,
-  subtitleHitLabel, subtitleSearchError, newSubtitleStream,
+  subtitleHitLabel, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
+  subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp,
 } from '../app/js/plex/subtitles.js';
 import { iso3 } from '../app/js/util/lang.js';
 
@@ -50,13 +51,39 @@ test('subtitle search errors and the new stream after a download', () => {
   assert.equal(iso3('eng'), 'eng');
   assert.equal(iso3('gre'), 'ell');
 
-  const before = new Set(['1', '2']);
+  const ext = over => Object.assign({ streamType: 3, external: true, codec: 'srt', title: 'old', languageCode: 'eng' }, over);
+  const before = externalSubtitleKeys([
+    ext({ id: 1, file: '/a.srt', title: 'old' }),
+    { id: 2, streamType: 3, codec: 'srt', index: 0, external: false, languageCode: 'eng', key: '/Videos/1/s/Subtitles/0/Stream.srt' },
+  ]);
   const streams = [
-    { id: 1, streamType: 3, languageCode: 'eng' },
-    { id: 3, streamType: 3, languageCode: 'ell' },
-    { id: 4, streamType: 3, languageCode: 'eng' },
+    ext({ id: 9, file: '/a.srt', title: 'old' }),
+    { id: 8, streamType: 3, codec: 'srt', index: 7, external: false, languageCode: 'eng', key: '/Videos/1/s/Subtitles/7/Stream.srt' },
+    ext({ id: 4, file: '/new.srt', title: 'Movie', languageCode: 'eng' }),
+    ext({ id: 5, file: '/el.srt', title: 'Movie', languageCode: 'ell' }),
   ];
   assert.equal(newSubtitleStream(streams, before, 'en').id, 4);
-  assert.equal(newSubtitleStream(streams, before, 'ja').id, 3);
-  assert.equal(newSubtitleStream([{ id: 1 }], before, 'en'), null);
+  assert.equal(newSubtitleStream(streams, before, 'el').id, 5);
+  assert.equal(newSubtitleStream(streams, before, 'ja'), null);
+  assert.equal(newSubtitleStream(streams, before, '').id, 4);
+  assert.equal(subtitleDownloadUnconfirmed().indexOf('Downloaded') < 0, true);
+
+  const current = { ratingKey: 'movie', Media: [{ id: 'src', Part: [{ id: 'src' }] }] };
+  const refreshed = { ratingKey: 'version-9', jellyfin: true, Media: [{ id: 'src', Part: [{ id: 'src', Stream: [{ id: 3 }] }] }] };
+  const merged = mergeRefreshedItem(current, refreshed, 'src');
+  assert.equal(merged.ratingKey, 'movie');
+  assert.equal(merged.Media[0].Part[0].Stream[0].id, 3);
+  assert.equal(mergeRefreshedItem(current, { ratingKey: 'movie', Media: [] }, 'src').ratingKey, 'movie');
+  assert.equal(subtitleItemId({ ratingKey: 'movie' }, { Part: [{ sourceItemId: 'version-9' }] }), 'version-9');
+  assert.equal(subtitleItemId({ ratingKey: 'movie' }, null), 'movie');
+
+  const op = createSearchOp();
+  const first = op.start();
+  const second = op.start();
+  assert.equal(first.signal.aborted, true);
+  assert.equal(op.current(first.token), false);
+  assert.equal(op.current(second.token), true);
+  op.invalidate();
+  assert.equal(second.signal.aborted, true);
+  assert.equal(op.current(second.token), false);
 });

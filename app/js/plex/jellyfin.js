@@ -5,7 +5,7 @@
 //
 // Routes are the long-standing /Users/{userId}/... ones, which Jellyfin 10.8
 // and every later version answer.
-import { withQuery, HttpError, readJson, asTimeout } from './client.js';
+import { withQuery, HttpError, readJson, asTimeout, linkAbort } from './client.js';
 import { clientId } from './client.js';
 import { VERSION } from '../config.js';
 import { isWebOS } from '../platform/tizen.js';
@@ -16,7 +16,8 @@ import { asList, asObj } from '../util/shape.js';
 import { listingFilter } from '../util/kids.js';
 import { jellyfinListingParams } from './filters.js';
 import { iso3 } from '../util/lang.js';
-import { mapJellyfinSubtitleSearch } from './subtitles.js';
+import { mapJellyfinSubtitleSearch, subtitleItemId } from './subtitles.js';
+import { withJellyfinStart } from '../player/options.js';
 
 const TICKS = 10000; // Jellyfin counts time in 100 ns ticks; Plex in ms
 
@@ -27,9 +28,10 @@ function authHeader(token) {
 }
 
 // fetch with Jellyfin's auth header, a timeout, and JSON in/out.
-export async function jfRequest(base, path, { method = 'GET', token, params, body, timeout = 15000, raw } = {}) {
+export async function jfRequest(base, path, { method = 'GET', token, params, body, timeout = 15000, raw, signal } = {}) {
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
+  const detach = linkAbort(ctrl, signal);
   const url = withQuery(base.replace(/\/+$/, '') + path, params);
   const headers = { Accept: 'application/json', 'X-Emby-Authorization': authHeader(token) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -45,6 +47,7 @@ export async function jfRequest(base, path, { method = 'GET', token, params, bod
     throw asTimeout(e);
   } finally {
     clearTimeout(timer);
+    detach();
   }
 }
 
@@ -174,9 +177,14 @@ function streamOf(itemId, src, s) {
   if (type === 2) { out.channels = s.Channels; out.audioChannelLayout = s.ChannelLayout; }
   // Text subtitles (embedded or not): Jellyfin hands them out as .srt, and Orama
   // draws them itself. Picture subtitles (PGS, VobSub) get burned in instead.
-  if (type === 3 && s.IsTextSubtitleStream !== false && !/pgs|dvd|dvb|vobsub/.test(codec)) {
-    out.key = '/Videos/' + itemId + '/' + src.Id + '/Subtitles/' + s.Index + '/Stream.srt';
-    out.codec = 'srt';
+  // `external` stays separate: both kinds get an .srt key, and ranking needs the flag.
+  if (type === 3) {
+    out.external = !!s.IsExternal;
+    if (s.Path) out.file = s.Path;
+    if (s.IsTextSubtitleStream !== false && !/pgs|dvd|dvb|vobsub/.test(codec)) {
+      out.key = '/Videos/' + itemId + '/' + src.Id + '/Subtitles/' + s.Index + '/Stream.srt';
+      out.codec = 'srt';
+    }
   }
   return out;
 }
@@ -190,7 +198,7 @@ function mediaOf(it) {
       id: src.Id, container, videoCodec: v.codec || '', title: (it.MediaSources || []).length > 1 ? src.Name || '' : '', bitrate: src.Bitrate ? Math.round(src.Bitrate / 1000) : 0,
       width: v.width, height: v.height, videoResolution: resolution(v.width || 0, v.height || 0),
       Part: [{
-        id: src.Id, itemId: it.Id, container, size: src.Size, file: src.Path || '',
+        id: src.Id, itemId: it.Id, sourceItemId: src.ItemId || it.Id, container, size: src.Size, file: src.Path || '',
         trickplay: (it.Trickplay || {})[src.Id] || null,
         key: '/Videos/' + it.Id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(src.Id),
         Stream: streams,
@@ -718,16 +726,20 @@ export class JellyfinServer {
   // Remote subtitle providers (Open Subtitles and the like). The language is
   // the 3-letter code Jellyfin expects. Download is POST of the result id;
   // the caller re-reads the item for the new stream.
-  searchSubtitles(item, language) {
+  searchSubtitles(item, language, opts) {
+    const o = opts || {};
     const code = iso3(language);
-    return this.req('/Items/' + encodeURIComponent(item.ratingKey) + '/RemoteSearch/Subtitles/' + encodeURIComponent(code), { timeout: 25000 })
+    const itemId = o.itemId || subtitleItemId(item);
+    return this.req('/Items/' + encodeURIComponent(itemId) + '/RemoteSearch/Subtitles/' + encodeURIComponent(code), { timeout: 25000, signal: o.signal })
       .then(mapJellyfinSubtitleSearch);
   }
 
-  downloadSubtitle(item, result) {
+  downloadSubtitle(item, result, opts) {
+    const o = opts || {};
     const id = (result && (result.id || result.key)) || '';
-    return this.req('/Items/' + encodeURIComponent(item.ratingKey) + '/RemoteSearch/Subtitles/' + encodeURIComponent(id), {
-      method: 'POST', timeout: 60000,
+    const itemId = o.itemId || subtitleItemId(item);
+    return this.req('/Items/' + encodeURIComponent(itemId) + '/RemoteSearch/Subtitles/' + encodeURIComponent(id), {
+      method: 'POST', timeout: 60000, signal: o.signal,
     });
   }
 
@@ -777,6 +789,9 @@ export class JellyfinServer {
     ].concat(subtitleStreamID != null ? [{ streamType: 3, decision: 'burn' }] : []) }] }] }] };
     let url = this.uri + src.TranscodingUrl;
     if (!/[?&]api_key=/i.test(url)) url += (url.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + encodeURIComponent(this.token);
+    // PlaybackInfo's StartTimeTicks is not always copied onto the play URL.
+    // Without it the stream starts at 0 while the cue clock is at the resume point.
+    url = withJellyfinStart(url, offsetMs);
     return { url, decision };
   }
 
