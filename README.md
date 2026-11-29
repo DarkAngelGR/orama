@@ -130,6 +130,8 @@ decoder do the work, so your server barely notices you're watching.
 - **Live library:** scans and downloads show up on Home as they happen, and a new arrival is
   marked ready to watch.
 - **Delete** a title from its page (server owner only), and from Sonarr or Radarr too.
+- **Server**, for the owner: the health of the media server, what's downloading and what
+  needs an update, with a few safe actions. Powered by MediaDash.
 
 #### The household
 - **Profiles:** Plex Home users with PINs and an optional *Who's watching?* at start; on
@@ -335,6 +337,8 @@ automatically. It adds:
 - **Updates:** new Orama releases installed on a Samsung TV from **Settings › Updates**, or from
   its web page on your phone.
 
+The owner's **Server** screen is powered by MediaDash on the same machine (port 8765).
+
 It replaces the separate Watchlist Sync and Orama installer, and TVs that look for either keep
 working.
 
@@ -371,7 +375,7 @@ repaint on the TV's CPU, so it became a 2×2-pixel WebGL texture that the GPU st
 
 ```
 app/            the TV app (plain ES modules, no framework)
-  js/screens/   home, library, detail, player, search, settings, watchlist…
+  js/screens/   home, library, detail, player, search, settings, server, watchlist…
   js/player/    track, version and quality choices, subtitles, seek previews
   js/ui/        rows, grids, tiles, pickers, image loader, backdrop, theme music
   js/plex/      plex.tv sign-in, Plex Media Server, Jellyfin, Discover, Orama Server, updates

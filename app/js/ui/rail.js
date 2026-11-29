@@ -4,6 +4,7 @@
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import * as icons from './icons.js';
 import { session } from '../session.js';
+import * as mediadash from '../plex/mediadash.js';
 
 export const MARK_SVG = '<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg>';
 
@@ -42,8 +43,11 @@ export function Rail(parent, { current, onActivate }) {
   const serverEl = h('div', 'rail-server', who);
 
   let items = [];
+  let sections = [];
   let index = 0;
   let open = false;
+  let showServer = mediadash.shownNow();
+  let visGen = 0;
 
   function paintWho() {
     const user = (session.user && (session.user.title || session.user.username)) || '';
@@ -74,25 +78,57 @@ export function Rail(parent, { current, onActivate }) {
     scroll();
   }
 
-  function setSections(sections) {
+  function paint() {
+    const keep = open && items[index] ? items[index].id : '';
     list.innerHTML = '';
+    const tail = [{ id: 'watchlist', label: 'Watchlist', icon: icons.bookmark }];
+    if (showServer) tail.push({ id: 'server', label: 'Server', icon: icons.server });
+    tail.push({ id: 'search', label: 'Search', icon: icons.search }, { id: 'settings', label: 'Settings', icon: icons.gear });
     items = [{ id: 'home', label: 'Home', icon: icons.home }]
-      .concat((sections || []).map(s => ({ id: 'section', label: s.title, icon: iconFor(s), section: s })))
-      .concat([
-        { id: 'watchlist', label: 'Watchlist', icon: icons.bookmark },
-        { id: 'search', label: 'Search', icon: icons.search },
-        { id: 'settings', label: 'Settings', icon: icons.gear },
-      ]);
+      .concat(sections.map(s => ({ id: 'section', label: s.title, icon: iconFor(s), section: s })))
+      .concat(tail);
     const cur = items.findIndex(isCurrent);
-    index = cur >= 0 ? cur : 0;
+    const kept = keep ? items.findIndex(n => n.id === keep) : -1;
+    index = open && kept >= 0 ? kept : (cur >= 0 ? cur : 0);
     items.forEach(n => {
       n.el = h('div', 'rail-row', list);
       const ic = h('div', 'rail-ic', n.el);
       ic.innerHTML = n.icon;
+      if (n.id === 'server') paintDot(ic);
       const lab = h('span', 'rail-label', n.el);
       lab.textContent = n.label;
     });
     render();
+  }
+
+  function paintDot(ic) {
+    const mark = mediadash.levelMark();
+    if (!mark) return;
+    h('i', 'rail-dot' + (mark === 'bad' ? ' bad' : ''), ic || undefined);
+  }
+
+  function paintServer() {
+    const on = mediadash.shownNow();
+    if (on !== showServer) { showServer = on; paint(); return; }
+    const row = items.find(n => n.id === 'server');
+    const ic = row && row.el.querySelector('.rail-ic');
+    if (!ic) return;
+    const old = ic.querySelector('.rail-dot');
+    if (old) old.remove();
+    paintDot(ic);
+  }
+
+  function setSections(next) {
+    sections = next || [];
+    showServer = mediadash.shownNow();
+    paint();
+    const gen = ++visGen;
+    mediadash.ensureShown().then(on => {
+      if (gen !== visGen) return;
+      if (on === showServer) { paintServer(); return; }
+      showServer = on;
+      paint();
+    });
   }
 
   function openRail() {
@@ -125,5 +161,5 @@ export function Rail(parent, { current, onActivate }) {
   paintWho();
   setSections([]);
 
-  return { el, setSections, openRail, closeRail, onKey, isOpen: () => open, paintWho };
+  return { el, setSections, openRail, closeRail, onKey, isOpen: () => open, paintWho, paintServer };
 }
