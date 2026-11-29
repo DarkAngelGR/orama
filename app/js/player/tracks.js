@@ -10,7 +10,7 @@
 // same language that it can play, so nothing has to be converted.
 import * as store from '../util/store.js';
 import * as lang from '../util/lang.js';
-import { streamsOf, forceDirect, audioExtras } from './options.js';
+import { streamsOf, forceDirect, audioExtras, textSubRank } from './options.js';
 import { preferredSub, animeSub, isSigns, audioPref } from './subprefs.js';
 import { isWebOS } from '../platform/tizen.js';
 import { LG_AUDIO } from './caps.js';
@@ -139,9 +139,13 @@ export function pickTracks(item, part, { audioStreamID, subtitleStreamID, langs 
       preferredSub(texts, texts.find(s => s.selected) || null);
     if (remembered && remembered.sub === null) sub = null;
     else if (remembered && remembered.sub) {
-      const same = texts.filter(s => lang.ofStream(s) === remembered.sub)
-        .sort((a, b) => isSigns(a) - isSigns(b));       // full dialogue before Signs & Songs
-      sub = same.find(s => !!s.forced === !!remembered.subForced) || same[0] || sub;
+      const same = texts.filter(s => lang.ofStream(s) === remembered.sub);
+      const matching = same.filter(s => !!s.forced === !!remembered.subForced);
+      // Forced flag first, then full dialogue, then external text over text
+      // inside the video over a picture track.
+      const pool = (matching.length ? matching : same).slice();
+      pool.sort((a, b) => (isSigns(a) - isSigns(b)) || (textSubRank(a) - textSubRank(b)));
+      sub = pool[0] || sub;
     }
   }
   let switched = null;

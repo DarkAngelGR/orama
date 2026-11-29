@@ -46,6 +46,22 @@ export function playbackMode({ quality, media, audio, sub, forced, refused }) {
   return directOk && subsOk ? 'direct' : 'hls';
 }
 
+// Picture subtitles have to be burned into the picture. Text, including text
+// inside the file, is drawn by Orama, so a conversion for audio, quality, a
+// refused file or Dolby Vision can still copy the video.
+export function shouldBurnSubtitle(sub) {
+  return !!sub && !isSidecarText(sub) && !isEmbeddedText(sub);
+}
+
+// True only when this picture track is what forces a conversion. A file that
+// already has to convert (quality cap, audio, Dolby Vision, a refused file)
+// does not get the tag, and neither does Force direct play.
+export function subtitleForcesConversion(sub, ctx) {
+  if (!shouldBurnSubtitle(sub)) return false;
+  const rest = Object.assign({}, ctx, { sub: null });
+  return playbackMode(rest) === 'direct' && playbackMode(Object.assign({}, rest, { sub })) === 'hls';
+}
+
 // offset null/undefined means "resume from the server". 0 is a real start.
 export function resumeAt(offset, viewOffset) {
   return offset == null ? (viewOffset || 0) : offset;

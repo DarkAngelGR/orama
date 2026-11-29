@@ -11,7 +11,9 @@ const {
   playbackMode, audioDirectOk, resumeAt, openIsStale, nextSeekCount, seekStepMs, clampSeek,
   markerAt, isFinalCredits, skipTarget, chosenMedia, preloadedUsable, matchTextTrack,
   replacementSub, nextSubtitle, togetherNeedsSeek, isEmbeddedText, isSidecarText,
+  shouldBurnSubtitle, subtitleForcesConversion,
 } = await import('../app/js/player/decide.js');
+const { pickTracks } = await import('../app/js/player/tracks.js');
 const { set: storeSet } = await import('../app/js/util/store.js');
 
 const original = { id: 'original' };
@@ -160,6 +162,52 @@ test('version, resume-from-cache, and subtitle track choice', () => {
   assert.equal(nextSubtitle([en], null, el), en);
   assert.equal(nextSubtitle([{ id: 1 }, { id: 2, selected: true }], null, null).id, 2);
   assert.equal(nextSubtitle([], null, null), null);
+});
+
+test('text subtitles are preferred, and only picture tracks are burned', () => {
+  const eng = (over) => Object.assign({ streamType: 3, languageCode: 'eng', forced: false }, over);
+  const pgs = eng({ id: 1, codec: 'pgs', index: 0, selected: true });
+  const embedded = eng({ id: 2, codec: 'srt', index: 1 });
+  const sidecar = eng({ id: 3, codec: 'srt', index: 2, key: '/library/streams/3' });
+  const signs = eng({ id: 4, codec: 'srt', index: 3, key: '/library/streams/4', title: 'Signs & Songs' });
+  const forcedPic = eng({ id: 5, codec: 'pgs', index: 4, forced: true });
+  const forcedText = eng({ id: 6, codec: 'srt', index: 5, key: '/library/streams/6', forced: true });
+  const audio = { streamType: 2, id: 9, codec: 'aac', languageCode: 'eng', selected: true };
+  const item = { type: 'movie', ratingKey: 't1' };
+  const withStreams = (...subs) => ({ Stream: [audio].concat(subs) });
+
+  storeSet('subLang', undefined);
+  storeSet('langByProfile', undefined);
+  assert.equal(pickTracks(item, withStreams(pgs, embedded, sidecar, signs)).sub.id, sidecar.id);
+  storeSet('subLang', 'en');
+  assert.equal(pickTracks(item, withStreams(pgs, embedded, signs, sidecar)).sub.id, sidecar.id);
+  assert.equal(pickTracks(item, withStreams(pgs, embedded)).sub.id, embedded.id);
+  assert.equal(pickTracks(item, withStreams(forcedPic, forcedText, sidecar), { langs: { sub: 'en', subForced: true } }).sub.id, forcedText.id);
+  assert.equal(pickTracks(item, withStreams(forcedPic, sidecar), { langs: { sub: 'en', subForced: true } }).sub.id, forcedPic.id);
+  assert.equal(pickTracks(item, withStreams(pgs, sidecar), { subtitleStreamID: pgs.id }).sub.id, pgs.id);
+  assert.equal(pickTracks(item, withStreams(pgs, sidecar), { subtitleStreamID: 0 }).sub, null);
+
+  const anime = { type: 'movie', ratingKey: 't2', Genre: [{ tag: 'Anime' }] };
+  const ja = { streamType: 2, id: 8, codec: 'aac', languageCode: 'jpn', selected: true };
+  const elPic = { streamType: 3, id: 20, codec: 'pgs', index: 0, languageCode: 'ell' };
+  const elText = { streamType: 3, id: 21, codec: 'srt', index: 1, key: '/el.srt', languageCode: 'ell' };
+  storeSet('subLang', undefined);
+  assert.equal(pickTracks(anime, { Stream: [ja, elPic, elText] }).sub.id, elText.id);
+
+  const jellyfinText = { id: 30, codec: 'srt', index: 3, key: '/Videos/1/src/Subtitles/3/Stream.srt' };
+  assert.equal(shouldBurnSubtitle(null), false);
+  assert.equal(shouldBurnSubtitle(sidecar), false);
+  assert.equal(shouldBurnSubtitle(embedded), false);
+  assert.equal(shouldBurnSubtitle(jellyfinText), false);
+  assert.equal(shouldBurnSubtitle(pgs), true);
+  const ctx = { quality: original, media: file, audio: aac, forced: false, refused: false };
+  assert.equal(subtitleForcesConversion(pgs, ctx), true);
+  assert.equal(subtitleForcesConversion(sidecar, ctx), false);
+  assert.equal(subtitleForcesConversion(embedded, ctx), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { quality: capped })), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { audio: dts })), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { forced: true })), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { refused: true })), false);
 });
 
 test('Watch Together jumps only when the friend is far enough', () => {
