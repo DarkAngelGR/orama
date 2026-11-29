@@ -7,7 +7,8 @@ import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { createPlayer } from '../platform/player.js';
 import { setScreenSaver, supports4K } from '../platform/tizen.js';
 import { session } from '../session.js';
-import { playbackBlocked } from '../util/kids.js';
+import { playbackBlocked, filterItems } from '../util/kids.js';
+import { pickRandom, unseen } from '../util/pick.js';
 import { clock, episodeLabel, uuid } from '../util/format.js';
 import * as icons from '../ui/icons.js';
 import { showLogo } from '../ui/logo.js';
@@ -73,7 +74,7 @@ function background(on) {
   downloads.pause(!on);
 }
 
-export function PlayerScreen(initial, { offset = null, quality: qualityId, mediaIndex, audioStreamID, subtitleStreamID, langs, together = null, full: preloaded = null } = {}) {
+export function PlayerScreen(initial, { offset = null, quality: qualityId, mediaIndex, audioStreamID, subtitleStreamID, langs, together = null, full: preloaded = null, shuffle = null } = {}) {
   const playAt = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
   let playSent = false;
   const el = h('div', 'screen player');
@@ -196,6 +197,15 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let thumbIdx = -1;
   let thumbUrl = '';
   let neighbors = { prev: null, next: null }; // episodes before and after this one
+  // Shuffle: the next episode is a random one from this show that this
+  // session has not played yet, carried across up-next.
+  let shuffleState = null;
+  if (shuffle && shuffle.showKey) {
+    const played = (shuffle.played || []).map(String);
+    const id = String(initial.ratingKey || '');
+    if (id && played.indexOf(id) < 0) played.push(id);
+    shuffleState = { showKey: String(shuffle.showKey), played };
+  }
   const playSession = uuid();
   let buffering = false;
   // Watch Together (plex/together.js): { room, uri, host }.
@@ -1236,6 +1246,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   // --- Ending -----------------------------------------------------------
 
+  async function nextShuffle() {
+    if (!shuffleState) return null;
+    const eps = await session.server.episodes(shuffleState.showKey);
+    const pool = unseen(filterItems(eps).filter(e => e && e.type === 'episode'), shuffleState.played);
+    return pickRandom(pool);
+  }
+
   // The episode before (dir -1) or after (+1) this one, across seasons
   // (Specials only when watching Specials).
   async function neighborEpisode(dir) {
@@ -1255,6 +1272,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // For the Episode column and the ⏮ ⏭ keys, looked up once playback runs.
   function loadNeighbors() {
     if (item.type !== 'episode') return;
+    if (shuffleState) {
+      nextShuffle().then(ep => { if (alive) neighbors = { prev: null, next: ep }; }).catch(() => {});
+      return;
+    }
     const next = neighborEpisode(1).then(ep => {
       if (alive && !ep) preparePostplay();
       return ep;
@@ -1367,7 +1388,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!alive) return;
     if (item.type === 'movie') { await finishWithPicks(); return; }
     if (item.type !== 'episode') { exit(); return; }
-    try { nextItem = neighbors.next || await neighborEpisode(1); } catch (e) { if (alive) exit(); return; }
+    try {
+      nextItem = shuffleState ? (neighbors.next || await nextShuffle()) : (neighbors.next || await neighborEpisode(1));
+    } catch (e) { if (alive) exit(); return; }
     if (!alive) return;
     if (!nextItem) { await finishWithPicks(); return; }
     if (shouldAskStillWatching()) { showGuard('still'); return; }
@@ -1486,7 +1509,14 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       sub: subStream ? langOf(subStream) : null,
       subForced: !!(subStream && subStream.forced),
     };
-    router.replace(PlayerScreen(ep, { offset: 0, quality: requestedQuality, langs }));
+    const opts = { offset: 0, quality: requestedQuality, langs };
+    if (shuffleState) {
+      const played = shuffleState.played.slice();
+      const id = String(ep.ratingKey || '');
+      if (id && played.indexOf(id) < 0) played.push(id);
+      opts.shuffle = { showKey: shuffleState.showKey, played };
+    }
+    router.replace(PlayerScreen(ep, opts));
   }
 
   // Another file of the same title, from the same point and in the same languages.

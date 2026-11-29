@@ -187,6 +187,18 @@ location.href='/index.html';
     return json(res, { Items: list.slice(start, start + lim), TotalRecordCount: list.length });
   }
   if ((m = new RegExp('^/Users/' + U + '/Items/([^/]+)$').exec(p))) {
+    const epId = /^e(s\d+)s(\d+)e(\d+)$/.exec(m[1]);
+    if (epId) {
+      const s = all.get(epId[1]);
+      if (!s) { res.writeHead(404); res.end(); return; }
+      const ep = episode(s, Number(epId[3]));
+      ep.Id = m[1];
+      ep.ParentIndexNumber = Number(epId[2]);
+      ep.IndexNumber = Number(epId[3]);
+      ep.SeasonId = epId[1] + 'x' + epId[2];
+      ep.SeasonName = 'Season ' + epId[2];
+      return json(res, Object.assign({}, ep, { MediaSources: sources(ep.Id) }));
+    }
     const it = all.get(m[1]);
     if (!it) { res.writeHead(404); res.end(); return; }
     return json(res, Object.assign({}, it, it.Type === 'Movie' ? { MediaSources: sources(it.Id), Taglines: ['Some ships never left port.'] } : {}));
