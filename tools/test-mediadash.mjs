@@ -360,10 +360,14 @@ test('a settings password stays in memory until an action with it succeeds', () 
   dash.settlePassword('typed', null);
   assert.equal(dash.password(), 'typed');
   assert.equal(dash.pendingPassword(), '');
+  // A mistyped replacement is rejected on its own: the working saved one stays.
   dash.setPendingPassword('next');
   dash.settlePassword('next', { status: 401, code: 'auth' });
-  assert.equal(dash.password(), '');
+  assert.equal(dash.password(), 'typed');
   assert.equal(dash.pendingPassword(), '');
+  // The saved one itself being rejected does clear it.
+  dash.settlePassword('typed', { status: 401, code: 'auth' });
+  assert.equal(dash.password(), '');
 
   dash.setPassword('saved');
   session.user = { uuid: 'other', title: 'Other' };

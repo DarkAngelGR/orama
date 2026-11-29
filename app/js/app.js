@@ -50,8 +50,10 @@ async function verify() {
     if (e.status === 401) { signOut(); goLogin(); return; }
     warn('saved server unreachable, re-resolving', e.message);
     try {
-      await reconnect();
-      if (!same()) return;
+      // reconnect() installs a new server object, so compare against that one:
+      // null means a profile or server switch got there first.
+      const fresh = await reconnect();
+      if (!fresh || session.token !== token || session.server !== fresh) return;
       goHome();
     } catch (err) {
       if (!same()) return;

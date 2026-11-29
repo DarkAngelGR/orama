@@ -312,7 +312,7 @@ if (process.env.MOCK_MEDIADASH === '1') {
       const known = ['restart', 'update', 'update_all', 'check_updates', 'test_indexers'];
       if (!known.includes(action)) { send(res, 400, { error: 'Unknown action', code: 'bad_request' }); return; }
       if (!body.force && (action === 'restart' || action === 'update' || action === 'update_all')) {
-        if (body.id === 'jellyfin' || action === 'update_all') {
+        if (body.id === 'jellyfin' && action !== 'update_all') {
           send(res, 409, { error: 'Someone is watching on Jellyfin', code: 'playing', watching: ['Jellyfin'] });
           return;
         }
@@ -328,7 +328,7 @@ if (process.env.MOCK_MEDIADASH === '1') {
       const name = body.id ? body.id.charAt(0).toUpperCase() + body.id.slice(1) : '';
       const message = action === 'restart' ? 'Restarting ' + (name || 'it') + '…'
         : action === 'update' ? 'Updating ' + (name || 'it') + '…'
-        : action === 'update_all' ? 'Updating everything…'
+        : action === 'update_all' ? 'Updating 2 services. Jellyfin waits until playback ends.'
         : action === 'check_updates' ? 'Checking for updates…'
         : 'Testing indexers…';
       send(res, 200, { ok: true, message, queued: true });

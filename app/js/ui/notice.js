@@ -4,6 +4,7 @@ import { report } from '../util/report.js';
 
 let el = null;
 let timer = 0;
+let frame = 0;
 
 function shownFailure(text) {
   return /couldn'?t|could not|failed|can'?t|cannot|didn'?t|did not/i.test(String(text || ''));
@@ -16,7 +17,8 @@ export function notice(text, ms = 7000) {
   if (!el) el = h('div', 'toast notice', document.getElementById('app') || document.body);
   setText(el, text);
   // next frame, so the fade-in runs on a fresh element
-  requestAnimationFrame(() => toggleClass(el, 'on', true));
+  cancelAnimationFrame(frame);
+  frame = requestAnimationFrame(() => { frame = 0; toggleClass(el, 'on', true); });
   clearTimeout(timer);
   timer = setTimeout(() => toggleClass(el, 'on', false), ms);
 }
@@ -24,5 +26,8 @@ export function notice(text, ms = 7000) {
 export function hideNotice() {
   if (!el) return;
   clearTimeout(timer);
+  // A notice whose fade-in is still queued must not appear after this.
+  cancelAnimationFrame(frame);
+  frame = 0;
   toggleClass(el, 'on', false);
 }
