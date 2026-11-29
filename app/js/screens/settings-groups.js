@@ -8,7 +8,7 @@ const GROUPS = [
   ['subtitles', 'Subtitles', ['Subtitle language', 'Subtitle size', 'Subtitle colour', 'Subtitle background']],
   ['home', 'Home & recommendations', ['Discover rows on Home', 'Theme music', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']],
   ['appearance', 'Appearance', ['Animations', 'Seasonal theme']],
-  ['downloads', 'Downloads & updates', ['Updates', 'Downloads (watchlist-sync)']],
+  ['downloads', 'Downloads & updates', ['Updates', 'Downloads']],
   ['advanced', 'Advanced', ['Performance overlay', 'Demo: original slow renderer']],
 ];
 

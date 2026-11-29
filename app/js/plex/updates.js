@@ -1,14 +1,16 @@
-// New Orama releases, and installing them through the Orama installer
-// (installer/ in this repo), which runs on your server and does the signing
-// and installing a TV app can't do for itself. Without the installer, Orama
-// still asks GitHub directly so it can tell you an update is out.
+// New Orama releases, and installing them through Orama Server
+// (github.com/DarkAngelGR/orama-server), which runs on your server and does the
+// signing and installing a TV app can't do for itself. Older setups run the
+// standalone Orama installer on port 8790, which is still understood. Without
+// either, Orama still asks GitHub directly so it can tell you an update is out.
 import * as store from '../util/store.js';
 import { VERSION } from '../config.js';
 import { isWebOS } from '../platform/tizen.js';
-import { plexLanHost } from './watchlist.js';
+import { plexLanHost, password as companionPassword } from './watchlist.js';
 import { asObj } from '../util/shape.js';
 
-export const DEFAULT_PORT = 8790;
+export const DEFAULT_PORT = 8789;   // Orama Server
+export const LEGACY_PORT = 8790;    // the standalone Orama installer
 export const GITHUB_REPO = 'DarkAngelGR/orama';
 
 function parse(v) {
@@ -24,7 +26,7 @@ export function newer(a, b) {
   return false;
 }
 
-// 'auto' (the Plex server's host, port 8790), 'off', or 'manual'.
+// 'auto' (the Plex server's host: Orama Server, else the old installer), 'off', or 'manual'.
 export function mode() { return store.get('upMode', 'auto'); }
 export function setMode(m) { store.set('upMode', m === 'auto' ? undefined : m); }
 export function manualUrl() { return store.get('upUrl', ''); }
@@ -40,12 +42,41 @@ export function setManualUrl(url) {
   else if (mode() === 'manual') setMode('auto');
 }
 
-export function baseUrl() {
+// Where updates can come from, in the order to try: Orama Server serves them
+// under /api/updates, the old installer at the top of /api.
+const API = '/api/updates';
+const LEGACY_API = '/api';
+
+export function candidates() {
   const m = mode();
-  if (m === 'off') return '';
-  if (m === 'manual') return manualUrl();
+  if (m === 'off') return [];
+  if (m === 'manual') {
+    const u = manualUrl();
+    if (!u) return [];
+    const legacyFirst = new RegExp(':' + LEGACY_PORT + '$').test(u);
+    const both = [{ base: u, api: API }, { base: u, api: LEGACY_API }];
+    return legacyFirst ? both.reverse() : both;
+  }
   const host = plexLanHost();
-  return host ? 'http://' + host + ':' + DEFAULT_PORT : '';
+  if (!host) return [];
+  return [
+    { base: 'http://' + host + ':' + DEFAULT_PORT, api: API },
+    { base: 'http://' + host + ':' + LEGACY_PORT, api: LEGACY_API },
+  ];
+}
+
+// The one that last answered, so Check and Install go to the same place.
+let found = null;
+
+function endpoint() {
+  const list = candidates();
+  if (found && list.some(c => c.base === found.base && c.api === found.api)) return found;
+  return list[0] || null;
+}
+
+export function baseUrl() {
+  const e = endpoint();
+  return e ? e.base : '';
 }
 
 async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 8000 } = {}) {
@@ -68,8 +99,9 @@ async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 80
   }
 }
 
+// Orama Server has one password, so the Downloads one works here too.
 function authHeaders() {
-  const pw = password();
+  const pw = password() || companionPassword();
   return pw ? { Authorization: 'Basic ' + btoa('flexplex:' + pw) } : {};
 }
 
@@ -77,31 +109,48 @@ function authHeaders() {
 // update_available, busy, last: {ok, message}, check_error }. Also tells it
 // which version this TV runs.
 export async function installerStatus() {
-  const base = baseUrl();
-  if (!base) throw new Error(mode() === 'off' ? 'The installer is off' : 'No local server address to try');
-  let r;
-  try {
-    r = await fetchJson(base + '/api/status?installed=' + encodeURIComponent(VERSION), { headers: authHeaders() });
-  } catch (e) {
-    throw new Error('Can\'t reach the installer at ' + base.replace(/^https?:\/\//, ''));
+  const list = candidates();
+  if (!list.length) throw new Error(mode() === 'off' ? 'Updates from your server are off' : 'No local server address to try');
+  // The one that answered last time goes first.
+  const same = c => !!found && c.base === found.base && c.api === found.api;
+  list.sort((a, b) => same(b) - same(a));
+  let problem = '';
+  for (const c of list) {
+    const where = c.base.replace(/^https?:\/\//, '');
+    let r;
+    try {
+      r = await fetchJson(c.base + c.api + '/status?installed=' + encodeURIComponent(VERSION), { headers: authHeaders() });
+    } catch (e) {
+      problem = problem || 'Can\'t reach Orama Server at ' + where;
+      continue;
+    }
+    if (r.status === 401) { problem = 'Orama Server needs its password'; continue; }
+    if (!r.ok || !asObj(r.data) || r.data.product !== 'flexplex-installer') {
+      if (!/password/.test(problem)) problem = 'That address isn\'t Orama Server';
+      continue;
+    }
+    found = c;
+    return r.data;
   }
-  if (r.status === 401) throw new Error('The installer needs its password');
-  if (!r.ok || !asObj(r.data) || r.data.product !== 'flexplex-installer') throw new Error('That address isn\'t the Orama installer');
-  return r.data;
+  throw new Error(problem);
 }
 
 export async function startInstall(version) {
-  const r = await fetchJson(baseUrl() + '/api/install', { method: 'POST', body: version ? { version } : {}, headers: authHeaders() });
+  const e = endpoint();
+  if (!e) throw new Error('No local server address to try');
+  const r = await fetchJson(e.base + e.api + '/install', { method: 'POST', body: version ? { version } : {}, headers: authHeaders() });
   if (r.status === 409) return { already: true };
   const data = asObj(r.data) || {};
-  if (!r.ok) throw new Error(data.error || ('The installer answered ' + r.status));
+  if (!r.ok) throw new Error(data.error || ('Orama Server answered ' + r.status));
   return data;
 }
 
 export async function installerCheck() {
-  const r = await fetchJson(baseUrl() + '/api/check', { method: 'POST', headers: authHeaders(), timeout: 25000 });
+  const e = endpoint();
+  if (!e) throw new Error('No local server address to try');
+  const r = await fetchJson(e.base + e.api + '/check', { method: 'POST', headers: authHeaders(), timeout: 25000 });
   const data = asObj(r.data) || {};
-  if (!r.ok) throw new Error(data.error || ('The installer answered ' + r.status));
+  if (!r.ok) throw new Error(data.error || ('Orama Server answered ' + r.status));
   return data;
 }
 
@@ -116,7 +165,7 @@ export async function githubLatest() {
 // Latest version available, from the installer if it's there (it also means
 // "can be installed from the TV"), else GitHub. { version, notes, viaInstaller }
 export async function latest() {
-  // LG has no Orama installer; Homebrew Channel (or the release .ipk) updates it.
+  // Orama Server only installs on Samsung; Homebrew Channel (or the release .ipk) updates it.
   if (!isWebOS()) {
     try {
       const s = await installerStatus();

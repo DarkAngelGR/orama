@@ -95,14 +95,14 @@ export function SettingsScreen() {
       { label: 'OK on Continue Watching', value: cwOpens() === 'play' ? 'Keep watching' : 'Open the page', run: () => { cycleCwOpens(); build(); } },
       { label: 'Updates', value: updates.newer(store.get('upLatest'), VERSION) ? store.get('upLatest') + ' available' : 'Orama ' + VERSION,
         run: () => router.push(UpdatesScreen()) },
-      { label: 'Downloads (watchlist-sync)', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
+      { label: 'Downloads', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
         run: () => router.push(DownloadsScreen()) },
       { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
       { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On · trending and recommended to request' : 'Off', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
       ...(tasteKey ? [
         { label: 'AI recommendations', value: aiTasteEnabled(tasteKey) ? 'On · shares titles and genres with your model provider' : 'Off · enabling shares titles and genres with your model provider',
           run: () => { setAiTaste(tasteKey, !aiTasteEnabled(tasteKey)); build(); } },
-        { label: 'Auto-fetch movies', value: autoFetchEnabled(tasteKey) ? 'On · uses the Watchlist Sync household limit' : 'Off · automatically requests a movie after playback',
+        { label: 'Auto-fetch movies', value: autoFetchEnabled(tasteKey) ? 'On · uses the Orama Server household limit' : 'Off · automatically requests a movie after playback',
           run: () => { setAutoFetch(tasteKey, !autoFetchEnabled(tasteKey)); build(); } },
         { label: 'Reset taste profile', value: 'Clear this viewer’s recommendations', run: () => router.push(ConfirmScreen({
           title: 'Reset taste profile?',

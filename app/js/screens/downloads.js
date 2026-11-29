@@ -13,7 +13,7 @@ export function DownloadsScreen() {
   const list = h('div', 'settings-list', el);
   const foot = h('div', 'settings-foot downloads-foot', el);
   foot.textContent = 'Titles you add to your Watchlist from search go to Sonarr/Radarr through '
-    + 'watchlist-sync. Orama asks it to sync right away. It\'s found automatically when it runs '
+    + 'Orama Server. Orama asks it to sync right away. It\'s found automatically when it runs '
     + 'on the same machine as your media server (port ' + watchlist.DEFAULT_PORT + ').';
 
   let index = 0;
@@ -56,7 +56,7 @@ export function DownloadsScreen() {
     const base = watchlist.baseUrl();
     list.innerHTML = '';
     items = [
-      { label: 'watchlist-sync', value: status, run: check, action: 'Check again' },
+      { label: 'Orama Server', value: status, run: check, action: 'Check again' },
       { label: 'Connection', value: m === 'off' ? 'Off' : m === 'manual' ? 'Saved address' : 'Automatic',
         run: () => { watchlist.setMode(m === 'off' ? (watchlist.manualUrl() ? 'manual' : 'auto') : 'off'); check(); } },
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
@@ -76,7 +76,7 @@ export function DownloadsScreen() {
 
   function editAddress() {
     router.push(PromptScreen({
-      title: 'watchlist-sync address',
+      title: 'Orama Server address',
       hint: 'e.g. 192.168.1.10:' + watchlist.DEFAULT_PORT + '. Leave empty for automatic',
       value: watchlist.manualUrl().replace(/^https?:\/\//, ''),
       placeholder: watchlist.plexLanHost() ? watchlist.plexLanHost() + ':' + watchlist.DEFAULT_PORT : '192.168.1.10:' + watchlist.DEFAULT_PORT,
@@ -86,7 +86,7 @@ export function DownloadsScreen() {
 
   function editPassword() {
     router.push(PromptScreen({
-      title: 'watchlist-sync password',
+      title: 'Orama Server password',
       hint: 'Its UI_PASSWORD, if you set one. Leave empty for none',
       secret: true,
       onDone: v => { watchlist.setPassword(v); check(); },

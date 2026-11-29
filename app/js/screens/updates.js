@@ -1,5 +1,5 @@
 // Settings › Updates: the running version, the newest release, and installing
-// it through the Orama installer on your server.
+// it through Orama Server (or the older standalone installer) on your server.
 import { h, toggleClass, setText } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import * as router from '../router.js';
@@ -107,10 +107,10 @@ export function UpdatesScreen() {
     ];
     if (canInstall) {
       items.push({ label: fresh ? 'Install ' + latest.version : 'Reinstall ' + latest.version,
-        value: 'Through the installer on your server', run: install });
+        value: 'Through Orama Server', run: install });
     }
     items.push(
-      { label: 'Installer', value: installer ? 'Connected (' + base.replace(/^https?:\/\//, '') + ')' : (installerError || '—'), run: () => check(false) },
+      { label: 'Orama Server', value: installer ? 'Connected (' + base.replace(/^https?:\/\//, '') + ')' : (installerError || '—'), run: () => check(false) },
       { label: 'Connection', value: m === 'off' ? 'Off' : m === 'manual' ? 'Saved address' : 'Automatic',
         run: () => { updates.setMode(m === 'off' ? (updates.manualUrl() ? 'manual' : 'auto') : 'off'); check(false); } },
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
@@ -123,8 +123,8 @@ export function UpdatesScreen() {
       h('span', 'setting-value', it.el).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
     });
     setText(notes, fresh && latest.notes ? 'What\'s new in ' + latest.version + ':\n' + latest.notes
-      : installer ? '' : 'Updates install through the Orama installer on your server (port '
-        + updates.DEFAULT_PORT + '); see installer/README.md on GitHub.');
+      : installer ? '' : 'Updates install through Orama Server on your media server (port '
+        + updates.DEFAULT_PORT + '). See github.com/DarkAngelGR/orama-server.');
     render();
   }
 
@@ -155,7 +155,7 @@ export function UpdatesScreen() {
 
   function editAddress() {
     router.push(PromptScreen({
-      title: 'Installer address',
+      title: 'Orama Server address',
       hint: 'e.g. 192.168.1.10:' + updates.DEFAULT_PORT + '. Leave empty for automatic',
       value: updates.manualUrl().replace(/^https?:\/\//, ''),
       onDone: v => { updates.setManualUrl(v); check(false); },
@@ -164,7 +164,7 @@ export function UpdatesScreen() {
 
   function editPassword() {
     router.push(PromptScreen({
-      title: 'Installer password',
+      title: 'Orama Server password',
       hint: 'Its PASSWORD setting, if you set one. Leave empty for none',
       secret: true,
       onDone: v => { updates.setPassword(v); check(false); },

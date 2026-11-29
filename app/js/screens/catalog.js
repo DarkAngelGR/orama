@@ -140,7 +140,7 @@ export function CatalogScreen(initial) {
       if (!alive) return;
       log('requested', item.title, r.status);
       const label = {
-        'dry-run': 'Dry run is on in Watchlist Sync.',
+        'dry-run': 'Dry run is on in Orama Server.',
         'already-there': svc + ' already tracks this title.',
         added: 'Requested from ' + svc + '.',
         searching: svc + ' is searching for files.',
@@ -150,7 +150,7 @@ export function CatalogScreen(initial) {
         unmonitored: 'This title is unmonitored in ' + svc + '.',
         unavailable: 'Could not verify availability. Check the companion connection.',
       }[r.status];
-      setText(note, label || 'Check request status in Watchlist Sync.');
+      setText(note, label || 'Check request status in Orama Server.');
     } catch (e) {
       error('request failed', e);
       if (alive) setText(note, 'Couldn\'t request it: ' + e.message);
@@ -169,10 +169,10 @@ export function CatalogScreen(initial) {
     }
     try {
       await watchlist.syncNow();
-      if (alive) setText(note, 'Added to your Watchlist. watchlist-sync is sending it to ' + what + ' now.');
+      if (alive) setText(note, 'Added to your Watchlist. Orama Server is sending it to ' + what + ' now.');
     } catch (e) {
       error('watchlist nudge failed', e);
-      if (alive) setText(note, 'Added to your Watchlist. watchlist-sync will pick it up on its next sync (' + e.message + ').');
+      if (alive) setText(note, 'Added to your Watchlist. Orama Server will pick it up on its next sync (' + e.message + ').');
     }
   }
 
@@ -258,7 +258,7 @@ export function CatalogScreen(initial) {
       setText(dlText, downloads.unavailable(item.type) ? 'Status temporarily unavailable' : 'Checking your library');
       toggleClass(dlBar, 'on', false);
     } else if ((listed || item.arrStatus === 'requested') && downloads.isSupported() === false) {
-      setText(dlText, 'Update watchlist-sync on your server to see download progress here');
+      setText(dlText, 'Update Orama Server to see download progress here');
       toggleClass(dlBar, 'on', false);
       toggleClass(dl, 'on', true);
     } else {

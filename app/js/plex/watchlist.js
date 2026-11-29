@@ -68,7 +68,7 @@ export class WatchlistError extends Error {
 
 async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
   const base = baseUrl();
-  if (!base) throw new WatchlistError('watchlist-sync is off', 0);
+  if (!base) throw new WatchlistError('Orama Server is off', 0);
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const pw = password();
@@ -82,24 +82,24 @@ async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
       signal: ctrl ? ctrl.signal : undefined,
     });
   } catch (e) {
-    if (e && e.name === 'AbortError') throw new WatchlistError('watchlist-sync didn\'t answer in time', 0);
-    throw new WatchlistError('Can\'t reach watchlist-sync at ' + base.replace(/^https?:\/\//, ''), 0);
+    if (e && e.name === 'AbortError') throw new WatchlistError('Orama Server didn\'t answer in time', 0);
+    throw new WatchlistError('Can\'t reach Orama Server at ' + base.replace(/^https?:\/\//, ''), 0);
   } finally {
     clearTimeout(timer);
   }
-  if (res.status === 401) throw new WatchlistError('watchlist-sync needs its password (Settings › Downloads)', 401);
+  if (res.status === 401) throw new WatchlistError('Orama Server needs its password (Settings › Downloads)', 401);
   // An older watchlist-sync without the TV endpoints answers 404.
-  if (res.status === 404) throw new WatchlistError('watchlist-sync is out of date: update it on the server', 404);
+  if (res.status === 404) throw new WatchlistError('Orama Server is out of date: update it on the server', 404);
   let data = {};
   try { data = await res.json(); } catch (e) { /* empty or not JSON */ }
-  if (!res.ok) throw new WatchlistError(data.error || ('watchlist-sync answered ' + res.status), res.status);
+  if (!res.ok) throw new WatchlistError(data.error || ('Orama Server answered ' + res.status), res.status);
   return data;
 }
 
 // { product, radarr, sonarr, radarr_ok, sonarr_ok, dry_run, signed_in }
 export async function info() {
   const data = await call('/api/tv', { timeout: 10000 }); // it pings Sonarr/Radarr (3 s each)
-  if (data.product !== 'watchlist-sync') throw new WatchlistError('That address isn\'t watchlist-sync', 0);
+  if (data.product !== 'watchlist-sync') throw new WatchlistError('That address isn\'t Orama Server', 0);
   return data;
 }
 
