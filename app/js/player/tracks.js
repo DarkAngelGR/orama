@@ -127,7 +127,10 @@ export function pickTracks(item, part, { audioStreamID, subtitleStreamID, langs 
   const audios = streamsOf(part, 2);
   const texts = streamsOf(part, 3);
   let audio = (audioStreamID != null && audios.find(s => s.id === audioStreamID)) || null;
-  let sub = subtitleStreamID === SUBTITLE_OFF ? null
+  // 0 is Off from older versions and from Plex, whose stream ids start at 1.
+  // Jellyfin numbers streams from 0, so a real stream 0 still wins.
+  const off = subtitleStreamID === SUBTITLE_OFF || (subtitleStreamID === 0 && !texts.some(s => s.id === 0));
+  let sub = off ? null
     : (subtitleStreamID != null && texts.find(s => s.id === subtitleStreamID)) || undefined;
   const remembered = langs || showTracks(showKeyOf(item));
   const anime = !remembered && isAnime(item, part);
