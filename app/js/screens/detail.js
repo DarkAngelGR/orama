@@ -25,7 +25,8 @@ import { pickTracks, rememberShowTracks, showKeyOf, langsOf, rememberShowGenres,
 import { ownsServer } from '../session.js';
 import { removeFromWatchlist } from '../plex/discover.js';
 import { notice, hideNotice } from '../ui/notice.js';
-import { enabled as kidsOn, allows as ratingAllows, read as kidsState } from '../util/kids.js';
+import { enabled as kidsOn, allows as ratingAllows, read as kidsState, filterItems } from '../util/kids.js';
+import { pickRandom } from '../util/pick.js';
 import { subLang } from '../player/subprefs.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import * as lang from '../util/lang.js';
@@ -153,6 +154,24 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function play(t, offset) {
     if (t) playItem(t, playOpts(t, offset));
+  }
+
+  async function shuffleShow() {
+    const key = item.ratingKey;
+    if (!key || !session.server) return;
+    notice('Shuffling…', 1500);
+    try {
+      const eps = await session.server.episodes(key);
+      if (!alive) return;
+      const pool = filterItems(eps, item.librarySectionID).filter(e => e && e.type === 'episode' && e.ratingKey);
+      const pick = pickRandom(pool);
+      if (!pick) { notice('No episodes to shuffle'); return; }
+      playItem(pick, Object.assign(playOpts(pick, 0), {
+        shuffle: { showKey: String(key), played: [String(pick.ratingKey)] },
+      }));
+    } catch (e) {
+      if (alive) notice('Couldn\'t shuffle (' + (e.message || e) + ')');
+    }
   }
 
   function syncOpts(groupId, extra) {
@@ -303,6 +322,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       add(icons.play, playLabel(t, isShowLike()), () => play(t, t.viewOffset || 0), ' primary');
       if (t.viewOffset) add(icons.restart, 'From the start', () => play(t, 0));
     }
+    if (isShowLike()) add(icons.shuffle, 'Shuffle', () => { shuffleShow(); });
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }));
     const more = h('div', 'btn icon', buttonsEl);
     setText(more, '⋯');
