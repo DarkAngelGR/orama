@@ -26,16 +26,12 @@ function chipText(status) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
 }
 
-function isPlayer(svc) {
-  const id = String((svc && svc.id) || '').toLowerCase();
-  const name = String((svc && svc.name) || '').toLowerCase();
-  return id === 'plex' || id === 'jellyfin' || name === 'plex' || name === 'jellyfin';
-}
-
 function updateLabel(svc) {
   if (svc && svc.version_from && svc.version_to) return 'Update · ' + svc.version_from + ' → ' + svc.version_to;
   return 'Update';
 }
+
+const LOCK_MS = 5 * 60 * 1000;
 
 function askPassword() {
   return new Promise(resolve => {
@@ -49,30 +45,71 @@ function askPassword() {
   });
 }
 
-// Saved only when an action is accepted. A 401 clears it and asks once more.
-async function runAct(action, id, opts) {
-  let again = false;
+function capture() {
+  return { screen: router.top(), account: mediadash.accountKey(), base: mediadash.baseUrl() };
+}
+
+function settled(ctx) {
+  return !!(ctx && router.top() === ctx.screen && mediadash.accountKey() === ctx.account && mediadash.baseUrl() === ctx.base);
+}
+
+// One password prompt after a 401. The typed password is stored only if that retry succeeds.
+async function runAct(action, id, opts, ctx) {
+  let prompted = false;
   for (;;) {
-    if (!mediadash.password()) {
-      const pw = await askPassword();
-      if (!pw) return null;
-      mediadash.setPassword(pw);
+    if (!settled(ctx)) return null;
+    let pw = mediadash.password();
+    let typed = '';
+    if (!pw) {
+      if (prompted) throw new mediadash.MediaDashError('Wrong or missing MediaDash password', 401, 'auth');
+      const got = await askPassword();
+      if (!settled(ctx)) return null;
+      if (!got) return null;
+      typed = got;
+      pw = got;
+      prompted = true;
     }
     try {
-      return await mediadash.act(action, id, opts);
+      const r = await mediadash.act(action, id, Object.assign({}, opts, { password: pw }));
+      if (!settled(ctx)) return null;
+      const keep = mediadash.passwordToStore(typed, null);
+      if (keep) mediadash.setPassword(keep);
+      return r;
     } catch (e) {
-      if (e.status === 401 && !again) {
-        again = true;
-        mediadash.setPassword('');
+      if (!settled(ctx)) return null;
+      if (mediadash.passwordToStore(typed, e) === '') mediadash.clearPassword();
+      if (e.code === 'lockout' || e.code === 'auth' || e.status === 401) {
+        if (e.code === 'lockout' || prompted) throw e;
         continue;
       }
-      if (e.status === 401) mediadash.setPassword('');
       throw e;
     }
   }
 }
 
-function rowsFor(data) {
+export function staleLine(sinceMs, nowMs) {
+  const when = mediadash.ago(sinceMs / 1000, nowMs == null ? undefined : nowMs / 1000);
+  return 'Last updated ' + (when || 'just now') + ' · can\'t reach MediaDash';
+}
+
+export function updateAllText(names) {
+  const list = asList(names);
+  if (!list.length) return 'Everything with an update will be updated.';
+  if (list.length <= 5) return list.join(', ');
+  return list.slice(0, 5).join(', ') + ' and ' + (list.length - 5) + ' more';
+}
+
+export function rowKey(row) {
+  if (!row) return '';
+  if (row.key) return row.kind + ':' + row.key;
+  if (row.kind === 'problem') return 'problem:' + (row.id || row.name || '');
+  if (row.kind === 'service') return 'service:' + ((row.service && row.service.id) || row.name || '');
+  if (row.kind === 'download') return 'download:' + (row.name || '') + '|' + (row.client || '');
+  if (row.kind === 'head') return 'head:' + (row.sub ? 's:' : '') + (row.label || '');
+  return row.kind || '';
+}
+
+export function rowsFor(data) {
   const rows = [];
   const problems = asList(data.problems);
   const services = asList(data.services);
@@ -105,25 +142,23 @@ function rowsFor(data) {
       if (d.state && d.state !== 'downloading') bits.push(d.state);
       const eta = mediadash.etaLabel(d.eta_s);
       if (eta) bits.push(eta);
-      rows.push({ kind: 'download', name: d.title || 'Download', value: bits.join(' · '), pct });
+      rows.push({ kind: 'download', name: d.title || 'Download', client: d.client || '', value: bits.join(' · '), pct });
     });
   }
 
   const updates = data.updates || {};
   const available = asList(updates.available);
+  const countLabel = available.length + (available.length === 1 ? ' update available' : ' updates available');
   head('Updates');
   if (data.actions_enabled === false) {
-    rows.push({ kind: 'info', label: 'Actions are off until MediaDash has a password' });
+    if (available.length) rows.push({ kind: 'info', key: 'available', label: countLabel });
+    if (updates.running) rows.push({ kind: 'info', key: 'updating', label: 'Updating ' + updates.running + '…' });
+    rows.push({ kind: 'info', key: 'actions_off', label: 'Actions are off until MediaDash has a password' });
   } else {
     if (available.length) {
-      rows.push({
-        kind: 'update_all',
-        label: available.length + (available.length === 1 ? ' update available' : ' updates available'),
-        value: 'Update all',
-        names: available,
-      });
+      rows.push({ kind: 'update_all', label: countLabel, value: 'Update all', names: available });
     }
-    if (updates.running) rows.push({ kind: 'info', label: 'Updating ' + updates.running + '…' });
+    if (updates.running) rows.push({ kind: 'info', key: 'updating', label: 'Updating ' + updates.running + '…' });
     rows.push({ kind: 'check', label: 'Check for updates' });
   }
 
@@ -158,81 +193,157 @@ export function ServerScreen() {
   const picker = new Picker(el);
 
   let rows = [];
+  let focusables = [];
   let index = 0;
   let scrollY = 0;
+  let totalH = 0;
   let data = null;
   let generation = 0;
   let timer = 0;
   let alive = true;
   let focusKey = '';
-
-  function focusable() {
-    return rows.filter(r => r.kind !== 'head');
-  }
+  let focusEl = null;
+  let acting = false;
+  let refreshing = false;
+  let refreshAgain = false;
+  let lockedUntil = 0;
+  let stale = false;
+  let staleError = '';
+  let freshAt = 0;
+  const pool = new Map();
 
   function rememberFocus() {
-    const row = focusable()[index];
-    focusKey = row ? row.kind + ':' + (row.id || row.name || row.label || '') : '';
+    const row = focusables[index];
+    focusKey = row ? rowKey(row) : '';
+  }
+
+  function buildRow(row) {
+    if (row.kind === 'head') {
+      row.el = h('div', 'server-sec' + (row.sub ? ' sub' : ''));
+      row.refs = null;
+      return;
+    }
+    const tall = row.kind === 'problem' || row.kind === 'download';
+    row.el = h('div', 'setting' + (tall ? ' server-tall' : ''));
+    const refs = {};
+    if (row.kind === 'problem') {
+      const copy = h('div', 'server-copy', row.el);
+      refs.label = h('div', 'setting-label', copy);
+      refs.sub = h('div', 'server-sub', copy);
+      refs.chip = h('span', 'server-chip', row.el);
+    } else if (row.kind === 'download') {
+      const copy = h('div', 'server-copy', row.el);
+      refs.label = h('div', 'setting-label', copy);
+      const bar = h('div', 'server-bar', copy);
+      refs.fill = h('span', 'server-fill', bar);
+      refs.value = h('span', 'setting-value', row.el);
+    } else if (row.kind === 'service') {
+      const line = h('div', 'server-line', row.el);
+      refs.dot = h('i', 'server-dot', line);
+      refs.label = h('span', 'setting-label', line);
+      refs.value = h('span', 'setting-value', row.el);
+    } else {
+      refs.label = h('span', 'setting-label', row.el);
+      refs.value = h('span', 'setting-value', row.el);
+    }
+    row.refs = refs;
+  }
+
+  function fillRow(row) {
+    const refs = row.refs;
+    if (row.kind === 'head') { setText(row.el, row.label); return; }
+    if (row.kind === 'problem') {
+      setText(refs.label, row.name);
+      setText(refs.sub, row.sub || '');
+      const chip = 'server-chip' + (tone(row.status) ? ' ' + tone(row.status) : '');
+      if (refs.chip.className !== chip) refs.chip.className = chip;
+      setText(refs.chip, chipText(row.status));
+      return;
+    }
+    if (row.kind === 'download') {
+      setText(refs.label, row.name);
+      setText(refs.value, row.value || '');
+      const width = (row.pct || 0) + '%';
+      if (refs.width !== width) { refs.width = width; refs.fill.style.width = width; }
+      return;
+    }
+    if (row.kind === 'service') {
+      const dot = 'server-dot' + (row.status ? ' ' + row.status : '');
+      if (refs.dot.className !== dot) refs.dot.className = dot;
+      setText(refs.label, row.name);
+      setText(refs.value, row.value || '');
+      return;
+    }
+    setText(refs.label, row.label || '');
+    setText(refs.value, row.value || '');
   }
 
   function paintList() {
-    list.innerHTML = '';
+    const seen = new Set();
+    rows.forEach(row => {
+      const key = rowKey(row);
+      row.stable = key;
+      seen.add(key);
+      const prev = pool.get(key);
+      if (prev && prev.kind === row.kind && prev.el) {
+        row.el = prev.el;
+        row.refs = prev.refs;
+      } else {
+        if (prev && prev.el && prev.el.parentNode) prev.el.parentNode.removeChild(prev.el);
+        buildRow(row);
+      }
+      fillRow(row);
+      pool.set(key, row);
+    });
+    pool.forEach((prev, key) => {
+      if (seen.has(key)) return;
+      if (prev.el && prev.el.parentNode) prev.el.parentNode.removeChild(prev.el);
+      pool.delete(key);
+    });
+    let cursor = list.firstChild;
+    rows.forEach(row => {
+      if (cursor === row.el) cursor = cursor.nextSibling;
+      else list.insertBefore(row.el, cursor);
+    });
+    while (cursor) {
+      const next = cursor.nextSibling;
+      list.removeChild(cursor);
+      cursor = next;
+    }
     let y = 0;
     rows.forEach(row => {
       row.y = y;
       row.h = rowHeight(row);
       y += row.h;
-      if (row.kind === 'head') {
-        row.el = h('div', 'server-sec' + (row.sub ? ' sub' : ''), list);
-        row.el.textContent = row.label;
-        return;
-      }
-      const tall = row.kind === 'problem' || row.kind === 'download';
-      row.el = h('div', 'setting' + (tall ? ' server-tall' : ''), list);
-      if (row.kind === 'problem') {
-        const copy = h('div', 'server-copy', row.el);
-        h('div', 'setting-label', copy).textContent = row.name;
-        h('div', 'server-sub', copy).textContent = row.sub || '';
-        const chip = h('span', 'server-chip ' + tone(row.status), row.el);
-        chip.textContent = chipText(row.status);
-      } else if (row.kind === 'download') {
-        const copy = h('div', 'server-copy', row.el);
-        h('div', 'setting-label', copy).textContent = row.name;
-        const bar = h('div', 'server-bar', copy);
-        h('span', 'server-fill', bar).style.width = row.pct + '%';
-        h('span', 'setting-value', row.el).textContent = row.value || '';
-      } else if (row.kind === 'service') {
-        const line = h('div', 'server-line', row.el);
-        h('i', 'server-dot ' + (row.status || ''), line);
-        h('span', 'setting-label', line).textContent = row.name;
-        h('span', 'setting-value', row.el).textContent = row.value || '';
-      } else {
-        h('span', 'setting-label', row.el).textContent = row.label;
-        if (row.value) h('span', 'setting-value', row.el).textContent = row.value;
-      }
     });
-    const items = focusable();
+    totalH = y;
+    focusables = [];
+    rows.forEach(row => { if (row.kind !== 'head') focusables.push(row); });
     if (focusKey) {
-      const again = items.findIndex(r => r.kind + ':' + (r.id || r.name || r.label || '') === focusKey);
+      const again = focusables.findIndex(r => rowKey(r) === focusKey);
       if (again >= 0) index = again;
     }
-    if (!items.length) index = 0;
-    else if (index >= items.length) index = items.length - 1;
+    if (!focusables.length) index = 0;
+    else if (index >= focusables.length) index = focusables.length - 1;
+    if (focusEl) toggleClass(focusEl, 'focus', false);
+    focusEl = null;
     render();
   }
 
   function render() {
-    const items = focusable();
-    rows.forEach(r => { if (r.el && r.kind !== 'head') toggleClass(r.el, 'focus', false); });
-    const row = items[index];
-    if (row) toggleClass(row.el, 'focus', true);
+    const row = focusables[index];
+    const elFocus = row && row.el;
+    if (focusEl !== elFocus) {
+      if (focusEl) toggleClass(focusEl, 'focus', false);
+      focusEl = elFocus || null;
+      if (focusEl) toggleClass(focusEl, 'focus', true);
+    }
     let next = scrollY;
     if (row) {
       if (row.y < scrollY) next = row.y;
       else if (row.y + row.h > scrollY + VIEW) next = row.y + row.h - VIEW;
     } else next = 0;
-    const total = rows.reduce((sum, r) => sum + r.h, 0);
-    next = Math.max(0, Math.min(next, Math.max(0, total - VIEW)));
+    next = Math.max(0, Math.min(next, Math.max(0, totalH - VIEW)));
     scrollY = next;
     setTransform(list, 'translateY(' + (-scrollY) + 'px)');
   }
@@ -240,6 +351,9 @@ export function ServerScreen() {
   function showData(next) {
     rememberFocus();
     data = next;
+    stale = false;
+    freshAt = Date.now();
+    toggleClass(meta, 'stale', false);
     const bits = [];
     if (next.title) bits.push(next.title);
     if (next.host) bits.push(next.host);
@@ -252,7 +366,10 @@ export function ServerScreen() {
   }
 
   function showError(err) {
+    rememberFocus();
     data = null;
+    stale = false;
+    toggleClass(meta, 'stale', false);
     const msg = (err && err.message) || 'Can\'t reach MediaDash';
     let headText = msg;
     let sub = '';
@@ -266,12 +383,28 @@ export function ServerScreen() {
     paintList();
   }
 
-  async function refresh() {
-    const gen = ++generation;
+  function markStale(err) {
+    stale = true;
+    staleError = (err && err.message) || 'Can\'t reach MediaDash';
+    setText(meta, staleLine(freshAt));
+    toggleClass(meta, 'stale', true);
+    if (rows.some(r => r.kind === 'retry')) return;
+    rememberFocus();
+    rows = [{ kind: 'retry', label: 'Try again' }].concat(rows);
+    paintList();
+  }
+
+  async function refresh(force) {
+    if (!alive) return;
+    if (refreshing) { if (force) refreshAgain = true; return; }
+    refreshing = true;
+    refreshAgain = false;
+    const gen = generation;
     if (!data) {
       setText(eye, 'Server');
       setText(title, 'Checking…');
       title.className = 'server-title';
+      toggleClass(meta, 'stale', false);
       setText(meta, '');
     }
     try {
@@ -280,14 +413,17 @@ export function ServerScreen() {
       showData(next);
     } catch (e) {
       if (!alive || gen !== generation) return;
-      if (data) return; // keep the last good payload; the next tick tries again
-      showError(e);
+      if (data) markStale(e);
+      else showError(e);
+    } finally {
+      refreshing = false;
+      if (refreshAgain && alive) refresh(true);
     }
   }
 
   function arm() {
     clearInterval(timer);
-    timer = setInterval(() => { if (alive && !picker.isOpen) refresh(); }, 10000);
+    timer = setInterval(() => { if (alive && !picker.isOpen && !acting) refresh(false); }, 10000);
   }
 
   function serviceOf(row) {
@@ -317,60 +453,115 @@ export function ServerScreen() {
     });
   }
 
-  function confirmService(svc, action) {
-    const watching = data && Number(data.playing) > 0 && isPlayer(svc);
+  function finishAct(r, ctx) {
+    if (!r || !settled(ctx)) return false;
+    notice(r.message || 'Done');
+    if (!settled(ctx)) return false;
+    router.back();
+    return true;
+  }
+
+  function confirmScreen(svc, action, force) {
     const verb = action === 'restart' ? 'Restart' : 'Update';
-    let message = action === 'restart' ? 'It will stop and start again.' : 'MediaDash will update it.';
-    if (watching) {
-      const n = Number(data.playing);
-      message = (n === 1 ? 'Someone is watching. ' : n + ' people are watching. ') + 'This will interrupt them.';
-    }
-    router.push(ConfirmScreen({
-      title: verb + ' ' + (svc.name || 'this') + '?',
-      message,
-      confirmLabel: verb,
+    return ConfirmScreen({
+      title: force ? 'Restart anyway?' : verb + ' ' + (svc.name || 'this') + '?',
+      message: force
+        ? 'Someone is watching on Plex. Restart anyway?'
+        : (action === 'restart' ? 'It will stop and start again.' : 'MediaDash will update it.'),
+      confirmLabel: force ? 'Restart' : verb,
       confirmIcon: action === 'restart' ? icons.restart : icons.download,
-      danger: !!watching,
+      danger: !!force,
       run: async () => {
-        const r = await runAct(action, svc.id, watching ? { force: true } : undefined);
-        if (!r) return false;
-        notice(r.message || 'Done');
-        router.back();
+        if (acting) return false;
+        acting = true;
+        const ctx = capture();
+        try {
+          const r = await runAct(action, svc.id, force ? { force: true } : undefined, ctx);
+          if (!settled(ctx)) return false;
+          return finishAct(r, ctx) ? undefined : false;
+        } catch (e) {
+          if (!settled(ctx)) return false;
+          if (!force && action === 'restart' && e.code === 'playing') {
+            router.replace(confirmScreen(svc, 'restart', true));
+            return false;
+          }
+          if (e.code === 'lockout') lockedUntil = Date.now() + LOCK_MS;
+          throw e;
+        } finally {
+          acting = false;
+        }
       },
-    }));
+    });
+  }
+
+  function confirmService(svc, action) {
+    router.push(confirmScreen(svc, action, false));
   }
 
   function confirmAll(row) {
-    const names = asList(row.names);
     router.push(ConfirmScreen({
       title: 'Update all?',
-      message: names.length ? names.join(', ') : 'Everything with an update will be updated.',
+      message: updateAllText(row.names),
       confirmLabel: 'Update all',
       confirmIcon: icons.download,
       danger: false,
       run: async () => {
-        const r = await runAct('update_all', '');
-        if (!r) return false;
-        notice(r.message || 'Done');
-        router.back();
+        if (acting) return false;
+        acting = true;
+        const ctx = capture();
+        try {
+          const r = await runAct('update_all', '', undefined, ctx);
+          if (!settled(ctx)) return false;
+          if (r) finishAct(r, ctx);
+          else return false;
+        } catch (e) {
+          if (!settled(ctx)) return false;
+          if (e.code === 'lockout') lockedUntil = Date.now() + LOCK_MS;
+          throw e;
+        } finally {
+          acting = false;
+        }
       },
     }));
   }
 
   async function doAct(action, id) {
+    if (acting) return;
+    acting = true;
+    const row = focusables[index];
+    if (row && row.el) toggleClass(row.el, 'busy', true);
+    const ctx = capture();
     try {
-      const r = await runAct(action, id);
-      if (!r) return;
+      const r = await runAct(action, id, undefined, ctx);
+      if (!r || !settled(ctx)) return;
       notice(r.message || 'Done');
-      refresh();
+      if (settled(ctx)) refresh(true);
     } catch (e) {
+      if (!settled(ctx)) return;
+      if (e.code === 'lockout') lockedUntil = Date.now() + LOCK_MS;
       notice(e.message || 'Couldn\'t do that');
+    } finally {
+      acting = false;
+      if (row && row.el) toggleClass(row.el, 'busy', false);
     }
   }
 
+  function locked() {
+    return Date.now() < lockedUntil;
+  }
+
   function activate(row) {
-    if (!row) return;
+    if (!row || acting) return;
+    if (row.kind === 'retry') { refresh(true); return; }
     if (row.kind === 'settings') { router.push(ServerSettingsScreen()); return; }
+    if (locked()) {
+      notice('Too many wrong passwords. Try again in a few minutes');
+      return;
+    }
+    if (stale) {
+      notice(staleError || 'Can\'t reach MediaDash');
+      return;
+    }
     if (row.kind === 'check') { doAct('check_updates', ''); return; }
     if (row.kind === 'update_all') { confirmAll(row); return; }
     if (row.kind === 'problem' || row.kind === 'service') { openActions(row); return; }
@@ -380,25 +571,29 @@ export function ServerScreen() {
     el,
     name: 'server',
     onShow() {
+      if (!mediadash.allowed()) { router.back(); return; }
       ambience.restore();
       alive = true;
-      refresh();
+      refresh(true);
       arm();
     },
-    onHide() { clearInterval(timer); timer = 0; },
+    onHide() { alive = false; generation++; clearInterval(timer); timer = 0; },
     destroy() { alive = false; generation++; clearInterval(timer); },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
-      const items = focusable();
       if (action === 'up') {
-        if (items.length) { index = Math.max(0, index - 1); render(); }
+        if (focusables.length) { index = Math.max(0, index - 1); render(); }
         return true;
       }
       if (action === 'down') {
-        if (items.length) { index = Math.min(items.length - 1, index + 1); render(); }
+        if (focusables.length) { index = Math.min(focusables.length - 1, index + 1); render(); }
         return true;
       }
-      if (action === 'enter') { activate(items[index]); return true; }
+      if (action === 'enter') {
+        if (acting) return true;
+        activate(focusables[index]);
+        return true;
+      }
       return false;
     },
   };

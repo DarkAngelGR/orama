@@ -3,8 +3,26 @@
 // (no blur). Right or Back closes it. OK navigates.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import * as icons from './icons.js';
-import { session } from '../session.js';
+import { session, onOwned } from '../session.js';
 import * as mediadash from '../plex/mediadash.js';
+import { onChange as onKids } from '../util/kids.js';
+
+// Library rows share an id, so focus is kept by section key. Everything else by id.
+export function railItemKey(n) {
+  if (!n) return '';
+  if (n.id === 'section') return 'section:' + (n.section && n.section.key != null ? n.section.key : '');
+  return n.id || '';
+}
+
+export function railFocusIndex(items, { open, current, keepKey }) {
+  const cur = items.findIndex(n => n.id === 'section'
+    ? String(n.section && n.section.key) === String(current)
+    : n.id === current);
+  const fallback = cur >= 0 ? cur : 0;
+  if (!open || !keepKey) return fallback;
+  const kept = items.findIndex(n => railItemKey(n) === keepKey);
+  return kept >= 0 ? kept : fallback;
+}
 
 export const MARK_SVG = '<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg>';
 
@@ -79,7 +97,7 @@ export function Rail(parent, { current, onActivate }) {
   }
 
   function paint() {
-    const keep = open && items[index] ? items[index].id : '';
+    const keep = open && items[index] ? railItemKey(items[index]) : '';
     list.innerHTML = '';
     const tail = [{ id: 'watchlist', label: 'Watchlist', icon: icons.bookmark }];
     if (showServer) tail.push({ id: 'server', label: 'Server', icon: icons.server });
@@ -87,9 +105,7 @@ export function Rail(parent, { current, onActivate }) {
     items = [{ id: 'home', label: 'Home', icon: icons.home }]
       .concat(sections.map(s => ({ id: 'section', label: s.title, icon: iconFor(s), section: s })))
       .concat(tail);
-    const cur = items.findIndex(isCurrent);
-    const kept = keep ? items.findIndex(n => n.id === keep) : -1;
-    index = open && kept >= 0 ? kept : (cur >= 0 ? cur : 0);
+    index = railFocusIndex(items, { open, current, keepKey: keep });
     items.forEach(n => {
       n.el = h('div', 'rail-row', list);
       const ic = h('div', 'rail-ic', n.el);
@@ -118,17 +134,22 @@ export function Rail(parent, { current, onActivate }) {
     paintDot(ic);
   }
 
-  function setSections(next) {
-    sections = next || [];
-    showServer = mediadash.shownNow();
-    paint();
+  function syncServer() {
     const gen = ++visGen;
-    mediadash.ensureShown().then(on => {
+    const on = mediadash.shownNow();
+    if (on !== showServer) { showServer = on; paint(); }
+    mediadash.ensureShown().then(next => {
       if (gen !== visGen) return;
-      if (on === showServer) { paintServer(); return; }
-      showServer = on;
+      if (next === showServer) { paintServer(); return; }
+      showServer = next;
       paint();
     });
+  }
+
+  function setSections(next) {
+    sections = next || [];
+    paint();
+    syncServer();
   }
 
   function openRail() {
@@ -160,6 +181,12 @@ export function Rail(parent, { current, onActivate }) {
 
   paintWho();
   setSections([]);
+  const unKids = onKids(syncServer);
+  const unMode = mediadash.onMode(syncServer);
+  const unOwned = onOwned(syncServer);
 
-  return { el, setSections, openRail, closeRail, onKey, isOpen: () => open, paintWho, paintServer };
+  return {
+    el, setSections, openRail, closeRail, onKey, isOpen: () => open, paintWho, paintServer, syncServer,
+    destroy() { unKids(); unMode(); unOwned(); visGen++; },
+  };
 }

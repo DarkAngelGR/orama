@@ -83,18 +83,35 @@ export function useServer(resource, uri) {
   store.set('server', rec);
 }
 
+const ownedWatchers = [];
+export function onOwned(fn) {
+  ownedWatchers.push(fn);
+  return () => {
+    const at = ownedWatchers.indexOf(fn);
+    if (at >= 0) ownedWatchers.splice(at, 1);
+  };
+}
+function ownedChanged() {
+  ownedWatchers.forEach(fn => { try { fn(); } catch (e) { /* a rail can outlive its screen */ } });
+}
+
 // Does the profile watching own the server? (Only the owner can delete.)
 // Older saved servers don't know, so ask plex.tv once. null: couldn't tell.
 export async function ownsServer() {
   const s = session.server;
   if (!s) return null;
   if (typeof s.owned === 'boolean') return s.owned;
+  const token = session.token;
   try {
-    const found = (await getServers(session.token)).find(r => r.clientIdentifier === s.id);
+    const found = (await getServers(token)).find(r => r.clientIdentifier === s.id);
+    // A profile switch keeps the server id. Don't write that answer onto the new profile.
+    if (session.token !== token || session.server !== s) return null;
     if (!found) return null;
     s.owned = !!found.owned;
     const saved = store.get('server');
+    if (session.token !== token || session.server !== s) return null;
     if (saved && saved.id === s.id) store.set('server', Object.assign({}, saved, { owned: s.owned }));
+    ownedChanged();
     return s.owned;
   } catch (e) {
     return null;
@@ -113,6 +130,9 @@ export function signOut() {
   store.set('homeCache', undefined);
   // Saved Jellyfin users too: signing out must not leave a way back in.
   store.set('jfUsers', undefined);
+  // Every MediaDash password, whichever owner or origin it was saved for.
+  store.set('mdPasswords', undefined);
+  store.set('mdPassword', undefined);
 }
 
 // The saved URI can go stale (DHCP, remote vs. home). Re-resolve it from plex.tv.

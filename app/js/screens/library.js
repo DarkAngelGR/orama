@@ -475,8 +475,8 @@ export function LibraryScreen(section) {
   return {
     el,
     name: 'library',
-    onShow() { ambience.restore(); rail.paintWho(); dress(el); },
-    destroy() { generation++; clearTimeout(retryTimer); stopClock(); },
+    onShow() { ambience.restore(); rail.paintWho(); rail.syncServer(); dress(el); },
+    destroy() { generation++; clearTimeout(retryTimer); stopClock(); rail.destroy(); },
     wantsHold() {
       return !onSort && !picker.isOpen && libraryItem(grid.current());
     },

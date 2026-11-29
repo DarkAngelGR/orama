@@ -9,13 +9,83 @@ import { asList, asObj } from '../util/shape.js';
 export const DEFAULT_PORT = 8765;
 const SEEN = 'mdSeen';
 const LEVEL = 'mdLevel';
+const PASSWORDS = 'mdPasswords';
 const MENTION_AFTER = 600; // a down/error service is worth a notice after 10 minutes
 
+const modeWatchers = [];
+export function onMode(fn) {
+  modeWatchers.push(fn);
+  return () => {
+    const at = modeWatchers.indexOf(fn);
+    if (at >= 0) modeWatchers.splice(at, 1);
+  };
+}
+function modeChanged() {
+  modeWatchers.forEach(fn => { try { fn(); } catch (e) { /* a rail can outlive its screen */ } });
+}
+
 export function mode() { return store.get('mdMode', 'auto'); }
-export function setMode(m) { store.set('mdMode', m === 'auto' ? undefined : m); }
+export function setMode(m) { store.set('mdMode', m === 'auto' ? undefined : m); modeChanged(); }
 export function manualUrl() { return store.get('mdUrl', ''); }
-export function password() { return store.get('mdPassword', ''); }
-export function setPassword(pw) { store.set('mdPassword', pw || undefined); }
+
+// The signed-in profile. A Home switch changes this, so a saved password stays put.
+export function accountKey() {
+  return String((session.user && session.user.uuid) || session.token || '');
+}
+
+// scheme://host:port, nothing after it. Passwords do not travel across origins.
+export function originOf(base) {
+  const m = /^(https?:\/\/[^/?#]+)/i.exec(String(base || '').trim());
+  return m ? m[1].toLowerCase() : '';
+}
+
+function passwordKey(base) {
+  const id = accountKey();
+  const origin = originOf(base || baseUrl());
+  if (!id || !origin) return '';
+  return id + '\n' + origin;
+}
+
+function passwordMap() {
+  const raw = store.get(PASSWORDS, {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+// Only the password saved for this owner and this MediaDash origin.
+export function password() {
+  const key = passwordKey();
+  if (!key) return '';
+  const value = passwordMap()[key];
+  return typeof value === 'string' ? value : '';
+}
+
+export function setPassword(pw) {
+  const key = passwordKey();
+  if (!key) return;
+  const map = Object.assign({}, passwordMap());
+  if (pw) map[key] = String(pw);
+  else delete map[key];
+  store.set(PASSWORDS, Object.keys(map).length ? map : undefined);
+}
+
+export function clearPassword() { setPassword(''); }
+
+export function clearPasswords() {
+  store.set(PASSWORDS, undefined);
+  store.set('mdPassword', undefined);
+}
+
+// Chromium 68's btoa rejects anything outside Latin-1, so spell the UTF-8 bytes first.
+function basicAuth(pw) {
+  return 'Basic ' + btoa(unescape(encodeURIComponent('orama:' + pw)));
+}
+
+// '' clears the saved password, null leaves it, a string saves the one just typed.
+// A typed password is kept only after the request that used it succeeds. 401 does not.
+export function passwordToStore(typed, err) {
+  if (err) return (err.code === 'auth' || err.status === 401) ? '' : null;
+  return typed ? String(typed) : null;
+}
 
 export function setManualUrl(url) {
   let u = (url || '').trim().replace(/\/+$/, '');
@@ -42,10 +112,18 @@ export function baseUrl() {
   return candidates()[0] || '';
 }
 
+// Owner, Kids off, and not Off. The rail, the route and every request use this.
+export function allowed() {
+  if (kidsOn()) return false;
+  if (mode() === 'off') return false;
+  const s = session.server;
+  return !!(s && s.owned === true);
+}
+
 // The rail, the screen and home notices. Settings stays available when the
 // address is Off, so it can be turned back on.
 export function shownNow() {
-  return mode() !== 'off' && ownerNow();
+  return allowed();
 }
 
 export function settingsNow() {
@@ -74,9 +152,10 @@ export function levelMark() {
 }
 
 export class MediaDashError extends Error {
-  constructor(message, status) {
+  constructor(message, status, code) {
     super(message);
     this.status = status || 0;
+    this.code = code || '';
   }
 }
 
@@ -84,36 +163,76 @@ function where(base) {
   return String(base || '').replace(/^https?:\/\//, '');
 }
 
+function reachError(base) {
+  return new MediaDashError('Can\'t reach MediaDash at ' + where(base), 0);
+}
+
+// Map by `code`. cooldown, busy and upstream keep the server's own sentence.
+function errorFrom(status, data) {
+  const obj = asObj(data) || {};
+  const code = typeof obj.code === 'string' && obj.code
+    ? obj.code
+    : (status === 401 ? 'auth' : (status === 429 ? 'lockout' : ''));
+  let message;
+  if (code === 'cooldown' || code === 'busy' || code === 'upstream') message = obj.error || ('MediaDash answered ' + status);
+  else if (code === 'auth') message = 'Wrong or missing MediaDash password';
+  else if (code === 'lockout') message = 'Too many wrong passwords. Try again in a few minutes';
+  else if (code === 'playing') message = obj.error || 'Someone is watching on Plex';
+  else if (code === 'actions_off') message = obj.error || 'Actions are off until MediaDash has a password';
+  else if (obj.error) message = obj.error;
+  else message = 'MediaDash answered ' + status;
+  return new MediaDashError(message, status, code);
+}
+
+function refused() {
+  if (kidsOn()) return 'Kids mode is on';
+  if (!(session.server && session.server.owned === true)) return 'Only the server owner can do that';
+  if (mode() === 'off') return 'MediaDash is off';
+  return '';
+}
+
+export function actionTimeout(action) {
+  if (action === 'test_indexers') return 60000;
+  if (action === 'check_updates') return 30000;
+  return 8000;
+}
+
 async function call(path, { method = 'GET', body, headers = {}, timeout = 8000 } = {}) {
+  const why = refused();
+  if (why) throw new MediaDashError(why, 0);
   const base = baseUrl();
-  if (!base) throw new MediaDashError(mode() === 'off' ? 'MediaDash is off' : 'No local server address to try', 0);
+  if (!base) throw new MediaDashError('No local server address to try', 0);
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
-  let res;
   try {
-    res = await fetch(base + path, {
+    const res = await fetch(base + path, {
       method,
-      headers: Object.assign(body !== undefined ? { 'Content-Type': 'application/json' } : {}, headers),
+      headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
     });
+    let data = {};
+    try {
+      const parsed = await res.json();
+      if (parsed != null) data = parsed;
+    } catch (e) {
+      // The deadline covers reading the body, not only waiting for headers.
+      if ((ctrl && ctrl.signal.aborted) || (e && e.name === 'AbortError')) throw reachError(base);
+    }
+    if (!res.ok) throw errorFrom(res.status, data);
+    if (method === 'POST') {
+      const obj = asObj(data);
+      if (!obj || obj.ok !== true) {
+        throw new MediaDashError((obj && obj.error) || ('MediaDash answered ' + res.status), res.status, (obj && obj.code) || '');
+      }
+    }
+    return data;
   } catch (e) {
-    throw new MediaDashError('Can\'t reach MediaDash at ' + where(base), 0);
+    if (e instanceof MediaDashError) throw e;
+    throw reachError(base);
   } finally {
     clearTimeout(timer);
   }
-  let data = {};
-  try {
-    const parsed = await res.json();
-    if (parsed != null) data = parsed;
-  } catch (e) { /* empty or not JSON */ }
-  if (res.status === 401) throw new MediaDashError('Wrong or missing MediaDash password', 401);
-  if (res.status === 429) throw new MediaDashError('Too many wrong passwords, try again in a few minutes', 429);
-  if (!res.ok) {
-    const obj = asObj(data);
-    throw new MediaDashError((obj && obj.error) || ('MediaDash answered ' + res.status), res.status);
-  }
-  return data;
 }
 
 export async function fetchServer() {
@@ -128,13 +247,14 @@ export async function fetchServer() {
 // action: restart | update | update_all | check_updates | test_indexers.
 // opts.force is only for restarting Plex or Jellyfin while someone is watching.
 export async function act(action, id, opts) {
+  const opt = opts || {};
   const headers = {};
-  const pw = password();
-  if (pw) headers['X-Password'] = pw;
+  const pw = opt.password != null ? opt.password : password();
+  if (pw) headers.Authorization = basicAuth(pw);
   const body = { action };
   if (id) body.id = id;
-  if (opts && opts.force) body.force = true;
-  return call('/api/tv/action', { method: 'POST', body, headers });
+  if (opt.force) body.force = true;
+  return call('/api/tv/action', { method: 'POST', body, headers, timeout: actionTimeout(action) });
 }
 
 export function freeLabel(bytes) {
@@ -164,6 +284,8 @@ export function uptimeLabel(seconds) {
 }
 
 export function ago(since, nowSec) {
+  // null is unknown. Number(null) is 0, which would read as the epoch.
+  if (since == null || since === '') return '';
   const n = Number(since);
   if (!isFinite(n)) return '';
   const now = nowSec == null ? Date.now() / 1000 : nowSec;
@@ -175,6 +297,7 @@ export function ago(since, nowSec) {
 }
 
 export function etaLabel(seconds) {
+  if (seconds == null || seconds === '') return '';
   const n = Number(seconds);
   if (!isFinite(n) || n < 0) return '';
   const s = Math.round(n);
@@ -212,6 +335,7 @@ export function pendingProblem(data, nowSec) {
   const seen = store.get(SEEN, {}) || {};
   for (const p of asList(data && data.problems)) {
     if (!p || (p.status !== 'down' && p.status !== 'error')) continue;
+    if (p.since == null || p.since === '') continue;
     const since = Number(p.since);
     if (!isFinite(since) || now - since < MENTION_AFTER) continue;
     const key = String(p.id) + ':' + p.since;
@@ -234,13 +358,23 @@ export function problemNotice(p) {
   return name + (p.status === 'error' ? ' has an error' : ' is down') + ' · Server';
 }
 
-// One notice, or '' . Never throws: an unreachable MediaDash is a quiet skip.
+// The caller shows the notice, then rememberProblem. Nothing is marked seen here.
+// '' when there is nothing to say. Never throws.
 export async function homeNotice() {
   if (!(await ensureShown())) return '';
   let data;
   try { data = await fetchServer(); } catch (e) { return ''; }
   const p = pendingProblem(data);
   if (!p) return '';
-  rememberProblem(p);
-  return problemNotice(p);
+  return { text: problemNotice(p), problem: p };
+}
+
+// A Home poll may finish after Home was hidden or the profile or Kids mode changed.
+export function pollCurrent(started, now) {
+  return !!started && !!now
+    && started.gen === now.gen
+    && started.account === now.account
+    && started.kids === now.kids
+    && !!now.visible
+    && !!now.allowed;
 }
