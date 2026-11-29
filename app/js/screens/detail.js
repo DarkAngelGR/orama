@@ -20,7 +20,7 @@ import {
   streamsOf, audioLabel, subtitleLabel, qualitiesFor, effectiveQuality, defaultQuality,
   versionTitle, versionRows, rememberedVersion, rememberVersion, forceDirect, directRefused,
 } from '../player/options.js';
-import { subtitleForcesConversion } from '../player/decide.js';
+import { subtitleForcesConversion, remapStream } from '../player/decide.js';
 import { ConfirmScreen } from './confirm.js';
 import { pickTracks, rememberShowTracks, showKeyOf, langsOf, rememberShowGenres, learnShowGenres, SUBTITLE_OFF, plexSubtitleId } from '../player/tracks.js';
 import { ownsServer } from '../session.js';
@@ -567,6 +567,9 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         if (idx >= 0) choice.mediaIndex = idx;
         fullCache.set(t.ratingKey, found.item);
         choice.full = found.item;
+        const freshAudios = streamsOf(currentPart(), 2);
+        const kept = remapStream(freshAudios, audio, { jellyfin: !!found.item.jellyfin });
+        choice.audioId = (kept || freshAudios[0] || {}).id;
         choice.subId = found.stream.id;
         saveStreams();
         rememberPick();

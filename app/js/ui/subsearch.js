@@ -155,7 +155,7 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
       const applied = onAdded(found);
       finish(false);
       await applied;
-      if (!alive()) return;
+      if (!still()) return;
       notice(languageLabel(code) + ' subtitles added', 5000);
     } catch (e) {
       if (!still()) return;

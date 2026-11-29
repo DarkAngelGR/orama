@@ -1,7 +1,7 @@
 // Pure playback decisions shared by the player screen. No DOM, no network.
 import * as lang from '../util/lang.js';
 import { TEXT_SUBS, dvWithoutFallback, streamsOf } from './options.js';
-export { hlsCueBase, jellyfinStartTicks, withJellyfinStart, plexBurnQuery } from './options.js';
+export { hlsCueBase, plexBurnQuery } from './options.js';
 import { NATIVE_AUDIO, audioPlayable } from './tracks.js';
 import { isWebOS } from '../platform/tizen.js';
 import { webosDirect, webosAudioSwitch } from './caps.js';

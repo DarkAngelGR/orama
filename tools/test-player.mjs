@@ -12,7 +12,7 @@ const {
   markerAt, isFinalCredits, skipTarget, chosenMedia, preloadedUsable, matchTextTrack,
   replacementSub, nextSubtitle, togetherNeedsSeek, isEmbeddedText, isSidecarText,
   shouldBurnSubtitle, subtitleForcesConversion,
-  burnSubtitleId, hlsSessionKeeps, hlsCueBase, withJellyfinStart, plexBurnQuery, remapStream,
+  burnSubtitleId, hlsSessionKeeps, hlsCueBase, plexBurnQuery, remapStream,
 } = await import('../app/js/player/decide.js');
 const { pickTracks, SUBTITLE_OFF, plexSubtitleId } = await import('../app/js/player/tracks.js');
 const { textSubRank } = await import('../app/js/player/options.js');
@@ -238,8 +238,6 @@ test('text subtitles are preferred, and only picture tracks are burned', () => {
   assert.equal(hlsCueBase(1000, false), 1000);
   assert.equal(hlsCueBase(0, false), 0);
   assert.equal(hlsCueBase(1500, true), 1500);
-  assert.equal(withJellyfinStart('http://x/v.m3u8?MediaSourceId=a', 1500), 'http://x/v.m3u8?MediaSourceId=a&StartTimeTicks=15000000');
-  assert.equal(withJellyfinStart('http://x/v.m3u8?StartTimeTicks=0&api_key=k', 1500), 'http://x/v.m3u8?StartTimeTicks=15000000&api_key=k');
   assert.deepEqual(plexBurnQuery(1, undefined), { audioStreamID: 1, subtitleStreamID: undefined, subtitles: 'none' });
   assert.deepEqual(plexBurnQuery(0, 0), { audioStreamID: 0, subtitleStreamID: 0, subtitles: 'burn' });
   assert.deepEqual(plexBurnQuery(7, 12), { audioStreamID: 7, subtitleStreamID: 12, subtitles: 'burn' });
@@ -278,7 +276,7 @@ test('text subtitles are preferred, and only picture tracks are burned', () => {
   const plexItem = toPlex({
     Id: 'movie1', Name: 'Movie', Type: 'Movie',
     MediaSources: [{
-      Id: 'src-a', ItemId: 'version-9', Path: '/media/a.mkv',
+      Id: 'version-9', Path: '/media/a.mkv',
       MediaStreams: [
         { Type: 'Subtitle', Index: 0, Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true, IsExternal: false },
         { Type: 'Subtitle', Index: 1, Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', Title: 'downloaded', Path: '/media/a.en.srt', IsTextSubtitleStream: true, IsExternal: true },
@@ -286,7 +284,7 @@ test('text subtitles are preferred, and only picture tracks are burned', () => {
     }],
   });
   const part = plexItem.Media[0].Part[0];
-  assert.equal(part.sourceItemId, 'version-9');
+  assert.equal(part.sourceItemId, 'version-9'); // a Jellyfin version is its own item: MediaSources[].Id
   assert.equal(part.Stream[0].external, false);
   assert.equal(part.Stream[1].external, true);
   assert.equal(part.Stream[1].file, '/media/a.en.srt');
@@ -303,4 +301,12 @@ test('Watch Together jumps only when the friend is far enough', () => {
   assert.equal(togetherNeedsSeek(3900, { positionMs: 0 }), false);
   assert.equal(togetherNeedsSeek(0, { positionMs: 1750 }), true);
   assert.equal(togetherNeedsSeek(0, { positionMs: 1749 }), false);
+});
+
+test('legacy Plex 0 still means subtitles off; Jellyfin stream 0 is a real track', async () => {
+  const { pickTracks } = await import('../app/js/player/tracks.js');
+  const plexPart = { Stream: [{ id: 11, streamType: 2, codec: 'aac' }, { id: 12, streamType: 3, codec: 'srt', key: '/s', selected: true, languageCode: 'eng' }] };
+  assert.equal(pickTracks({ type: 'movie' }, plexPart, { subtitleStreamID: 0 }).sub, null);
+  const jfPart = { Stream: [{ id: 1, streamType: 2, codec: 'aac' }, { id: 0, streamType: 3, codec: 'srt', key: '/s0', languageCode: 'eng' }] };
+  assert.equal(pickTracks({ type: 'movie' }, jfPart, { subtitleStreamID: 0 }).sub.id, 0);
 });

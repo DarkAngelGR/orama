@@ -32,7 +32,7 @@ import {
   isEmbeddedText, isSidecarText, audioDirectOk, playbackMode, resumeAt, openIsStale,
   nextSeekCount, seekStepMs, clampSeek, markerAt, isFinalCredits, skipTarget,
   chosenMedia, preloadedUsable, matchTextTrack, replacementSub, nextSubtitle, togetherNeedsSeek,
-  subtitleForcesConversion, burnSubtitleId, hlsSessionKeeps, hlsCueBase, remapStream, withJellyfinStart,
+  subtitleForcesConversion, burnSubtitleId, hlsSessionKeeps, hlsCueBase, remapStream,
 } from '../player/decide.js';
 import { Picker } from '../ui/picker.js';
 import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
@@ -613,7 +613,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           if (!alive) server.stopTranscode(playSession);
           return;
         }
-        url = withJellyfinStart(prepared.url, atMs);
+        url = prepared.url;
         hlsStarted = true;
         showPlayback(prepared.decision);
       } else {
@@ -710,6 +710,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
       if (!freshPart || !alive || subStream !== old) return;
       part.Stream = freshPart.Stream; // same file, updated subtitle list
+      const jf = !!(fresh && fresh.jellyfin);
+      audioStream = remapStream(streamsOf(part, 2), audioStream, { jellyfin: jf }) || streamsOf(part, 2)[0] || audioStream;
       const pick = replacementSub(streamsOf(part, 3), old);
       if (!pick) { toast('The ' + (old.language || 'selected') + ' subtitles are gone from the server'); return; }
       subStream = pick;
@@ -768,8 +770,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         if (drawEmbedded && isEmbeddedText(stream)) {
           warn('embedded subtitle fetch failed', e.message);
           const burnIn = async () => {
-            await streamsPut;
-            if (!current()) return;
+            if (!current() || mode !== 'hls' || ended) return;
             burnText = stream;
             open(position).catch(err => { if (current()) failed(err.message); });
           };
@@ -894,9 +895,6 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       position = offset;
       renderProgress(position);
       showOsd();
-      rememberStreams();
-      if (mode === 'hls') await streamsPut;
-      if (!alive) return;
       await open(offset);
       if (!alive) return;
       if (together) startTogether();
@@ -924,9 +922,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       // directly; a failure later on may just be the network.
       failMsg = started ? '' : msg || 'failed';
       mode = 'hls';
-      // The burn URL includes the stream ids, and PMS still burns its own
-      // selection until selectStreams has landed.
-      streamsPut.then(() => { if (alive) open(position).catch(e => failed(e.message)); });
+      open(position).catch(e => failed(e.message));
       return;
     }
     if (mode === 'hls' && !started && !triedDvDirect && !quality.kbps && media && dvWithoutFallback(media)) {
@@ -1277,7 +1273,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       requestedQuality = quality.id;
       mode = decideMode();
       triedFallback = false;
-      await streamsPut;
+      stopSubtitleFetch();
       await open(position).catch(e => failed(e.message));
       return;
     }
@@ -1322,8 +1318,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     } else {
       mode = wanted;
       triedFallback = false;
-      await streamsPut;
-      if (!alive) return;
+      stopSubtitleFetch();
       await open(position).catch(e => failed(e.message));
     }
   }
@@ -1346,7 +1341,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
     if (!freshPart || !found.stream || !alive) return;
     const jellyfin = !!(full && full.jellyfin);
-    const live = remapStream(streamsOf(freshPart, 3), found.stream, { jellyfin }) || found.stream;
+    const live = streamsOf(freshPart, 3).find(st => st === found.stream) || found.stream;
     const audio = remapStream(streamsOf(freshPart, 2), audioStream, { jellyfin });
     const lib = item.librarySectionID;
     item = full;
@@ -1515,6 +1510,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!alive || ended) return;
     ended = true;
     cancelSubtitleSearch('hide');
+    stopSubtitleFetch();
     position = duration;
     activeMarker = null;
     toggleClass(skipBtn, 'hidden', true);

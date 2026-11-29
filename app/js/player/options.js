@@ -11,18 +11,6 @@ export function hlsCueBase(offsetMs, jellyfin) {
   return jellyfin ? ms : Math.floor(ms / 1000) * 1000;
 }
 
-export function jellyfinStartTicks(offsetMs) {
-  return Math.floor(Math.max(0, Number(offsetMs) || 0)) * 10000;
-}
-
-// The play URL has to carry the same origin the cue clock uses.
-export function withJellyfinStart(url, offsetMs) {
-  const ticks = String(jellyfinStartTicks(offsetMs));
-  const u = String(url || '');
-  if (/[?&]StartTimeTicks=\d+/i.test(u)) return u.replace(/([?&]StartTimeTicks=)\d+/i, '$1' + ticks);
-  return u + (u.indexOf('?') < 0 ? '?' : '&') + 'StartTimeTicks=' + ticks;
-}
-
 // audioStreamID and subtitleStreamID belong on the Plex start URL.
 // subtitleStreamID 0 is a real stream index, so only null/undefined means "do not burn".
 export function plexBurnQuery(audioStreamID, subtitleStreamID) {

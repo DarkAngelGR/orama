@@ -17,7 +17,6 @@ import { listingFilter } from '../util/kids.js';
 import { jellyfinListingParams } from './filters.js';
 import { iso3 } from '../util/lang.js';
 import { mapJellyfinSubtitleSearch, subtitleItemId } from './subtitles.js';
-import { withJellyfinStart } from '../player/options.js';
 
 const TICKS = 10000; // Jellyfin counts time in 100 ns ticks; Plex in ms
 
@@ -198,7 +197,7 @@ function mediaOf(it) {
       id: src.Id, container, videoCodec: v.codec || '', title: (it.MediaSources || []).length > 1 ? src.Name || '' : '', bitrate: src.Bitrate ? Math.round(src.Bitrate / 1000) : 0,
       width: v.width, height: v.height, videoResolution: resolution(v.width || 0, v.height || 0),
       Part: [{
-        id: src.Id, itemId: it.Id, sourceItemId: src.ItemId || it.Id, container, size: src.Size, file: src.Path || '',
+        id: src.Id, itemId: it.Id, sourceItemId: src.Id || it.Id, container, size: src.Size, file: src.Path || '',
         trickplay: (it.Trickplay || {})[src.Id] || null,
         key: '/Videos/' + it.Id + '/stream?static=true&mediaSourceId=' + encodeURIComponent(src.Id),
         Stream: streams,
@@ -789,9 +788,6 @@ export class JellyfinServer {
     ].concat(subtitleStreamID != null ? [{ streamType: 3, decision: 'burn' }] : []) }] }] }] };
     let url = this.uri + src.TranscodingUrl;
     if (!/[?&]api_key=/i.test(url)) url += (url.indexOf('?') < 0 ? '?' : '&') + 'api_key=' + encodeURIComponent(this.token);
-    // PlaybackInfo's StartTimeTicks is not always copied onto the play URL.
-    // Without it the stream starts at 0 while the cue clock is at the resume point.
-    url = withJellyfinStart(url, offsetMs);
     return { url, decision };
   }
 
