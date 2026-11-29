@@ -8,6 +8,7 @@ import { PlayerScreen } from './screens/player.js';
 import { session } from './session.js';
 import { notice } from './ui/notice.js';
 import { playbackBlocked } from './util/kids.js';
+import * as mediadash from './plex/mediadash.js';
 
 function aboveRating(item) {
   if (!playbackBlocked(item)) return false;
@@ -51,6 +52,10 @@ export function openWatchlist() {
 }
 
 export function openServer() {
+  if (!mediadash.allowed()) {
+    notice('Server isn\'t available');
+    return;
+  }
   router.pushAsync(() => import('./screens/server.js').then(m => m.ServerScreen()));
 }
 

@@ -142,6 +142,9 @@ export function HomeScreen() {
   let togetherGen = 0;
   let serverTimer = 0;
   let serverNotedAt = 0;
+  let serverGen = 0;
+  let serverAccount = '';
+  let serverKids = false;
   let syncItems = [];      // Jellyfin SyncPlay groups, same row
   let syncTimer = 0;
   let syncGen = 0;
@@ -341,18 +344,29 @@ export function HomeScreen() {
 
   // MediaDash, for the owner: once when Home is shown, then at most every 5 minutes.
   // An unreachable dashboard is a quiet skip. The rail dot uses the last level.
+  // A poll that finishes after Home is hidden, or the profile or Kids mode changed, is dropped.
   async function noteServer() {
     clearTimeout(serverTimer);
     serverTimer = 0;
+    const started = { gen: serverGen, account: mediadash.accountKey(), kids: kidsOn() };
     if (!visible) return;
+    const still = () => mediadash.pollCurrent(started, {
+      gen: serverGen, account: mediadash.accountKey(), kids: kidsOn(), visible, allowed: mediadash.allowed(),
+    });
     try {
-      if (!kidsOn() && await mediadash.ensureShown() && Date.now() - serverNotedAt >= 5 * 60 * 1000) {
+      const shown = await mediadash.ensureShown();
+      if (started.gen !== serverGen || !visible) return;
+      if (shown && Date.now() - serverNotedAt >= 5 * 60 * 1000) {
+        const hit = await mediadash.homeNotice();
+        if (!still()) return;
         serverNotedAt = Date.now();
-        const text = await mediadash.homeNotice();
-        if (text && visible) notice(text);
+        if (hit && hit.text) {
+          notice(hit.text);
+          mediadash.rememberProblem(hit.problem);
+        }
       }
     } catch (e) { /* stay quiet */ }
-    if (!visible) return;
+    if (started.gen !== serverGen || !visible) return;
     rail.paintServer();
     serverTimer = setTimeout(noteServer, 5 * 60 * 1000);
   }
@@ -719,6 +733,13 @@ export function HomeScreen() {
       arm();
       const returning = !visible;
       visible = true;
+      const account = mediadash.accountKey();
+      const kids = kidsOn();
+      if (account !== serverAccount || kids !== serverKids) {
+        serverGen++;
+        serverAccount = account;
+        serverKids = kids;
+      }
       if (!unsubDownloads) unsubDownloads = downloads.subscribe(onDownloads);
       if (!unsubRequests) unsubRequests = subscribeRequests(onRequests);
       ambience.restore();
@@ -726,6 +747,7 @@ export function HomeScreen() {
       if (kidsOn() !== kidsWas) { kidsWas = kidsOn(); stale = true; }
       checkForUpdate();
       noteServer();
+      rail.syncServer();
       rail.paintWho();
       dress(el);
       if (heroItem) setText(heroEye, festiveEye(heroEyebrow(rows[rowIndex] && rows[rowIndex].title, heroItem)));
@@ -737,6 +759,7 @@ export function HomeScreen() {
     },
     onHide() {
       visible = false;
+      serverGen++;
       if (unsubDownloads) { unsubDownloads(); unsubDownloads = null; } // no polling behind other screens
       if (unsubRequests) { unsubRequests(); unsubRequests = null; }
       clearTimeout(togetherTimer);
@@ -758,6 +781,8 @@ export function HomeScreen() {
       clearTimeout(togetherTimer);
       clearTimeout(syncTimer);
       clearTimeout(serverTimer);
+      serverGen++;
+      rail.destroy();
       stopClock();
       unsubscribe();
       if (unsubDownloads) unsubDownloads();

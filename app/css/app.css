@@ -951,9 +951,11 @@ html.no-motion .detail-body, html.no-motion .detail-art, html.no-motion .server-
   margin-top: 16px; height: 32px; font: 600 24px/32px var(--body);
   color: rgba(255, 255, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.server-meta.stale { color: rgba(255, 255, 255, 0.38); }
 .server-clip { position: absolute; left: 160px; top: 336px; width: 1560px; height: 720px; overflow: hidden; }
 .server-track { display: flex; flex-direction: column; will-change: transform; transition: transform 220ms var(--ease); }
-.server-clip .setting { margin-bottom: 12px; }
+.server-clip .setting { margin-bottom: 12px; transition: opacity 140ms ease; }
+.server-clip .setting.busy { opacity: 0.45; }
 .server-clip .setting.server-tall { height: 112px; }
 .server-sec {
   height: 40px; padding: 12px 36px 0; font: 700 18px/28px var(--body);

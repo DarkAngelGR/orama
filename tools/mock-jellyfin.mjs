@@ -267,17 +267,23 @@ if (process.env.MOCK_MEDIADASH === '1') {
       'Content-Length': Buffer.byteLength(payload),
       'Cache-Control': 'no-store',
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'Content-Type, X-Password',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
       'Access-Control-Allow-Private-Network': 'true',
     });
     res.end(payload);
   };
+  const presentedPassword = req => {
+    const m = /^Basic\s+([A-Za-z0-9+/]+=*)$/i.exec(String(req.headers.authorization || ''));
+    if (!m) return '';
+    const raw = Buffer.from(m[1], 'base64').toString('utf8');
+    return raw.startsWith('orama:') ? raw.slice('orama:'.length) : '';
+  };
   const md = createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type, X-Password',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Allow-Private-Network': 'true',
         'Access-Control-Max-Age': '600',
@@ -289,23 +295,36 @@ if (process.env.MOCK_MEDIADASH === '1') {
     if (req.method === 'GET' && pathOnly === '/api/tv/server') { send(res, 200, dash()); return; }
     if (req.method === 'POST' && pathOnly === '/api/tv/action') {
       const body = await readJson(req);
-      const pw = req.headers['x-password'] || '';
+      if (!/application\/json/i.test(req.headers['content-type'] || '')) {
+        send(res, 415, { error: 'Send JSON', code: 'content_type' });
+        return;
+      }
+      const pw = presentedPassword(req);
       if (pw !== 'test') {
         wrong += 1;
-        send(res, wrong >= 5 ? 429 : 401, { error: wrong >= 5 ? 'locked' : 'password required' });
+        if (wrong >= 5) send(res, 429, { error: 'locked', code: 'lockout' });
+        else send(res, 401, { error: 'password required', code: 'auth' });
         return;
       }
       wrong = 0;
       const action = body.action || '';
       const known = ['restart', 'update', 'update_all', 'check_updates', 'test_indexers'];
-      if (!known.includes(action)) { send(res, 400, { error: 'Unknown action' }); return; }
+      if (!known.includes(action)) { send(res, 400, { error: 'Unknown action', code: 'bad_request' }); return; }
+      if (action === 'restart' && body.id === 'plex' && !body.force) {
+        send(res, 409, { error: 'Someone is watching', code: 'playing' });
+        return;
+      }
+      if (action === 'test_indexers') {
+        send(res, 429, { error: 'Indexers were tested a moment ago. Try again in a minute.', code: 'cooldown' });
+        return;
+      }
       const name = body.id ? body.id.charAt(0).toUpperCase() + body.id.slice(1) : '';
       const message = action === 'restart' ? 'Restarting ' + (name || 'it') + '…'
         : action === 'update' ? 'Updating ' + (name || 'it') + '…'
         : action === 'update_all' ? 'Updating everything…'
         : action === 'check_updates' ? 'Checking for updates…'
         : 'Testing indexers…';
-      send(res, 200, { ok: true, message });
+      send(res, 200, { ok: true, message, queued: true });
       return;
     }
     send(res, 404, { error: 'Not found' });

@@ -77,6 +77,18 @@ function write(state) {
   });
 }
 
+const watchers = [];
+export function onChange(fn) {
+  watchers.push(fn);
+  return () => {
+    const at = watchers.indexOf(fn);
+    if (at >= 0) watchers.splice(at, 1);
+  };
+}
+function emit() {
+  watchers.forEach(fn => { try { fn(); } catch (e) { /* a rail can outlive its screen */ } });
+}
+
 export function enabled() {
   return read().on;
 }
@@ -91,6 +103,7 @@ export function setOn(on) {
   const state = read();
   state.on = !!on;
   write(state);
+  emit();
 }
 
 // Returns whether this library is now marked.

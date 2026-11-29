@@ -248,6 +248,7 @@ export function SearchScreen() {
     onShow() {
       ambience.restore();
       rail.paintWho();
+      rail.syncServer();
       dress(el);
       clearTimeout(focusTimer);
       // After this screen is covered, the timer must not pull focus back.
@@ -288,6 +289,6 @@ export function SearchScreen() {
       }
       return false;
     },
-    destroy() { clearTimeout(focusTimer); clearTimeout(timer); generation++; },
+    destroy() { clearTimeout(focusTimer); clearTimeout(timer); generation++; rail.destroy(); },
   };
 }
