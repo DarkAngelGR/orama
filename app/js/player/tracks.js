@@ -10,7 +10,7 @@
 // same language that it can play, so nothing has to be converted.
 import * as store from '../util/store.js';
 import * as lang from '../util/lang.js';
-import { streamsOf, forceDirect, audioExtras } from './options.js';
+import { streamsOf, forceDirect, audioExtras, textSubRank } from './options.js';
 import { preferredSub, animeSub, isSigns, audioPref } from './subprefs.js';
 import { isWebOS } from '../platform/tizen.js';
 import { LG_AUDIO } from './caps.js';
@@ -113,13 +113,24 @@ export function langsOf(audio, sub) {
   return { audio: lang.ofStream(audio), sub: sub ? lang.ofStream(sub) : null, subForced: !!(sub && sub.forced) };
 }
 
+// Explicit "subtitles off". Jellyfin uses stream index 0 for a real track, so
+// off cannot be 0. Plex's selectStreams still wants 0; plexSubtitleId does that.
+export const SUBTITLE_OFF = -1;
+
+export function plexSubtitleId(id) {
+  return id == null || id === SUBTITLE_OFF ? 0 : id;
+}
+
 // { audio, sub, switched } where switched is the track the TV couldn't play
 // when another was chosen instead.
 export function pickTracks(item, part, { audioStreamID, subtitleStreamID, langs } = {}) {
   const audios = streamsOf(part, 2);
   const texts = streamsOf(part, 3);
   let audio = (audioStreamID != null && audios.find(s => s.id === audioStreamID)) || null;
-  let sub = subtitleStreamID === 0 ? null
+  // 0 is Off from older versions and from Plex, whose stream ids start at 1.
+  // Jellyfin numbers streams from 0, so a real stream 0 still wins.
+  const off = subtitleStreamID === SUBTITLE_OFF || (subtitleStreamID === 0 && !texts.some(s => s.id === 0));
+  let sub = off ? null
     : (subtitleStreamID != null && texts.find(s => s.id === subtitleStreamID)) || undefined;
   const remembered = langs || showTracks(showKeyOf(item));
   const anime = !remembered && isAnime(item, part);
@@ -139,9 +150,13 @@ export function pickTracks(item, part, { audioStreamID, subtitleStreamID, langs 
       preferredSub(texts, texts.find(s => s.selected) || null);
     if (remembered && remembered.sub === null) sub = null;
     else if (remembered && remembered.sub) {
-      const same = texts.filter(s => lang.ofStream(s) === remembered.sub)
-        .sort((a, b) => isSigns(a) - isSigns(b));       // full dialogue before Signs & Songs
-      sub = same.find(s => !!s.forced === !!remembered.subForced) || same[0] || sub;
+      const same = texts.filter(s => lang.ofStream(s) === remembered.sub);
+      const matching = same.filter(s => !!s.forced === !!remembered.subForced);
+      // Forced flag first, then full dialogue, then external text over text
+      // inside the video over a picture track.
+      const pool = (matching.length ? matching : same).slice();
+      pool.sort((a, b) => (isSigns(a) - isSigns(b)) || (textSubRank(a) - textSubRank(b)));
+      sub = pool[0] || sub;
     }
   }
   let switched = null;

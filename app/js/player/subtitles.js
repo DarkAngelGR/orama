@@ -69,9 +69,25 @@ function parseAss(text) {
   return cues.sort((x, y) => x.start - y.start);
 }
 
-export function parseSubtitles(text, codec) {
+// What the bytes actually are. Plex's sidecar endpoint returns SRT for an ASS
+// source, and parsing that as ASS yields no cues. Body wins over the codec.
+export function subtitleFormat(text, contentType, codec) {
+  const body = String(text || '').replace(/^\uFEFF/, '');
+  const head = body.slice(0, 1200);
+  if (/\[Script Info\]/i.test(head)) return 'ass';
+  if (/^\s*WEBVTT\b/i.test(head)) return 'vtt';
+  if (/-->/.test(head)) return 'srt';
+  const ct = String(contentType || '').toLowerCase();
+  if (/ass|ssa/.test(ct)) return 'ass';
+  if (/vtt/.test(ct)) return 'vtt';
+  if (/subrip|\bsrt\b/.test(ct)) return 'srt';
+  return String(codec || '').toLowerCase();
+}
+
+export function parseSubtitles(text, codec, contentType) {
   text = text.replace(/\r\n/g, '\n').replace(/^﻿/, '');
-  if (codec === 'ass' || codec === 'ssa' || /^\[Script Info\]/m.test(text)) return parseAss(text);
+  const fmt = subtitleFormat(text, contentType, codec);
+  if (fmt === 'ass' || fmt === 'ssa') return parseAss(text);
   return parseSrtOrVtt(text);
 }
 

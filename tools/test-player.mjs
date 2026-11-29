@@ -11,7 +11,14 @@ const {
   playbackMode, audioDirectOk, resumeAt, openIsStale, nextSeekCount, seekStepMs, clampSeek,
   markerAt, isFinalCredits, skipTarget, chosenMedia, preloadedUsable, matchTextTrack,
   replacementSub, nextSubtitle, togetherNeedsSeek, isEmbeddedText, isSidecarText,
+  shouldBurnSubtitle, subtitleForcesConversion,
+  burnSubtitleId, hlsSessionKeeps, hlsCueBase, plexBurnQuery, remapStream,
 } = await import('../app/js/player/decide.js');
+const { pickTracks, SUBTITLE_OFF, plexSubtitleId } = await import('../app/js/player/tracks.js');
+const { textSubRank } = await import('../app/js/player/options.js');
+const { preferredSub } = await import('../app/js/player/subprefs.js');
+const { parseSubtitles, subtitleFormat } = await import('../app/js/player/subtitles.js');
+const { toPlex } = await import('../app/js/plex/jellyfin.js');
 const { set: storeSet } = await import('../app/js/util/store.js');
 
 const original = { id: 'original' };
@@ -162,6 +169,128 @@ test('version, resume-from-cache, and subtitle track choice', () => {
   assert.equal(nextSubtitle([], null, null), null);
 });
 
+test('text subtitles are preferred, and only picture tracks are burned', () => {
+  const eng = (over) => Object.assign({ streamType: 3, languageCode: 'eng', forced: false }, over);
+  const pgs = eng({ id: 1, codec: 'pgs', index: 0, selected: true });
+  const embedded = eng({ id: 2, codec: 'srt', index: 1 });
+  const sidecar = eng({ id: 3, codec: 'srt', index: 2, key: '/library/streams/3' });
+  const signs = eng({ id: 4, codec: 'srt', index: 3, key: '/library/streams/4', title: 'Signs & Songs' });
+  const forcedPic = eng({ id: 5, codec: 'pgs', index: 4, forced: true });
+  const forcedText = eng({ id: 6, codec: 'srt', index: 5, key: '/library/streams/6', forced: true });
+  const audio = { streamType: 2, id: 9, codec: 'aac', languageCode: 'eng', selected: true };
+  const item = { type: 'movie', ratingKey: 't1' };
+  const withStreams = (...subs) => ({ Stream: [audio].concat(subs) });
+
+  storeSet('subLang', undefined);
+  storeSet('langByProfile', undefined);
+  assert.equal(pickTracks(item, withStreams(pgs, embedded, sidecar, signs)).sub.id, sidecar.id);
+  storeSet('subLang', 'en');
+  assert.equal(pickTracks(item, withStreams(pgs, embedded, signs, sidecar)).sub.id, sidecar.id);
+  assert.equal(pickTracks(item, withStreams(pgs, embedded)).sub.id, embedded.id);
+  assert.equal(pickTracks(item, withStreams(forcedPic, forcedText, sidecar), { langs: { sub: 'en', subForced: true } }).sub.id, forcedText.id);
+  assert.equal(pickTracks(item, withStreams(forcedPic, sidecar), { langs: { sub: 'en', subForced: true } }).sub.id, forcedPic.id);
+  assert.equal(pickTracks(item, withStreams(pgs, sidecar), { subtitleStreamID: pgs.id }).sub.id, pgs.id);
+  assert.equal(pickTracks(item, withStreams(pgs, sidecar), { subtitleStreamID: SUBTITLE_OFF }).sub, null);
+  const indexZero = eng({ id: 0, codec: 'srt', index: 0, key: '/library/streams/0' });
+  assert.equal(pickTracks(item, withStreams(indexZero), { subtitleStreamID: 0 }).sub.id, 0);
+  assert.equal(plexSubtitleId(SUBTITLE_OFF), 0);
+  assert.equal(plexSubtitleId(0), 0);
+  assert.equal(plexSubtitleId(null), 0);
+  assert.equal(plexSubtitleId(4), 4);
+
+  const anime = { type: 'movie', ratingKey: 't2', Genre: [{ tag: 'Anime' }] };
+  const ja = { streamType: 2, id: 8, codec: 'aac', languageCode: 'jpn', selected: true };
+  const elPic = { streamType: 3, id: 20, codec: 'pgs', index: 0, languageCode: 'ell' };
+  const elText = { streamType: 3, id: 21, codec: 'srt', index: 1, key: '/el.srt', languageCode: 'ell' };
+  storeSet('subLang', undefined);
+  assert.equal(pickTracks(anime, { Stream: [ja, elPic, elText] }).sub.id, elText.id);
+
+  const jellyfinText = { id: 30, codec: 'srt', index: 3, key: '/Videos/1/src/Subtitles/3/Stream.srt' };
+  assert.equal(shouldBurnSubtitle(null), false);
+  assert.equal(shouldBurnSubtitle(sidecar), false);
+  assert.equal(shouldBurnSubtitle(embedded), false);
+  assert.equal(shouldBurnSubtitle(jellyfinText), false);
+  assert.equal(shouldBurnSubtitle(pgs), true);
+  const ctx = { quality: original, media: file, audio: aac, forced: false, refused: false };
+  assert.equal(subtitleForcesConversion(pgs, ctx), true);
+  assert.equal(subtitleForcesConversion(sidecar, ctx), false);
+  assert.equal(subtitleForcesConversion(embedded, ctx), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { quality: capped })), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { audio: dts })), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { forced: true })), false);
+  assert.equal(subtitleForcesConversion(pgs, Object.assign({}, ctx, { refused: true })), false);
+
+  // HLS with subtitles off must not burn: both sides of the fallback compare are empty.
+  assert.equal(burnSubtitleId(null, null), null);
+  assert.equal(burnSubtitleId(undefined, undefined), null);
+  assert.equal(burnSubtitleId(embedded, null), null);
+  assert.equal(burnSubtitleId(embedded, embedded), embedded.id);
+  assert.equal(burnSubtitleId(pgs, null), pgs.id);
+  assert.equal(burnSubtitleId(sidecar, sidecar), null);
+  // Drawn to drawn keeps the session. Leaving or changing a burn reopens it.
+  assert.equal(hlsSessionKeeps(null, null), true);
+  assert.equal(hlsSessionKeeps(pgs.id, pgs.id), true);
+  assert.equal(hlsSessionKeeps(pgs.id, null), false);
+  assert.equal(hlsSessionKeeps(null, pgs.id), false);
+  assert.equal(hlsSessionKeeps(pgs.id, embedded.id), false);
+
+  assert.equal(hlsCueBase(1500, false), 1000);
+  assert.equal(hlsCueBase(1000, false), 1000);
+  assert.equal(hlsCueBase(0, false), 0);
+  assert.equal(hlsCueBase(1500, true), 1500);
+  assert.deepEqual(plexBurnQuery(1, undefined), { audioStreamID: 1, subtitleStreamID: undefined, subtitles: 'none' });
+  assert.deepEqual(plexBurnQuery(0, 0), { audioStreamID: 0, subtitleStreamID: 0, subtitles: 'burn' });
+  assert.deepEqual(plexBurnQuery(7, 12), { audioStreamID: 7, subtitleStreamID: 12, subtitles: 'burn' });
+
+  const srtBody = '1\n00:00:01,000 --> 00:00:02,000\nHello there\n\n';
+  assert.equal(subtitleFormat(srtBody, 'text/plain', 'ass'), 'srt');
+  const read = parseSubtitles(srtBody, 'ass', 'application/octet-stream');
+  assert.equal(read.length, 1);
+  assert.equal(read[0].text, 'Hello there');
+  const assBody = '[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Hi\n';
+  assert.equal(subtitleFormat(assBody, 'text/srt', 'srt'), 'ass');
+  assert.equal(parseSubtitles(assBody, 'srt')[0].text, 'Hi');
+
+  const jfEmbedded = eng({ id: 40, codec: 'srt', index: 0, key: '/Videos/1/src/Subtitles/0/Stream.srt', external: false });
+  const jfExternal = eng({ id: 41, codec: 'srt', index: 1, key: '/Videos/1/src/Subtitles/1/Stream.srt', external: true });
+  assert.equal(textSubRank(jfExternal), 0);
+  assert.equal(textSubRank(jfEmbedded), 1);
+  assert.equal(textSubRank(pgs), 2);
+  storeSet('subLang', 'en');
+  assert.equal(preferredSub([jfEmbedded, jfExternal], jfEmbedded).id, jfExternal.id);
+  const signsText = eng({ id: 42, codec: 'srt', index: 2, key: '/signs.srt', external: true, title: 'Signs & Songs' });
+  const signsPic = eng({ id: 43, codec: 'pgs', index: 3, title: 'Signs' });
+  storeSet('subLang', undefined);
+  assert.equal(preferredSub([signsPic, signsText], signsPic).id, signsText.id);
+  storeSet('subLang', 'en');
+  assert.equal(preferredSub([signsPic, signsText], signsPic).id, signsText.id);
+
+  const oldAudio = { id: 9, streamType: 2, codec: 'aac', languageCode: 'eng', channels: 6, title: 'Main' };
+  const newAudio = { id: 9, streamType: 2, codec: 'aac', languageCode: 'eng', channels: 6, title: 'Main' };
+  assert.equal(remapStream([newAudio], oldAudio, { jellyfin: false }), newAudio);
+  const moved = { id: 4, streamType: 2, codec: 'aac', languageCode: 'eng', channels: 6, title: 'Main' };
+  assert.equal(remapStream([moved], oldAudio, { jellyfin: true }), moved);
+  assert.equal(remapStream([{ id: 4, streamType: 2, codec: 'ac3', languageCode: 'eng', channels: 6, title: 'Main' }], oldAudio, { jellyfin: true }), null);
+  assert.equal(remapStream([sidecar], { id: 3, codec: 'srt', languageCode: 'eng' }, { jellyfin: false }), sidecar);
+
+  const plexItem = toPlex({
+    Id: 'movie1', Name: 'Movie', Type: 'Movie',
+    MediaSources: [{
+      Id: 'version-9', Path: '/media/a.mkv',
+      MediaStreams: [
+        { Type: 'Subtitle', Index: 0, Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true, IsExternal: false },
+        { Type: 'Subtitle', Index: 1, Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', Title: 'downloaded', Path: '/media/a.en.srt', IsTextSubtitleStream: true, IsExternal: true },
+      ],
+    }],
+  });
+  const part = plexItem.Media[0].Part[0];
+  assert.equal(part.sourceItemId, 'version-9'); // a Jellyfin version is its own item: MediaSources[].Id
+  assert.equal(part.Stream[0].external, false);
+  assert.equal(part.Stream[1].external, true);
+  assert.equal(part.Stream[1].file, '/media/a.en.srt');
+  assert.equal(textSubRank(part.Stream[1]) < textSubRank(part.Stream[0]), true);
+});
+
 test('Watch Together jumps only when the friend is far enough', () => {
   assert.equal(togetherNeedsSeek(10000, { positionMs: 10000, seek: true }), false);
   assert.equal(togetherNeedsSeek(0, { positionMs: 1500, seek: true }), false);
@@ -172,4 +301,12 @@ test('Watch Together jumps only when the friend is far enough', () => {
   assert.equal(togetherNeedsSeek(3900, { positionMs: 0 }), false);
   assert.equal(togetherNeedsSeek(0, { positionMs: 1750 }), true);
   assert.equal(togetherNeedsSeek(0, { positionMs: 1749 }), false);
+});
+
+test('legacy Plex 0 still means subtitles off; Jellyfin stream 0 is a real track', async () => {
+  const { pickTracks } = await import('../app/js/player/tracks.js');
+  const plexPart = { Stream: [{ id: 11, streamType: 2, codec: 'aac' }, { id: 12, streamType: 3, codec: 'srt', key: '/s', selected: true, languageCode: 'eng' }] };
+  assert.equal(pickTracks({ type: 'movie' }, plexPart, { subtitleStreamID: 0 }).sub, null);
+  const jfPart = { Stream: [{ id: 1, streamType: 2, codec: 'aac' }, { id: 0, streamType: 3, codec: 'srt', key: '/s0', languageCode: 'eng' }] };
+  assert.equal(pickTracks({ type: 'movie' }, jfPart, { subtitleStreamID: 0 }).sub.id, 0);
 });

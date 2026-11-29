@@ -14,17 +14,19 @@ export class Picker {
     this.options = [];
     this.index = 0;
     this.onPick = null;
+    this.onClose = null;
   }
 
   get isOpen() {
     return !this.el.classList.contains('hidden');
   }
 
-  // options: [{ label, on, value }]
-  open(title, options, onPick) {
+  // options: [{ label, on, value }]. onClose runs for Back, not for a pick.
+  open(title, options, onPick, onClose) {
     setText(this.head, title);
     this.options = options;
     this.onPick = onPick;
+    this.onClose = onClose || null;
     this.index = Math.max(0, options.findIndex(o => o.on));
     this.list.innerHTML = '';
     options.forEach(o => {
@@ -54,9 +56,15 @@ export class Picker {
   onKey(action) {
     if (action === 'up') this.index = Math.max(0, this.index - 1);
     else if (action === 'down') this.index = Math.min(this.options.length - 1, this.index + 1);
-    else if (action === 'back' || action === 'left') { this.close(); return true; }
-    else if (action === 'enter') {
+    else if (action === 'back' || action === 'left') {
+      const fn = this.onClose;
+      this.onClose = null;
+      this.close();
+      if (fn) fn();
+      return true;
+    } else if (action === 'enter') {
       const o = this.options[this.index];
+      this.onClose = null;
       this.close();
       if (o && this.onPick) this.onPick(o.value);
       return true;

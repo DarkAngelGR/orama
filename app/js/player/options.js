@@ -4,6 +4,40 @@ import * as store from '../util/store.js';
 
 export const TEXT_SUBS = { srt: 1, subrip: 1, ass: 1, ssa: 1, mov_text: 1, vtt: 1, webvtt: 1, smi: 1 };
 
+// Plex's start URL floors to whole seconds. Jellyfin StartTimeTicks does not.
+// Lives here so the server clients can share it without importing the player.
+export function hlsCueBase(offsetMs, jellyfin) {
+  const ms = Math.max(0, Math.floor(Number(offsetMs) || 0));
+  return jellyfin ? ms : Math.floor(ms / 1000) * 1000;
+}
+
+// audioStreamID and subtitleStreamID belong on the Plex start URL.
+// subtitleStreamID 0 is a real stream index, so only null/undefined means "do not burn".
+export function plexBurnQuery(audioStreamID, subtitleStreamID) {
+  const burn = subtitleStreamID != null;
+  return {
+    audioStreamID: audioStreamID != null ? audioStreamID : undefined,
+    subtitleStreamID: burn ? subtitleStreamID : undefined,
+    subtitles: burn ? 'burn' : 'none',
+  };
+}
+
+// Jellyfin gives embedded and external text the same .srt delivery key.
+// `external` is the real flag; a Plex sidecar is external because it has a key.
+export function isExternalSub(s) {
+  if (!s) return false;
+  if (s.external != null) return !!s.external;
+  return !!s.key;
+}
+
+// Lower is better: an external text file, then text inside the video, then a
+// picture track (PGS, VobSub, DVB). Picture codecs are not in TEXT_SUBS.
+export function textSubRank(s) {
+  const codec = String(s && s.codec || '').toLowerCase();
+  if (!s || !TEXT_SUBS[codec]) return 2;
+  return isExternalSub(s) ? 0 : 1;
+}
+
 export function streamsOf(part, type) {
   return (part && part.Stream || []).filter(s => s.streamType === type);
 }
@@ -17,8 +51,9 @@ export function subtitleLabel(s) {
   // The track's own name tells same-language tracks apart ("Full Subtitles",
   // "Signs & Songs").
   if (title && s.title && title.toLowerCase().indexOf(s.title.toLowerCase()) < 0) title += ' · ' + s.title;
-  const kind = (s.codec || '').toUpperCase() + (s.key ? ' · external' : '');
-  return title ? title + (s.key ? ' · external' : '') : kind || 'Subtitle';
+  const external = isExternalSub(s);
+  const kind = (s.codec || '').toUpperCase() + (external ? ' · external' : '');
+  return title ? title + (external ? ' · external' : '') : kind || 'Subtitle';
 }
 
 // "Original" plays the file as-is (direct play when the TV can decode it).
