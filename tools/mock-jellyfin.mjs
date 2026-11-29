@@ -49,6 +49,8 @@ const all = new Map([...movies, ...shows].map(x => [x.Id, x]));
 all.set('box1', { Id: 'box1', Name: 'Harbor Stories' });
 all.set('box2', { Id: 'box2', Name: 'Signal Collection' });
 all.set('pl1', { Id: 'pl1', Name: 'Late Night' });
+const addedSubs = new Map();
+const plexSubs = new Map();
 const sources = id => [{
   Id: 'src' + id, Container: 'mkv', Bitrate: 18000000, Size: 9e9, Path: '/media/x.mkv', DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: -1,
   MediaStreams: [
@@ -57,7 +59,7 @@ const sources = id => [{
     { Type: 'Audio', Index: 2, Codec: 'aac', Channels: 2, Language: 'ell', DisplayTitle: 'Greek AAC Stereo' },
     { Type: 'Subtitle', Index: 3, Codec: 'subrip', Language: 'eng', DisplayTitle: 'English', IsTextSubtitleStream: true },
     { Type: 'Subtitle', Index: 4, Codec: 'subrip', Language: 'ell', DisplayTitle: 'Greek', IsTextSubtitleStream: true },
-  ],
+  ].concat(addedSubs.get(id) || []),
 }];
 
 function svg(id, kind) {
@@ -202,6 +204,54 @@ location.href='/index.html';
     const it = all.get(m[1]);
     if (!it) { res.writeHead(404); res.end(); return; }
     return json(res, Object.assign({}, it, it.Type === 'Movie' ? { MediaSources: sources(it.Id), Taglines: ['Some ships never left port.'] } : {}));
+  }
+  if ((m = /^\/Items\/([^/]+)\/RemoteSearch\/Subtitles\/([^/]+)$/.exec(p))) {
+    const itemId = m[1];
+    const code = decodeURIComponent(m[2]);
+    if (req.method === 'POST') {
+      if (code === 'nope') { res.writeHead(403); res.end(); return; }
+      const list = addedSubs.get(itemId) || [];
+      const index = 20 + list.length;
+      list.push({
+        Type: 'Subtitle', Index: index, Codec: 'subrip', Language: 'eng', DisplayTitle: 'English',
+        Title: 'downloaded', IsTextSubtitleStream: true, IsExternal: true,
+      });
+      addedSubs.set(itemId, list);
+      res.writeHead(204); res.end(); return;
+    }
+    if (code === 'zzz') return json(res, []);
+    if (code === 'nope') { res.writeHead(403); res.end(); return; }
+    return json(res, [
+      { Id: 'sub-' + code + '-1', ProviderName: 'Open Subtitles', Name: 'Movie.2020.1080p.BluRay', Format: 'srt', Author: 'demo', Comment: '', DownloadCount: 1200, CommunityRating: 8.2, IsHashMatch: true },
+      { Id: 'sub-' + code + '-2', ProviderName: 'Podnapisi', Name: 'Movie.2020.WEBRip', Format: 'srt', DownloadCount: 40, IsHashMatch: false },
+    ]);
+  }
+  if ((m = /^\/library\/metadata\/([^/]+)\/subtitles$/.exec(p))) {
+    const id = m[1];
+    if (req.method === 'PUT') {
+      const key = q.get('key') || '';
+      const list = plexSubs.get(id) || [];
+      list.push({ id: 900 + list.length, streamType: 3, codec: q.get('codec') || 'srt', key: '/library/streams/' + (900 + list.length), language: 'English', languageCode: q.get('language') || 'en', displayTitle: 'English', title: 'downloaded' });
+      plexSubs.set(id, list);
+      return json(res, {});
+    }
+    const language = q.get('language') || 'en';
+    if (language === 'zzz') return json(res, { MediaContainer: { size: 0, Stream: [] } });
+    return json(res, { MediaContainer: { size: 1, Stream: [
+      { streamType: 3, codec: 'srt', key: '/library/streams/ondemand-' + language, language: 'English', languageCode: language, providerTitle: 'OpenSubtitles', displayTitle: 'English', title: 'Movie.2020.1080p', score: 240, hearingImpaired: 0, forced: 0 },
+    ] } });
+  }
+  if ((m = /^\/library\/metadata\/([^/]+)$/.exec(p))) {
+    const extra = plexSubs.get(m[1]) || [];
+    return json(res, { MediaContainer: { Metadata: [{ ratingKey: m[1], type: 'movie', title: 'Mock', Media: [{ id: 'src' + m[1], Part: [{ id: 'part' + m[1], Stream: [
+      { id: 1, streamType: 1, codec: 'hevc' },
+      { id: 2, streamType: 2, codec: 'aac', languageCode: 'eng' },
+    ].concat(extra) }] }] }] } });
+  }
+  if (p === '/video/:/transcode/universal/subtitles' || /^\/library\/streams\//.test(p)) {
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end('1\n00:00:01,000 --> 00:00:02,000\nHello\n\n');
+    return;
   }
   if (p.startsWith('/MediaSegments') || /ThemeSongs|Similar|SpecialFeatures|LocalTrailers/.test(p)) return json(res, { Items: [] });
   if (p.startsWith('/Sessions') || p.startsWith('/Users/' + U + '/PlayingItems')) { res.writeHead(204); res.end(); return; }

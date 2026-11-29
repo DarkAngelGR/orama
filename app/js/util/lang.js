@@ -19,6 +19,19 @@ export function key(code) {
   return LOOKUP[c] || c;
 }
 
+// ISO 639-2/T, which Jellyfin's remote subtitle search asks for.
+const ISO3 = {
+  el: 'ell', en: 'eng', es: 'spa', fr: 'fra', de: 'deu', it: 'ita', pt: 'por', nl: 'nld',
+  ru: 'rus', ja: 'jpn', ko: 'kor', zh: 'zho', sv: 'swe', no: 'nor', da: 'dan', fi: 'fin',
+  pl: 'pol', tr: 'tur', ar: 'ara', he: 'heb', cs: 'ces', hu: 'hun', ro: 'ron', bg: 'bul',
+  hr: 'hrv', sr: 'srp', uk: 'ukr', sq: 'sqi',
+};
+
+export function iso3(code) {
+  const k = key(code);
+  return ISO3[k] || k;
+}
+
 // Of a Plex stream.
 export function ofStream(s) {
   return s ? key(s.languageCode || s.language || s.languageTag) : '';
