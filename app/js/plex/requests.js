@@ -46,6 +46,19 @@ export function tracked(item) {
   return read(activeScope()).find(r => r.key === mediaKey(item));
 }
 
+// Drop a title from the list this TV is tracking. Sonarr/Radarr are left alone.
+export function forgetRequest(item) {
+  const scope = activeScope();
+  const key = mediaKey(item);
+  if (!scope || !key) return false;
+  const list = read(scope);
+  const next = list.filter(r => r.key !== key);
+  if (next.length === list.length) return false;
+  store.set(scope, next.length ? next : undefined);
+  notify();
+  return true;
+}
+
 function removeStaged(scope, key, triggerId) {
   const list = read(scope);
   const next = list.filter(row => row.key !== key || row.triggerId !== triggerId);

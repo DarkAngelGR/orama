@@ -49,6 +49,30 @@ export async function onWatchlist(id) {
   return !!(s && s.watchlistedAt);
 }
 
+// The signed-in user's Watchlist, newest page first as Discover returns it.
+// shortcut: 500 titles; page further if an account can pass that.
+export async function listWatchlist() {
+  const pageSize = 100;
+  const out = [];
+  let start = 0;
+  for (let n = 0; n < 5; n++) {
+    const data = await request(DISCOVER + '/library/sections/watchlist/all', {
+      token: token(), timeout: 15000,
+      params: { 'X-Plex-Container-Start': start, 'X-Plex-Container-Size': pageSize },
+    });
+    const box = mc(data);
+    const meta = box.Metadata || [];
+    for (let i = 0; i < meta.length; i++) {
+      const m = meta[i];
+      if (m && m.ratingKey && (m.type === 'movie' || m.type === 'show')) out.push(Object.assign({}, m, { catalog: true }));
+    }
+    const total = Number(box.totalSize);
+    start += meta.length;
+    if (!meta.length || (total > 0 && start >= total) || meta.length < pageSize) break;
+  }
+  return out;
+}
+
 // Both are idempotent, body-less PUTs.
 export function addToWatchlist(id) {
   return request(DISCOVER + '/actions/addToWatchlist', { method: 'PUT', token: token(), params: { ratingKey: id }, timeout: 10000, raw: true });

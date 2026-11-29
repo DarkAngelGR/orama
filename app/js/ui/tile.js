@@ -100,7 +100,8 @@ function paintCaption(tile, item) {
     setText(tile.cap, item.title || '');
     const bits = [];
     if (item.year) bits.push(String(item.year));
-    if (item.duration) bits.push(duration(item.duration));
+    if (item.note) bits.push(item.note);
+    else if (item.duration) bits.push(duration(item.duration));
     setText(tile.sub, bits.join(' · '));
     return;
   }
