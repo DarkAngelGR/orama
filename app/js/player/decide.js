@@ -177,7 +177,9 @@ export function remapStream(streams, old, { jellyfin = false } = {}) {
   const list = streams || [];
   if (!jellyfin) return list.find(s => String(s.id) === String(old.id)) || null;
   const want = streamAttrs(old);
-  return list.find(s => streamAttrs(s) === want) || null;
+  const same = list.filter(s => streamAttrs(s) === want);
+  // Two identical tracks: keep the one with the same index if it is still there.
+  return same.find(s => String(s.id) === String(old.id)) || same[0] || null;
 }
 
 // Same language after Plex re-reads the folder. Prefer the external file.
