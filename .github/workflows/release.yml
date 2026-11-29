@@ -60,7 +60,7 @@ jobs:
       - name: Publish
         if: steps.v.outputs.exists != 'true'
         run: |
-          git log -1 --pretty=%B | grep -vE '^(Co-Authored-By|Claude-Session):' > notes.md
+          git log -1 --pretty=%B | grep -vE '^Co-Authored-By:' > notes.md
           APP_ID=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("app/appinfo.json","utf8")).id)')
           gh release create "v$V" "Orama-$V.wgt" "Orama-$V.ipk" "$APP_ID.manifest.json" --title "Orama $V" --notes-file notes.md --target "$GITHUB_SHA"
         env:
