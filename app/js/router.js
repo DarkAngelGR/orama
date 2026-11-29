@@ -4,6 +4,7 @@
 // A screen is { el, onKey(action) -> bool?, onShow?(), onHide?(), destroy?() }.
 import { setHandler, setHoldCheck } from './input.js';
 import { exitApp } from './platform/tizen.js';
+import * as icons from './ui/icons.js';
 import { enter, replay } from './ui/motion.js';
 import { notice } from './ui/notice.js';
 import { markInteractive } from './util/perf.js';
@@ -87,8 +88,28 @@ function destroy(screen) {
   if (screen.el.parentNode) screen.el.parentNode.removeChild(screen.el);
 }
 
+let exitAsk = false;
+
 export function back() {
   if (stack.length <= 1) {
+    const home = stack[0];
+    if (home && home.name === 'home') {
+      if (exitAsk) return;
+      exitAsk = true;
+      import('./screens/confirm.js').then(m => {
+        exitAsk = false;
+        if (stack.length !== 1 || !stack[0] || stack[0].name !== 'home') return;
+        push(m.ConfirmScreen({
+          title: 'Exit Orama?',
+          message: '',
+          confirmLabel: 'Exit',
+          confirmIcon: icons.leave,
+          danger: false,
+          run: () => { exitApp(); return false; },
+        }));
+      }, () => { exitAsk = false; exitApp(); });
+      return;
+    }
     exitApp();
     return;
   }

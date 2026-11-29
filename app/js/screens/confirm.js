@@ -8,7 +8,7 @@ import * as router from '../router.js';
 import * as icons from '../ui/icons.js';
 import { error } from '../util/log.js';
 
-export function ConfirmScreen({ title, message, confirmLabel = 'Delete', run }) {
+export function ConfirmScreen({ title, message, confirmLabel = 'Delete', confirmIcon = icons.trash, danger = true, run }) {
   const el = h('div', 'screen confirm');
   const ambience = useAmbience();
   h('h1', 'settings-title confirm-title', el).textContent = title;
@@ -18,8 +18,8 @@ export function ConfirmScreen({ title, message, confirmLabel = 'Delete', run }) 
 
   const cancel = h('div', 'btn', bar);
   h('span', '', cancel).textContent = 'Cancel';
-  const ok = h('div', 'btn btn-danger', bar);
-  ok.innerHTML = icons.trash;
+  const ok = h('div', 'btn' + (danger ? ' btn-danger' : ''), bar);
+  if (confirmIcon) ok.innerHTML = confirmIcon;
   h('span', '', ok).textContent = confirmLabel;
 
   let index = 0;     // 0 Cancel, 1 confirm
@@ -36,7 +36,9 @@ export function ConfirmScreen({ title, message, confirmLabel = 'Delete', run }) 
     busy = true;
     render();
     try {
-      await run(text => setText(status, text));
+      const stayed = await run(text => setText(status, text));
+      // A caller that returns false (Exit, when the TV did not close) stays usable.
+      if (stayed === false) { busy = false; render(); return; }
       done = true;
     } catch (e) {
       error('confirm failed', e);
