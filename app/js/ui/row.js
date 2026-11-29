@@ -14,7 +14,10 @@ export class Row {
   constructor({ title, kind = 'poster', items = [], caption = false, inset = LEFT, onFocus, onSelect }) {
     this.kind = kind;
     this.size = KINDS[kind];
-    this.step = this.size.w + GAP;
+    // The focused tile and its ring grow 7% to the right, so wider tiles need a
+    // wider gap or the ring lands on the next tile. The ring (8px outset)
+    // reaches 0.07 * (w + 16) - 8 past the tile; keep 10px clear after that.
+    this.step = this.size.w + Math.max(GAP, Math.ceil(0.07 * (this.size.w + 16) + 8 + 10));
     this.items = items;
     this.index = 0;
     this.lastIndex = 0;
