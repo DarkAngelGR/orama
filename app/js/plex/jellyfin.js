@@ -15,6 +15,8 @@ import { hasPlayableMedia, matchMedia, mediaKey, playbackState } from './availab
 import { asList, asObj } from '../util/shape.js';
 import { listingFilter } from '../util/kids.js';
 import { jellyfinListingParams } from './filters.js';
+import { iso3 } from '../util/lang.js';
+import { mapJellyfinSubtitleSearch } from './subtitles.js';
 
 const TICKS = 10000; // Jellyfin counts time in 100 ns ticks; Plex in ms
 
@@ -713,6 +715,22 @@ export class JellyfinServer {
 
   selectStreams() { return Promise.resolve(); }   // Jellyfin keeps no per-file choice
 
+  // Remote subtitle providers (Open Subtitles and the like). The language is
+  // the 3-letter code Jellyfin expects. Download is POST of the result id;
+  // the caller re-reads the item for the new stream.
+  searchSubtitles(item, language) {
+    const code = iso3(language);
+    return this.req('/Items/' + encodeURIComponent(item.ratingKey) + '/RemoteSearch/Subtitles/' + encodeURIComponent(code), { timeout: 25000 })
+      .then(mapJellyfinSubtitleSearch);
+  }
+
+  downloadSubtitle(item, result) {
+    const id = (result && (result.id || result.key)) || '';
+    return this.req('/Items/' + encodeURIComponent(item.ratingKey) + '/RemoteSearch/Subtitles/' + encodeURIComponent(id), {
+      method: 'POST', timeout: 60000,
+    });
+  }
+
   // --- converting what the TV can't play ---
 
   // Ask Jellyfin how to convert, and return { url, decision } where decision
@@ -738,6 +756,9 @@ export class JellyfinServer {
     };
     const r = await this.req('/Items/' + item.ratingKey + '/PlaybackInfo', { method: 'POST', timeout: 30000, body: {
       UserId: this.userId, StartTimeTicks: Math.floor(offsetMs) * TICKS, MediaSourceId: mediaSourceId,
+      // subtitleStreamID is set only for picture tracks (player.js). Text,
+      // embedded or not, already has an .srt address and is drawn here, so
+      // Jellyfin is not asked to burn it and the video can be copied.
       AudioStreamIndex: audioStreamID, SubtitleStreamIndex: subtitleStreamID != null ? subtitleStreamID : -1,
       MaxStreamingBitrate: profile.MaxStreamingBitrate, EnableDirectPlay: false, EnableDirectStream: false,
       EnableTranscoding: true, AllowVideoStreamCopy: !maxBitrate && !forceVideo, AllowAudioStreamCopy: true, DeviceProfile: profile,

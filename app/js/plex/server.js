@@ -1,5 +1,6 @@
 // Plex Media Server API, scoped to the features this client uses.
 import { request, withQuery, identity, unreadable } from './client.js';
+import { mapPlexSubtitleSearch, plexDownloadParams } from './subtitles.js';
 import { plexProfileExtra } from '../player/caps.js';
 import { hasPlayableMedia, matchMedia, mediaIds, playbackState } from './availability.js';
 import { asObj } from '../util/shape.js';
@@ -363,6 +364,8 @@ export class Server {
       directPlay: 0, directStream: forceVideo ? 0 : 1, directStreamAudio: 1,
       offset: Math.floor(offsetMs / 1000),
       videoQuality: 100, videoResolution: resolution, maxVideoBitrate: maxBitrate,
+      // 'none' lets PMS copy the video. Picture tracks pass an id and burn.
+      // Embedded text is fetched separately (embeddedTextUrls) and drawn here.
       subtitles: subtitleStreamID ? 'burn' : 'none', subtitleSize: 100,
       audioBoost: 100, location: 'lan', copyts: 1,
       session, 'X-Plex-Session-Identifier': session,
@@ -371,12 +374,47 @@ export class Server {
     }));
   }
 
+  // On-demand subtitles. Search returns the normalized hits; download asks Plex
+  // to save the one the user picked. Plex answers the download before the file
+  // is in the library, so the caller re-reads the item.
+  searchSubtitles(item, language) {
+    return this.get('/library/metadata/' + item.ratingKey + '/subtitles', {
+      language, hearingImpaired: 0, forced: 0,
+    }, { timeout: 25000 }).then(mapPlexSubtitleSearch);
+  }
+
+  downloadSubtitle(item, result) {
+    // 2xx is enough. PMS often answers this PUT with an empty body or XML.
+    return request(this.uri + '/library/metadata/' + item.ratingKey + '/subtitles', {
+      method: 'PUT', token: this.token, timeout: 60000, raw: true,
+      params: plexDownloadParams(result),
+    });
+  }
+
   // Selected audio/subtitle streams are stored per part on the server.
   selectStreams(partId, { audioStreamID, subtitleStreamID }) {
     return request(this.uri + '/library/parts/' + partId, {
       method: 'PUT', token: this.token,
       params: { audioStreamID, subtitleStreamID, allParts: 1 },
     }).catch(() => {});
+  }
+
+  // Embedded text as a file, so a conversion for something else (audio, a
+  // quality cap, Dolby Vision) does not have to re-encode the picture.
+  // Plex's transcoder endpoint is documented to return text/srt when asked
+  // for a sidecar (advancedSubtitles=text keeps ASS as text instead of burning).
+  // /library/streams/{id} is the fallback for a stream Plex has already extracted.
+  embeddedTextUrls(item, sub, mediaIndex = 0) {
+    const primary = withQuery(this.uri + '/video/:/transcode/universal/subtitles', Object.assign({}, identity(), {
+      path: '/library/metadata/' + item.ratingKey,
+      mediaIndex, partIndex: 0,
+      protocol: 'http',
+      directPlay: 0, directStream: 1, directStreamAudio: 1,
+      subtitles: 'sidecar', advancedSubtitles: 'text',
+      subtitleStreamID: sub && sub.id,
+      'X-Plex-Token': this.token,
+    }));
+    return [primary, this.url('/library/streams/' + (sub && sub.id), { encoding: 'utf-8' })];
   }
 
   stopTranscode(session) {

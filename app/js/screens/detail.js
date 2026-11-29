@@ -18,8 +18,9 @@ import * as themeMusic from '../ui/theme-music.js';
 import { error } from '../util/log.js';
 import {
   streamsOf, audioLabel, subtitleLabel, qualitiesFor, effectiveQuality, defaultQuality,
-  versionTitle, versionRows, rememberedVersion, rememberVersion,
+  versionTitle, versionRows, rememberedVersion, rememberVersion, forceDirect, directRefused,
 } from '../player/options.js';
+import { subtitleForcesConversion } from '../player/decide.js';
 import { ConfirmScreen } from './confirm.js';
 import { pickTracks, rememberShowTracks, showKeyOf, langsOf, rememberShowGenres, learnShowGenres } from '../player/tracks.js';
 import { ownsServer } from '../session.js';
@@ -28,6 +29,7 @@ import { notice, hideNotice } from '../ui/notice.js';
 import { enabled as kidsOn, allows as ratingAllows, read as kidsState, filterItems } from '../util/kids.js';
 import { pickRandom } from '../util/pick.js';
 import { subLang } from '../player/subprefs.js';
+import { openSubtitleSearch } from '../ui/subsearch.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import * as lang from '../util/lang.js';
 
@@ -459,7 +461,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       add(icons.audio, 'Audio', a ? audioLabel(a) : '—', pickAudio);
     }
     const texts = streamsOf(part, 3);
-    if (texts.length) {
+    if (part) {
       const s = choice.subId ? texts.find(x => x.id === choice.subId) : null;
       add(icons.subtitles, 'Subtitles', s ? subtitleLabel(s) : 'Off', pickSubtitles);
     }
@@ -502,15 +504,55 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     picker.open('Audio', opts, id => { choice.audioId = id; saveStreams(); rememberPick(); renderOptions(); });
   }
 
+  function subConverts(s) {
+    const media = currentMedia();
+    const part = currentPart();
+    const audios = streamsOf(part, 2);
+    return subtitleForcesConversion(s, {
+      quality: effectiveQuality(quality, media), media,
+      audio: audios.find(a => a.id === choice.audioId) || audios[0] || null,
+      forced: forceDirect(), refused: !!(part && directRefused(part.id)),
+    });
+  }
+
   function pickSubtitles() {
     const opts = [{ label: 'Off', on: !choice.subId, value: 0 }]
-      .concat(streamsOf(currentPart(), 3).map(s => ({ label: subtitleLabel(s), on: s.id === choice.subId, value: s.id })));
+      .concat(streamsOf(currentPart(), 3).map(s => ({
+        label: subtitleLabel(s) + (subConverts(s) ? ' · converts' : ''),
+        on: s.id === choice.subId, value: s.id,
+      })));
     if (watchlist.baseUrl() && (choice.full.type === 'movie' || choice.full.type === 'episode')) {
       opts.push({ label: 'Find more subtitles (Bazarr)…', value: 'bazarr' });
     }
+    opts.push({ label: 'Search subtitles…', value: 'search' });
     picker.open('Subtitles', opts, id => {
       if (id === 'bazarr') { findSubtitles(); return; }
+      if (id === 'search') { searchServerSubtitles(); return; }
       choice.subId = id; saveStreams(); rememberPick(); renderOptions();
+    });
+  }
+
+  function searchServerSubtitles() {
+    const t = choice && choice.full;
+    if (!t) return;
+    const part = currentPart();
+    const audios = streamsOf(part, 2);
+    const audio = audios.find(a => a.id === choice.audioId) || audios[0];
+    const media = currentMedia();
+    openSubtitleSearch({
+      picker, server: session.server, item: t, mediaId: media && media.id,
+      audioLang: lang.ofStream(audio),
+      alive: () => alive && !!choice && choice.full && choice.full.ratingKey === t.ratingKey,
+      onAdded(found) {
+        const idx = (found.item.Media || []).findIndex(m => media && String(m.id) === String(media.id));
+        if (idx >= 0) choice.mediaIndex = idx;
+        fullCache.set(t.ratingKey, found.item);
+        choice.full = found.item;
+        choice.subId = found.stream.id;
+        saveStreams();
+        rememberPick();
+        renderOptions();
+      },
     });
   }
 
