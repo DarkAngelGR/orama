@@ -8,30 +8,28 @@ const GROUPS = [
   ['subtitles', 'Subtitles', ['Subtitle language', 'Subtitle size', 'Subtitle colour', 'Subtitle background']],
   ['home', 'Home & recommendations', ['Discover rows on Home', 'Theme music', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']],
   ['appearance', 'Appearance', ['Animations', 'Seasonal theme']],
-  ['downloads', 'Downloads & updates', ['Updates', 'Downloads']],
+  ['downloads', 'Downloads & updates', ['Updates', 'Downloads', 'Server']],
   ['advanced', 'Advanced', ['Performance overlay', 'Demo: original slow renderer']],
 ];
 
 export function groupSettings(items) {
-  const byLabel = new Map();
+  const pools = new Map();
   for (const item of items) {
-    const list = byLabel.get(item.label);
+    const list = pools.get(item.label);
     if (list) list.push(item);
-    else byLabel.set(item.label, [item]);
+    else pools.set(item.label, [item]);
   }
-  const used = new Set();
   const groups = [];
   for (const [id, title, labels] of GROUPS) {
     const rows = [];
     for (const label of labels) {
-      const found = byLabel.get(label);
-      if (!found) continue;
-      for (const item of found) rows.push(item);
-      used.add(label);
+      const found = pools.get(label);
+      if (found && found.length) rows.push(found.shift());
     }
     if (rows.length) groups.push({ id, title, items: rows });
   }
-  const rest = items.filter(item => !used.has(item.label));
+  const rest = [];
+  for (const list of pools.values()) for (const item of list) rest.push(item);
   if (rest.length) groups.push({ id: 'other', title: 'Other', items: rest });
   return groups;
 }

@@ -40,6 +40,7 @@ export function activateRail(n) {
   if (!n) return;
   if (n.id === 'home') { router.popTo('home'); return; }
   if (n.id === 'watchlist') { openWatchlist(); return; }
+  if (n.id === 'server') { openServer(); return; }
   if (n.id === 'search') { openSearch(); return; }
   if (n.id === 'settings') { openSettings(); return; }
   if (n.id === 'section') openLibrary(n.section);
@@ -47,6 +48,10 @@ export function activateRail(n) {
 
 export function openWatchlist() {
   router.pushAsync(() => import('./screens/watchlist.js').then(m => m.WatchlistScreen()));
+}
+
+export function openServer() {
+  router.pushAsync(() => import('./screens/server.js').then(m => m.ServerScreen()));
 }
 
 export function openSearch() {

@@ -17,6 +17,7 @@ import { notice } from '../ui/notice.js';
 import { showLogo } from '../ui/logo.js';
 import { Picker } from '../ui/picker.js';
 import * as watchlist from '../plex/watchlist.js';
+import * as mediadash from '../plex/mediadash.js';
 import * as together from '../plex/together.js';
 import { cwOpens } from '../player/options.js';
 import * as motion from '../ui/motion.js';
@@ -139,6 +140,8 @@ export function HomeScreen() {
   let togetherItems = [];  // Watch Together sessions you're invited to, at the top
   let togetherTimer = 0;
   let togetherGen = 0;
+  let serverTimer = 0;
+  let serverNotedAt = 0;
   let syncItems = [];      // Jellyfin SyncPlay groups, same row
   let syncTimer = 0;
   let syncGen = 0;
@@ -334,6 +337,24 @@ export function HomeScreen() {
     } catch (e) {
       if (signature === worthSignature) worthSignature = '';
     }
+  }
+
+  // MediaDash, for the owner: once when Home is shown, then at most every 5 minutes.
+  // An unreachable dashboard is a quiet skip. The rail dot uses the last level.
+  async function noteServer() {
+    clearTimeout(serverTimer);
+    serverTimer = 0;
+    if (!visible) return;
+    try {
+      if (!kidsOn() && await mediadash.ensureShown() && Date.now() - serverNotedAt >= 5 * 60 * 1000) {
+        serverNotedAt = Date.now();
+        const text = await mediadash.homeNotice();
+        if (text && visible) notice(text);
+      }
+    } catch (e) { /* stay quiet */ }
+    if (!visible) return;
+    rail.paintServer();
+    serverTimer = setTimeout(noteServer, 5 * 60 * 1000);
   }
 
   // Watch Together invitations (Plex): checked now and every minute while Home is up.
@@ -704,6 +725,7 @@ export function HomeScreen() {
       paintKids();
       if (kidsOn() !== kidsWas) { kidsWas = kidsOn(); stale = true; }
       checkForUpdate();
+      noteServer();
       rail.paintWho();
       dress(el);
       if (heroItem) setText(heroEye, festiveEye(heroEyebrow(rows[rowIndex] && rows[rowIndex].title, heroItem)));
@@ -721,6 +743,8 @@ export function HomeScreen() {
       togetherTimer = 0;
       clearTimeout(syncTimer);
       syncTimer = 0;
+      clearTimeout(serverTimer);
+      serverTimer = 0;
     },
     destroy() {
       tasteRequest++;
@@ -733,6 +757,7 @@ export function HomeScreen() {
       clearTimeout(heroTimer);
       clearTimeout(togetherTimer);
       clearTimeout(syncTimer);
+      clearTimeout(serverTimer);
       stopClock();
       unsubscribe();
       if (unsubDownloads) unsubDownloads();

@@ -18,6 +18,8 @@ import { subSize, subBackground, cycleSubSize, toggleSubBackground, subLang, cyc
 import * as watchlist from '../plex/watchlist.js';
 import { DownloadsScreen } from './downloads.js';
 import { UpdatesScreen } from './updates.js';
+import { ServerSettingsScreen } from './server.js';
+import * as mediadash from '../plex/mediadash.js';
 import { UsersScreen } from './users.js';
 import * as themeMusic from '../ui/theme-music.js';
 import * as updates from '../plex/updates.js';
@@ -55,6 +57,7 @@ export function SettingsScreen() {
   let groups = [];
   let current = [];
   let alive = true;
+  let serverRow = mediadash.settingsNow();
 
   function makeRows() {
     const tasteKey = activeTasteKey();
@@ -97,6 +100,11 @@ export function SettingsScreen() {
         run: () => router.push(UpdatesScreen()) },
       { label: 'Downloads', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
         run: () => router.push(DownloadsScreen()) },
+      ...(serverRow ? [{
+        label: 'Server',
+        value: mediadash.mode() === 'off' ? 'Off' : mediadash.baseUrl() ? mediadash.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
+        run: () => router.push(ServerSettingsScreen()),
+      }] : []),
       { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
       { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On · trending and recommended to request' : 'Off', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
       ...(tasteKey ? [
@@ -195,12 +203,21 @@ export function SettingsScreen() {
     window.dispatchEvent(new Event('flexplex:restart'));
   }
 
+  function watchOwner() {
+    mediadash.ensureOwner().then(on => {
+      if (!alive || on === serverRow) return;
+      serverRow = on;
+      build();
+    });
+  }
+
   build();
+  watchOwner();
 
   return {
     el,
     name: 'settings',
-    onShow() { ambience.restore(); build(); }, // Downloads may have changed
+    onShow() { ambience.restore(); build(); watchOwner(); }, // Downloads or the server address may have changed
     destroy() { alive = false; },
     onKey(action) {
       if (focus === 'cats') {

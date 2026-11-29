@@ -10,7 +10,7 @@ const FULL = [
   'Default quality', 'Audio formats', 'Force direct play', 'Theme music',
   'Audio language', 'Subtitle language', 'Subtitle size', 'Subtitle colour',
   'Subtitle background', 'OK on Continue Watching', 'Updates',
-  'Downloads', 'Performance overlay', 'Discover rows on Home',
+  'Downloads', 'Server', 'Performance overlay', 'Discover rows on Home',
   'AI recommendations', 'Auto-fetch movies', 'Reset taste profile',
   'Animations', 'Seasonal theme', 'Demo: original slow renderer',
 ].map(row);
@@ -26,7 +26,7 @@ test('splits the full list into seven categories, in menu order', () => {
   assert.deepEqual(labels(groups[2].items), ['Subtitle language', 'Subtitle size', 'Subtitle colour', 'Subtitle background']);
   assert.deepEqual(labels(groups[3].items), ['Discover rows on Home', 'Theme music', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']);
   assert.deepEqual(labels(groups[4].items), ['Animations', 'Seasonal theme']);
-  assert.deepEqual(labels(groups[5].items), ['Updates', 'Downloads']);
+  assert.deepEqual(labels(groups[5].items), ['Updates', 'Downloads', 'Server']);
   assert.deepEqual(labels(groups[6].items), ['Performance overlay', 'Demo: original slow renderer']);
   assert.equal(groups.flatMap(g => g.items).length, FULL.length);
   assert.equal(groups[0].items[0], FULL[0]);
