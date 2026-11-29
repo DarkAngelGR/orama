@@ -577,7 +577,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   async function open(atMs) {
     const gen = ++openGen;
     const server = session.server;
-    if (!alive || !server || !part) return;
+    // The player is closed once playback ends; nothing may reopen it behind Up Next.
+    if (!alive || ended || !server || !part) return;
     const jellyfin = typeof server.prepareTranscode === 'function';
     // Captured now: a later track change must compare against this URL, not the new pick.
     const burnId = mode === 'direct' ? null : burnSubtitleId(subStream, burnText);
@@ -702,13 +703,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const server = session.server;
     await server.refresh(item.ratingKey);
     await new Promise(r => setTimeout(r, 6000)); // give Plex a moment to re-read the folder
-    if (!alive || subStream !== old) return;
+    if (!alive || ended || subStream !== old) return;
     try {
       server.invalidate();
       const fresh = await server.metadata(item.ratingKey);
       const freshMedia = fresh && fresh.Media && (fresh.Media.find(m => m.id === media.id) || fresh.Media[0]);
       const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
-      if (!freshPart || !alive || subStream !== old) return;
+      if (!freshPart || !alive || ended || subStream !== old) return;
       part.Stream = freshPart.Stream; // same file, updated subtitle list
       const jf = !!(fresh && fresh.jellyfin);
       audioStream = remapStream(streamsOf(part, 2), audioStream, { jellyfin: jf }) || streamsOf(part, 2)[0] || audioStream;
@@ -1348,7 +1349,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (lib && !item.librarySectionID) item.librarySectionID = lib;
     media = freshMedia;
     part = freshPart;
-    if (audio) audioStream = audio;
+    audioStream = audio || streamsOf(freshPart, 2)[0] || null;
     cueFor = null;
     await choose(1, { stream: live });
   }
@@ -1509,6 +1510,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   async function finished() {
     if (!alive || ended) return;
     ended = true;
+    openGen++;            // an open() still waiting on the server is now stale
     cancelSubtitleSearch('hide');
     stopSubtitleFetch();
     position = duration;

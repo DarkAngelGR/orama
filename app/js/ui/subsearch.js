@@ -13,6 +13,10 @@ import {
 
 const op = createSearchOp();
 let stopHook = null;
+// Bumped by every new search. The search retires its token before applying the
+// download (applying picks a track, which cancels searches), so the closing
+// notice checks this instead.
+let searchSeq = 0;
 
 function delay(ms, signal) {
   return new Promise((resolve, reject) => {
@@ -78,6 +82,7 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
     return;
   }
   const run = op.start();
+  const seq = ++searchSeq;
   const itemId = subtitleItemId(item, (item.Media || []).find(m => mediaId != null && String(m.id) === String(mediaId)));
   const still = () => alive() && op.current(run.token);
   const signal = run.signal;
@@ -152,10 +157,9 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
         notice(subtitleDownloadUnconfirmed(), 8000);
         return;
       }
-      const applied = onAdded(found);
       finish(false);
-      await applied;
-      if (!still()) return;
+      await onAdded(found);
+      if (!alive() || seq !== searchSeq) return;
       notice(languageLabel(code) + ' subtitles added', 5000);
     } catch (e) {
       if (!still()) return;

@@ -52,7 +52,7 @@ all.set('pl1', { Id: 'pl1', Name: 'Late Night' });
 const addedSubs = new Map();
 const plexSubs = new Map();
 const sources = id => [{
-  Id: 'src' + id, Container: 'mkv', Bitrate: 18000000, Size: 9e9, Path: '/media/x.mkv', DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: -1,
+  Id: id, Container: 'mkv', Bitrate: 18000000, Size: 9e9, Path: '/media/x.mkv', DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: -1,
   MediaStreams: [
     { Type: 'Video', Index: 0, Codec: 'hevc', Width: 3840, Height: 2160, DisplayTitle: '4K HEVC', VideoRangeType: 'HDR10' },
     { Type: 'Audio', Index: 1, Codec: 'eac3', Channels: 6, Language: 'eng', DisplayTitle: 'English EAC3 5.1' },
