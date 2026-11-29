@@ -106,7 +106,7 @@ export async function openCatalogLookup({ title, year, kind, id }) {
 
 export function openCatalog(item) {
   if (session.server && session.server.kind === 'jellyfin' && !item.arr) {
-    notice('Set up watchlist-sync (Settings › Downloads) to request titles', 4000);
+    notice('Set up Orama Server (Settings › Downloads) to request titles', 4000);
     return;
   }
   router.pushAsync(() => import('./screens/catalog.js').then(m => m.CatalogScreen(item)));

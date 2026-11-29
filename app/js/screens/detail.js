@@ -684,11 +684,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         // answering there means it isn't installed, so Plex alone deletes.
         const absent = e.status === 0 && watchlist.mode() === 'auto' && !/in time/.test(e.message);
         if (!absent) {
-          if (e.status === 404) throw new Error('Update watchlist-sync on your server to delete from ' + svc + '. Nothing was deleted.');
+          if (e.status === 404) throw new Error('Update Orama Server to delete from ' + svc + '. Nothing was deleted.');
           throw new Error(e.message + '. Nothing was deleted: removing it from ' + app + ' alone would make ' + svc + ' download it again.');
         }
       }
-      if (arr && arr.dry_run) throw new Error('watchlist-sync is in dry-run mode, so ' + svc + ' would download it again. Nothing was deleted.');
+      if (arr && arr.dry_run) throw new Error('Orama Server is in dry-run mode, so ' + svc + ' would download it again. Nothing was deleted.');
     }
 
     say('Removing from ' + app + '…');

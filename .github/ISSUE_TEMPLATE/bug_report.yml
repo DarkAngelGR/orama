@@ -33,4 +33,4 @@ body:
     id: setup
     attributes:
       label: Your setup (optional)
-      description: Plex Media Server version, soundbar/receiver, whether you use watchlist-sync or the Orama installer.
+      description: Plex Media Server version, soundbar/receiver, whether you use Orama Server.

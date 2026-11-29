@@ -1,6 +1,6 @@
 # Real TV pass (about 15 minutes)
 
-Samsung TV, Tizen 6.5 or newer (2022 models on). Plex or Jellyfin on the LAN, and Watchlist Sync on the same machine as Plex if you are checking requests and error reports. No `sdb` session is required beyond what `scripts/deploy.sh` starts.
+Samsung TV, Tizen 6.5 or newer (2022 models on). Plex or Jellyfin on the LAN, and Orama Server on the same machine as Plex if you are checking requests and error reports. No `sdb` session is required beyond what `scripts/deploy.sh` starts.
 
 ## Install
 
@@ -41,7 +41,7 @@ From `app/js/input.js`: arrows, rewind, fast-forward, and channel keys repeat wh
 
 ## Request a missing title
 
-Needs Watchlist Sync in Settings › Downloads (watchlist-sync), not Off.
+Needs Orama Server in Settings › Downloads, not Off.
 
 1. Home › Worth requesting, or Search for a movie you do not have, open it, Request.
 2. The note says it was requested (or that Sonarr/Radarr already had it). The Requests row shows it.
@@ -49,16 +49,16 @@ Needs Watchlist Sync in Settings › Downloads (watchlist-sync), not Off.
 
 ## Auto-fetch
 
-1. Settings › Auto-fetch movies › On. This uses the household limit configured in Watchlist Sync.
+1. Settings › Auto-fetch movies › On. This uses the household limit configured in Orama Server.
 2. Finish a movie (or skip to the end).
 3. Home or the Requests row shows a new movie request for this viewer, and only within that limit. Turn Auto-fetch off when you are done if this TV should not keep requesting.
 
-## Errors in Watchlist Sync
+## Errors in Orama Server
 
-The TV posts to `POST /api/tv/log` only when a Watchlist Sync address is set. The body is `level`, `message` (no token, no password, no `user:pass@` URL), `where` (the screen name), `version`, and `device`. The companion answers 204. An older companion answers 404 and the TV stays quiet.
+The TV posts to `POST /api/tv/log` only when an Orama Server address is set. The body is `level`, `message` (no token, no password, no `user:pass@` URL), `where` (the screen name), `version`, and `device`. The companion answers 204. An older companion answers 404 and the TV stays quiet.
 
 1. With the companion configured, turn Force direct play on and play a file the TV cannot decode, so the player shows the failure.
-2. In Watchlist Sync, the TV log shows that error: level `error`, where `player`, this app's version, and the message with no Plex token and no Watchlist Sync password.
+2. In Orama Server, the TV log shows that error: level `error`, where `player`, this app's version, and the message with no Plex token and no Orama Server password.
 3. Pull the network or stop the companion and trigger another failure. Orama still shows the on-screen error and does not add a second error about the report itself.
 
 ## Collecting logs
@@ -71,4 +71,4 @@ tools/tvsend.sh keys=down,right,enter
 tools/tveval.sh 'document.title'
 ```
 
-`tvsend.sh` queues key presses or an `eval=` snippet. `tveval.sh` runs one snippet and prints the `eval →` line from `build/tv.log` (it waits about 30 seconds). A release build does not send this log. Error reports to Watchlist Sync are separate and work on a release build.
+`tvsend.sh` queues key presses or an `eval=` snippet. `tveval.sh` runs one snippet and prints the `eval →` line from `build/tv.log` (it waits about 30 seconds). A release build does not send this log. Error reports to Orama Server are separate and work on a release build.

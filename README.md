@@ -124,7 +124,7 @@ decoder do the work, so your server barely notices you're watching.
 - **Search beyond your library:** add any film or show to your Plex Watchlist, or request it
   straight into Sonarr and Radarr on Jellyfin.
 - **For you** and *What to watch next*, from a taste profile for each viewer, with optional AI
-  ranking through [Watchlist Sync](https://github.com/DarkAngelGR/watchlist-sync#optional-ai-ranking-for-orama).
+  ranking through [Orama Server](https://github.com/DarkAngelGR/orama-server#optional-ai-ranking-for-orama).
 - **Discover rows:** *Trending this week* and *Recommended for you*, only titles you don't have
   yet, one press away from being requested.
 - **Live library:** scans and downloads show up on Home as they happen, and a new arrival is
@@ -138,7 +138,7 @@ decoder do the work, so your server barely notices you're watching.
   on Jellyfin. Whoever pauses, plays or skips moves everyone.
 - **Kids mode:** a maximum rating and a PIN. Anything above it is hidden everywhere and won't
   play, and requesting and deleting are off.
-- **Updates from the TV** with the optional [Orama installer](installer/), and a seasonal look
+- **Updates from the TV** with the optional [Orama Server](#orama-server), and a seasonal look
   for the holidays that you can turn off.
 
 ## Install on a Samsung TV
@@ -153,7 +153,7 @@ Server or a Jellyfin server (10.8 or newer).
 4. Open Orama. Go to **[plex.tv/link](https://plex.tv/link)** on your phone and enter the code,
    or scan the QR code. Using Jellyfin? See [Signing in with Jellyfin](#signing-in-with-jellyfin).
 
-The optional [Orama installer](installer/) keeps it up to date from then on.
+The optional [Orama Server](#orama-server) keeps it up to date from then on.
 
 <a id="samsung-developer-mode"></a>
 <details>
@@ -319,18 +319,24 @@ otherwise, sign in with your user name and password. **Settings › Sign out** s
 | Preview pictures while seeking | ✓ | ✓ ⁴ |
 
 <sub>¹ With media segments (Jellyfin 10.10+, e.g. the Intro Skipper plugin). ² Deleting needs an
-administrator. ³ Through Watchlist Sync 1.3+, which adds the title to Sonarr or Radarr. ⁴ From
+administrator. ³ Through Orama Server, which adds the title to Sonarr or Radarr. ⁴ From
 Jellyfin's trickplay images (Jellyfin 10.9+, turned on per library).</sub>
 
-## Optional companions
+## Orama Server
 
-Orama works on its own. Two small Docker services on your server add more, and Orama finds them
-automatically when they run on the same machine as Plex or Jellyfin.
+Orama works on its own. **[Orama Server](https://github.com/DarkAngelGR/orama-server)** is an
+optional Docker service for the machine that runs Plex or Jellyfin, where Orama finds it
+automatically. It adds:
 
-| Companion | What it adds |
-| --- | --- |
-| **[Watchlist Sync](https://github.com/DarkAngelGR/watchlist-sync)** | Sends your household's and friends' Watchlists to Sonarr and Radarr. Orama then shows download progress and upcoming episodes, fills in missing parts of a collection, searches Bazarr for subtitles, and removes deleted titles from Sonarr and Radarr. |
-| **[Orama installer](installer/)** | Installs new releases from **Settings › Updates** on the TV, or from a web page on your phone. |
+- **Requests:** your household's and friends' Watchlists go to Sonarr and Radarr, and Orama shows
+  download progress, upcoming episodes and the missing parts of a collection.
+- **Subtitles and cleanup:** searching Bazarr for subtitles from the TV, and removing deleted
+  titles from Sonarr and Radarr so they don't come back.
+- **Updates:** new Orama releases installed on a Samsung TV from **Settings › Updates**, or from
+  its web page on your phone.
+
+It replaces the separate Watchlist Sync and Orama installer, and TVs that look for either keep
+working.
 
 ## Why it's fast
 
@@ -368,9 +374,9 @@ app/            the TV app (plain ES modules, no framework)
   js/screens/   home, library, detail, player, search, settings, watchlist…
   js/player/    track, version and quality choices, subtitles, seek previews
   js/ui/        rows, grids, tiles, pickers, image loader, backdrop, theme music
-  js/plex/      plex.tv sign-in, Plex Media Server, Jellyfin, Discover, watchlist-sync, updates
+  js/plex/      plex.tv sign-in, Plex Media Server, Jellyfin, Discover, Orama Server, updates
   js/platform/  Tizen and webOS keys and device info, AVPlay / <video> player
-installer/      the Orama installer (Docker)
+installer/      a pointer to Orama Server, which replaced the standalone installer
 scripts/        setup.sh, deploy.sh, make-logo.py
 tools/          dev server, TV eval, network remote, tests, mock Jellyfin server
 ```

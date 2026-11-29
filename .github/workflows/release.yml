@@ -1,5 +1,5 @@
 # Publishes a GitHub release with the .wgt and the webOS .ipk whenever the
-# version in app/config.xml changes on main. The Orama installer (installer/)
+# version in app/config.xml changes on main. Orama Server (github.com/DarkAngelGR/orama-server)
 # and the app itself watch these releases. Homebrew Channel reads the manifest.
 name: Release
 

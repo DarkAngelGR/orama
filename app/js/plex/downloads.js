@@ -47,7 +47,7 @@ async function poll() {
     if (address !== watchlist.baseUrl()) return;
     if (q && (!Array.isArray(q.items) || q.items.some(item => !item || !['movie', 'show'].includes(item.kind)) ||
         (q.errors && (typeof q.errors !== 'object' || Array.isArray(q.errors))))) {
-      throw new Error('Invalid Watchlist Sync queue');
+      throw new Error('Invalid Orama Server queue');
     }
     const was = supported;
     supported = !!q;
