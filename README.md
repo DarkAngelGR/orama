@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h3 align="center">The fast, good-looking way to watch Plex and Jellyfin on a Samsung TV.</h3>
+<h3 align="center">The fast, good-looking way to watch Plex and Jellyfin on Samsung and LG TVs.</h3>
 
 <p align="center">
   Opens in a second. Plays almost everything straight through the TV's hardware decoder.<br>
@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/DarkAngelGR/orama/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/DarkAngelGR/orama?label=release&color=8B7CFF&style=flat-square"></a>
+  <a href="https://github.com/DarkAngelGR/orama/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/DarkAngelGR/orama?label=release&color=F5C451&style=flat-square"></a>
   <img alt="Works with Plex and Jellyfin" src="https://img.shields.io/badge/works%20with-Plex%20%C2%B7%20Jellyfin-171724?style=flat-square">
   <img alt="Samsung Tizen" src="https://img.shields.io/badge/Samsung-Tizen%206.5%2B-171724?style=flat-square">
   <img alt="LG webOS" src="https://img.shields.io/badge/LG-webOS%205%2B-171724?style=flat-square">
@@ -31,17 +31,18 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/home.jpg" alt="Orama's home screen: Interstellar in the hero, Continue Watching and Recently Added rows" width="880">
+  <img src="assets/readme/home.jpg" alt="Orama's home screen: the selected title in the header, Continue Watching below" width="880">
 </p>
 <p align="center">
-  <img src="assets/readme/detail.jpg" alt="A movie page with play, quality and cast" width="436">
+  <img src="assets/readme/detail.jpg" alt="A movie page with resume, quality, audio, subtitles and cast" width="436">
   <img src="assets/readme/library.jpg" alt="The Movies library as a poster grid" width="436">
 </p>
+<p align="center"><sub>Screens shown with demo artwork.</sub></p>
 
 ---
 
-**Orama** (όραμα, Greek for *vision*) replaces the official Plex app on Samsung smart TVs, and
-speaks Jellyfin too. The official app can take up to a minute to open and lags on every key
+**Orama** (όραμα, Greek for *vision*) replaces the official Plex app on Samsung and LG smart TVs,
+and speaks Jellyfin too. The official app can take up to a minute to open and lags on every key
 press. Orama opens in about a second, scrolls smoothly, and lets the TV's own decoder do the
 work, so your server barely notices you're watching.
 
@@ -175,7 +176,7 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
 
 ## Features
 
-### ⚡ Fast
+### Fast
 - **Home in under a second**, smooth scrolling everywhere, search results as you type.
 - **Direct play** through Samsung's hardware decoder. Only what the TV really can't play is
   converted, and the player says exactly what's happening: *Direct Play*, *Direct Stream* or
@@ -185,7 +186,7 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
 - Audio the TV can't play (like DTS) is swapped for another track in the same language when the
   file has one, so nothing needs converting.
 
-### 🎬 Made for watching
+### Made for watching
 - **Pick before you play:** version, quality, audio and subtitles, or make Greek or English
   subtitles the default for everything.
 - **Clear versions.** When a title has several files, each one is named for what it is, e.g.
@@ -204,13 +205,19 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
   rather than "Signs & Songs", and translated signs at the top of the screen.
 - **Rich pages:** IMDb, Rotten Tomatoes and TMDB ratings, cast with photos, trailers and an *Extras* row (behind the scenes, deleted scenes, featurettes), the rest of
   a collection, episode descriptions, theme music and a full *More info* page.
+- **Episodes your way:** a show's episodes by season, or every episode ranked by rating
+  under *Top rated*. **Shuffle** plays a show's episodes in random order, and
+  **Surprise me** in a movie library picks something you haven't watched yet.
+- **Collections and playlists** from your server, browsable from each library.
+- **Watchlist** on the side menu: everything you've queued, with what's ready to watch,
+  what's downloading and what's still waiting.
 - **Continue Watching that tells you things:** "S3 · E4 · 18m left". Hold OK on a poster or
   episode (Home, a library, search, or the episode list) to play from the start, open the
   show or season, mark it watched or unwatched, or remove it from Continue Watching.
 - Each library remembers its sort, its all / unwatched filter, and any genre, year, resolution
   or content-rating filter, per profile.
 
-### 🗄️ Made for your server
+### Made for your server
 - **Smart search:** type what you're in the mood for, like *80s horror*, *unwatched comedies
   under 2 hours*, *best sci-fi shows* or *Keanu Reeves movies*, and get a row of matches from your
   library. Genres, decades, length, watched state and people; no AI involved.
@@ -236,7 +243,7 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
 - With watchlist-sync and Bazarr: search for more subtitles from the TV, and a *Coming up* row
   shows episodes airing this week.
 
-### 🏠 Made for the household
+### Made for the household
 - Plex Home profiles with PINs, and an optional *Who's watching?* at start. On Jellyfin,
   **Settings › User** opens the same picker: Quick Connect when the server allows it,
   otherwise a password. People who have already signed in on this TV switch straight back,
@@ -256,6 +263,7 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
   not play, including from Continue Watching or a Watch Together invite. Unrated titles stay
   hidden unless their library is marked as a kids library on that same page. Requesting and
   Delete are off. Leaving kids mode, switching profile, or signing out asks for the PIN.
+- A seasonal look for the holidays, which you can turn off in Settings.
 - Updates from GitHub Releases, installed from the TV itself with the optional
   [Orama installer](installer/).
 
@@ -266,7 +274,7 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
 | Arrows / OK | Move around / select |
 | Hold OK on a poster or episode | Play from the start, go to the show or season, mark watched / unwatched, remove from Continue Watching |
 | Play/Pause | Play whatever is focused; pause and resume |
-| Back | Go back (while watching, the first press hides the controls) |
+| Back | Go back (while watching, the first press hides the controls; on Home, asks before exiting) |
 | ▲ while watching | Info bar: title, version, progress and how it's playing |
 | ▼ while watching | Audio, subtitles, version, quality, chapters, previous / next episode |
 | ◀ ▶ while watching | Seek 10 s; hold to go faster |
@@ -276,8 +284,8 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
 | ▲ from a library's first row | Sort, show all / unwatched, and filter by genre, year, resolution or rating |
 | CH ▲ / CH ▼ in a library | Jump by letter |
 
-Everything else lives in **Settings**: profiles, default quality, audio and subtitle language and style,
-audio formats your TV can play, force direct play, theme music, downloads and updates.
+Everything else lives in **Settings**, grouped into Account, Playback, Subtitles, Home &
+recommendations, Appearance, Downloads & updates, and Advanced.
 
 ## Plex or Jellyfin
 
@@ -434,7 +442,7 @@ Found a bug? [Open an issue](https://github.com/DarkAngelGR/orama/issues/new/cho
 Orama started as a fork of [SamSUCKS](https://github.com/rfaile313/samsucks) by rfaile313 and was
 inspired by [plx-native](https://github.com/GLinnik21/plx-native), a native Plex client for LG TVs.
 
-- Font: [Outfit](https://fonts.google.com/specimen/Outfit) (SIL Open Font License)
+- Font: [Manrope](https://fonts.google.com/specimen/Manrope) (SIL Open Font License)
 - QR codes: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase (MIT)
 - Installs and updates: [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung)
 
