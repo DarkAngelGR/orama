@@ -290,8 +290,12 @@ html.playing .ambience { display: none; }
   position: relative; border-radius: 18px; overflow: hidden; background: var(--raised);
   transform-origin: center center; transition: transform 160ms var(--ease);
 }
-.row .tile-frame { transform-origin: left center; }
-.tile.hot .tile-frame { transform: scale(1.07); will-change: transform; }
+/* Row tiles keep their own layer all the time. Adding will-change only to the
+   focused tile made the TV build a new layer on every move, drawn stretched
+   first and sharp a moment later: a visible "rescale" on Home. */
+.row .tile-frame { transform-origin: left center; will-change: transform; }
+.tile.hot .tile-frame { transform: scale(1.07); }
+.tile-grid.hot .tile-frame { will-change: transform; }
 .tile-land .tile-frame { border-radius: 14px; }
 .tile-land .tile-bar { left: 16px; right: 16px; bottom: 14px; height: 5px; background: rgba(255, 255, 255, 0.22); }
 .tile-episode .tile-frame { border-radius: 14px; }
