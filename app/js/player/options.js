@@ -4,6 +4,14 @@ import * as store from '../util/store.js';
 
 export const TEXT_SUBS = { srt: 1, subrip: 1, ass: 1, ssa: 1, mov_text: 1, vtt: 1, webvtt: 1, smi: 1 };
 
+// Lower is better: an external text file, then text inside the video, then a
+// picture track (PGS, VobSub, DVB). Picture codecs are not in TEXT_SUBS.
+export function textSubRank(s) {
+  if (s && s.key && TEXT_SUBS[String(s.codec || '').toLowerCase()]) return 0;
+  if (s && s.index != null && !s.key && TEXT_SUBS[String(s.codec || '').toLowerCase()]) return 1;
+  return 2;
+}
+
 export function streamsOf(part, type) {
   return (part && part.Stream || []).filter(s => s.streamType === type);
 }
