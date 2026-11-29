@@ -80,6 +80,8 @@ async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
     res = await fetch(base + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
+      // Never let a password challenge open the TV's own login box.
+      credentials: 'omit',
     });
   } catch (e) {
     if (e && e.name === 'AbortError') throw new WatchlistError('Orama Server didn\'t answer in time', 0);

@@ -87,6 +87,9 @@ async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 80
       method, headers: Object.assign(body !== undefined ? { 'Content-Type': 'application/json' } : {}, headers),
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
+      // An older server answers with a password challenge. Without this the TV
+      // opens its own login box over Orama.
+      credentials: 'omit',
     });
     let data = {};
     try {

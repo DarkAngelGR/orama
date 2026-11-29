@@ -317,6 +317,8 @@ async function call(path, { method = 'GET', body, headers = {}, timeout = 8000 }
       headers: Object.assign({ 'Content-Type': 'application/json' }, headers),
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
+      // Never let a password challenge open the TV's own login box.
+      credentials: 'omit',
     });
     let data = {};
     try {
