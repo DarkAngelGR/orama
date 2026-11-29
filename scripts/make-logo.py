@@ -1,7 +1,8 @@
 """Generate every Orama logo image from one drawing (run with python3 -I).
 
-The mark ("Fast Forward"): two rounded play arrows, white then violet, on an
-ink tile. The wordmark: "Or" + violet "ama" in the app's Outfit 600. Shapes are drawn 4x oversized and scaled down, so every size
+The mark ("Fast Forward"): two rounded gold play arrows on an ink tile, the
+same shape as the app's side-menu mark. The wordmark: "Orama" in the app's
+Manrope 800. Shapes are drawn 4x oversized and scaled down, so every size
 is crisp; only Pillow is needed.
 
 Writes the app's icon, header/sign-in/splash images and the brand set under
@@ -11,20 +12,20 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 root = Path(__file__).resolve().parent.parent
-FONT = root / 'app' / 'fonts' / 'outfit-latin-600-normal.woff2'
+FONT = root / 'app' / 'fonts' / 'manrope-latin-800-normal.woff2'
 
-BG = (11, 11, 18)            # app background #0B0B12
-TILE = (23, 23, 36)          # #171724 (--raised)
-CREAM = (244, 243, 255)      # #F4F3FF (--cream)
-ACCENT = (139, 124, 255)     # #8B7CFF (--accent)
-CHARCOAL = (17, 17, 28)      # wordmark on light backgrounds
-TAGLINE = (164, 161, 190)
+BG = (7, 8, 10)              # app background #07080A (--bg)
+TILE = (20, 21, 25)          # #141519, between --bg and --raised
+CREAM = (242, 242, 244)      # #F2F2F4 (--cream)
+ACCENT = (245, 196, 81)      # #F5C451 (--accent)
+CHARCOAL = (7, 8, 10)       # wordmark on light backgrounds
+TAGLINE = (156, 156, 164)
 TAGLINE_TEXT = 'A FAST PLAYER FOR YOUR LIBRARY'
 SS = 4                        # supersampling factor
 
 # The mark, in a 120x120 design grid (matches the design canvas).
 ARROWS = [
-    ([(28, 38), (54, 60), (28, 82)], CREAM),
+    ([(28, 38), (54, 60), (28, 82)], ACCENT),
     ([(64, 38), (90, 60), (64, 82)], ACCENT),
 ]
 STROKE = 8      # rounds the arrow corners
@@ -59,7 +60,8 @@ def mark(size, rounded=True, bg=TILE, arrows=None, tile=True):
     return im.resize((size, size), Image.LANCZOS)
 
 
-def wordmark(height, first=CREAM, second=ACCENT, tracking=-0.03):
+def wordmark(height, first=CREAM, second=None, tracking=-0.03):
+    second = second or first
     size = 800
     font = ImageFont.truetype(str(FONT), size)
     chars = [(c, first) for c in 'Or'] + [(c, second) for c in 'ama']
@@ -94,7 +96,7 @@ def backdrop(w, h):
     px = im.load()
     cx, cy = sw / 2, sh * 0.45
     far = ((cx ** 2) + (cy ** 2)) ** 0.5
-    centre = (27, 25, 44)
+    centre = (30, 27, 20)
     for y in range(sh):
         for x in range(sw):
             t = min(1, (((x - cx) ** 2 + (y - cy) ** 2) ** 0.5) / far)
