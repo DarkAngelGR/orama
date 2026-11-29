@@ -21,7 +21,7 @@ async function call(base, path, { method = 'GET', body, timeout = 12000 } = {}) 
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
   try {
-    const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
+    const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined, credentials: 'omit' });
     if (!res.ok) {
       const e = new Error(res.status === 404 ? 'That session has ended' : res.status === 403 ? 'You\'re not in that session' : 'Plex answered ' + res.status);
       e.status = res.status;
