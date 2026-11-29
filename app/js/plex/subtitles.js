@@ -84,11 +84,95 @@ export function subtitleSearchError(e) {
   return (e && e.message) || 'Subtitle search failed';
 }
 
-// The stream that wasn't in `before` (a Set of ids). Prefer the language asked for.
+// External when the server says so. Plex leaves the flag unset and uses `key`
+// for a sidecar. Jellyfin sets `external` because both kinds share a delivery key.
+function isExternalStream(s) {
+  if (!s) return false;
+  if (s.external != null) return !!s.external;
+  return !!s.key;
+}
+
+// Stable identity of an external subtitle. The delivery key is omitted for
+// Jellyfin: it contains the stream index, which changes when tracks are renumbered.
+export function externalSubtitleKey(s) {
+  if (!isExternalStream(s)) return '';
+  const path = s.file || s.path || (s.external == null ? (s.key || '') : '');
+  return [
+    path,
+    s.title || '',
+    s.displayTitle || '',
+    key(s.languageCode || s.language || ''),
+    String(s.codec || '').toLowerCase(),
+  ].join('\n');
+}
+
+export function externalSubtitleKeys(streams) {
+  const out = new Set();
+  (streams || []).forEach(s => {
+    const id = externalSubtitleKey(s);
+    if (id) out.add(id);
+  });
+  return out;
+}
+
+// A newly downloaded external subtitle: its identity was not in `before`.
+// A language was asked for, so a different new track is not a match.
 export function newSubtitleStream(streams, before, language) {
-  const list = streams || [];
-  const fresh = list.filter(s => s && !before.has(String(s.id)));
+  const seen = before instanceof Set ? before : new Set(before || []);
+  const fresh = (streams || []).filter(s => {
+    const id = externalSubtitleKey(s);
+    return id && !seen.has(id);
+  });
   const want = key(language || '');
   if (!want) return fresh[0] || null;
-  return fresh.find(s => key(s.languageCode || s.language) === want) || fresh[0] || null;
+  return fresh.find(s => key(s.languageCode || s.language) === want) || null;
+}
+
+// The item id subtitle search, download and the refresh afterwards all use.
+// An alternate Jellyfin media source can belong to a different item than the one on screen.
+export function subtitleItemId(item, media) {
+  const part = media && media.Part && media.Part[0];
+  return (part && part.sourceItemId) || (item && item.ratingKey);
+}
+
+// Fold a refreshed alternate item's media back onto the title being played.
+export function mergeRefreshedItem(current, refreshed, mediaId) {
+  if (!refreshed) return current || null;
+  if (!current || String(current.ratingKey) === String(refreshed.ratingKey)) return refreshed;
+  const incoming = (refreshed.Media || []).find(m => mediaId != null && String(m.id) === String(mediaId))
+    || (refreshed.Media || [])[0];
+  if (!incoming) return current;
+  const medias = (current.Media || []).slice();
+  const idx = medias.findIndex(m => String(m.id) === String(mediaId));
+  if (idx >= 0) medias[idx] = incoming;
+  else medias.push(incoming);
+  return Object.assign({}, current, { Media: medias });
+}
+
+export function subtitleDownloadUnconfirmed() {
+  return 'Couldn\'t confirm the download. Try again in a minute.';
+}
+
+// One subtitle search at a time. start() retires the previous token and aborts its fetches.
+export function createSearchOp() {
+  let generation = 0;
+  let ctrl = null;
+  return {
+    start() {
+      if (ctrl) ctrl.abort();
+      ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const token = ++generation;
+      return { token, signal: ctrl ? ctrl.signal : undefined };
+    },
+    invalidate() {
+      generation++;
+      if (ctrl) {
+        ctrl.abort();
+        ctrl = null;
+      }
+    },
+    current(token) {
+      return token === generation;
+    },
+  };
 }
