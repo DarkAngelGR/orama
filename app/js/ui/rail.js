@@ -118,19 +118,21 @@ export function Rail(parent, { current, onActivate }) {
   }
 
   function paintDot(ic) {
+    if (!ic) return;
     const mark = mediadash.levelMark();
-    if (!mark) return;
-    h('i', 'rail-dot' + (mark === 'bad' ? ' bad' : ''), ic || undefined);
+    const want = mark ? ('rail-dot' + (mark === 'bad' ? ' bad' : '')) : '';
+    const old = ic.querySelector('.rail-dot');
+    // Same mark already drawn: leave the node, so a poll doesn't repaint the dot.
+    if (old && old.className === want) return;
+    if (old) old.remove();
+    if (want) h('i', want, ic);
   }
 
   function paintServer() {
     const on = mediadash.shownNow();
     if (on !== showServer) { showServer = on; paint(); return; }
     const row = items.find(n => n.id === 'server');
-    const ic = row && row.el.querySelector('.rail-ic');
-    if (!ic) return;
-    const old = ic.querySelector('.rail-dot');
-    if (old) old.remove();
+    const ic = row && row.el && row.el.querySelector('.rail-ic');
     paintDot(ic);
   }
 
