@@ -242,8 +242,21 @@ export class Server {
     return (mc.Hub || []).filter(h => h.size > 0 && SUPPORTED_HUB_TYPES[h.type] && h.Metadata);
   }
 
-  // Which of these plex:// guids does this server hold? (type 1 = movie,
-  // 2 = show; at most 40 guids per request, as verified by plx-native.)
+  // Library copies of these plex:// guids (the Discover watchlist uses the same ids).
+  // type 1 = movie, 2 = show; at most 40 guids per request, as verified by plx-native.
+  async guidMatches(guids, type) {
+    const found = [];
+    const list = (guids || []).filter(Boolean);
+    for (let i = 0; i < list.length; i += 40) {
+      const mc = await this.get('/library/all', {
+        type, guid: list.slice(i, i + 40).join(','), includeGuids: 1,
+      });
+      (mc.Metadata || []).forEach(m => found.push(m));
+    }
+    return found;
+  }
+
+  // Which of these plex:// guids does this server hold?
   async ownedGuids(guids, type) {
     const owned = new Set();
     for (let i = 0; i < guids.length; i += 40) {

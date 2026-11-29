@@ -79,6 +79,7 @@ export function Rail(parent, { current, onActivate }) {
     items = [{ id: 'home', label: 'Home', icon: icons.home }]
       .concat((sections || []).map(s => ({ id: 'section', label: s.title, icon: iconFor(s), section: s })))
       .concat([
+        { id: 'watchlist', label: 'Watchlist', icon: icons.bookmark },
         { id: 'search', label: 'Search', icon: icons.search },
         { id: 'settings', label: 'Settings', icon: icons.gear },
       ]);
