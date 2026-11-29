@@ -218,3 +218,124 @@ location.href='/index.html';
 }).listen(PORT, '127.0.0.1', function () {
   process.stdout.write('MOCK http://127.0.0.1:' + this.address().port + '\n');
 });
+
+// Fake MediaDash for the Server screen. Jellyfin above already signs in an admin,
+// which is who Orama treats as the server owner.
+if (process.env.MOCK_MEDIADASH === '1') {
+  let wrong = 0;
+  const readJson = req => new Promise(resolve => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      try { resolve(raw ? JSON.parse(raw) : {}); } catch (e) { resolve({}); }
+    });
+  });
+  const dash = () => {
+    const now = Date.now() / 1000;
+    return {
+      product: 'mediadash', version: '1.4.0', title: 'dagrhome', host: 'DXP4800Plus',
+      level: 'bad', headline: 'Radarr is down', playing: 2,
+      system: {
+        cpu: 24, mem: 30, temp: 61, uptime_s: 2030400,
+        disks: [{ name: 'Media · /volume1', free: 12094627905536, used_pct: 38.5 }],
+      },
+      problems: [
+        { id: 'radarr', name: 'Radarr', status: 'down', text: 'Not reachable', note: 'Container exited', since: now - 20 * 60 },
+        { id: 'sonarr', name: 'Sonarr', status: 'warn', text: 'Indexers failing', note: '2 of 6', since: now - 3 * 60 },
+      ],
+      services: [
+        { id: 'radarr', name: 'Radarr', group: 'Automation', status: 'down', text: 'Not reachable', note: 'Container exited', uptime_24h: 0.12, update: 'available', version_from: '5.14.0', version_to: '5.15.1', actions: ['restart', 'update', 'test_indexers'] },
+        { id: 'sonarr', name: 'Sonarr', group: 'Automation', status: 'warn', text: 'Indexers failing', note: '2 of 6', uptime_24h: 0.99, update: null, actions: ['restart', 'test_indexers'] },
+        { id: 'bazarr', name: 'Bazarr', group: 'Automation', status: 'updating', text: 'Pulling update', note: null, uptime_24h: null, update: 'pulling', version_from: '1.4.2', version_to: '1.5.0', actions: [] },
+        { id: 'plex', name: 'Plex', group: 'Media', status: 'ok', text: 'Running', note: null, uptime_24h: 0.998, update: 'current', actions: ['restart'] },
+        { id: 'jellyfin', name: 'Jellyfin', group: 'Media', status: 'ok', text: 'Running', note: null, uptime_24h: 0.997, update: 'available', version_from: '10.10.7', version_to: '10.11.0', actions: ['restart', 'update'] },
+        { id: 'tailscale', name: 'Tailscale', group: 'Network', status: 'ok', text: 'Connected', note: null, uptime_24h: 1, update: 'available', version_from: '1.70.0', version_to: '1.72.1', actions: ['restart', 'update'] },
+      ],
+      downloads: [
+        { id: 'dl-long-field', title: 'The Long Field', client: 'qBittorrent', progress: 0.42, eta_s: 1800, state: 'downloading' },
+        { id: 'dl-harbor', title: 'Harbor Lights S02E04', client: 'SABnzbd', progress: 0.81, eta_s: 240, state: 'downloading' },
+        { id: 'dl-harbor-2', title: 'Harbor Lights S02E04', client: 'SABnzbd', progress: 0.15, eta_s: 3600, state: 'downloading' },
+      ],
+      updates: { available: ['tailscale', 'radarr'], running: 'bazarr', checked: now },
+      actions_enabled: true,
+    };
+  };
+  const send = (res, status, body) => {
+    const payload = JSON.stringify(body);
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Content-Length': Buffer.byteLength(payload),
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Private-Network': 'true',
+    });
+    res.end(payload);
+  };
+  const presentedPassword = req => {
+    const m = /^Basic\s+([A-Za-z0-9+/]+=*)$/i.exec(String(req.headers.authorization || ''));
+    if (!m) return '';
+    const raw = Buffer.from(m[1], 'base64').toString('utf8');
+    return raw.startsWith('orama:') ? raw.slice('orama:'.length) : '';
+  };
+  const md = createServer(async (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Private-Network': 'true',
+        'Access-Control-Max-Age': '600',
+      });
+      res.end();
+      return;
+    }
+    const pathOnly = (req.url || '').split('?')[0];
+    if (req.method === 'GET' && pathOnly === '/api/tv/server') { send(res, 200, dash()); return; }
+    if (req.method === 'POST' && pathOnly === '/api/tv/action') {
+      const body = await readJson(req);
+      if (!/application\/json/i.test(req.headers['content-type'] || '')) {
+        send(res, 415, { error: 'Send JSON', code: 'content_type' });
+        return;
+      }
+      const pw = presentedPassword(req);
+      if (pw !== 'test') {
+        wrong += 1;
+        if (wrong >= 5) send(res, 429, { error: 'locked', code: 'lockout' });
+        else send(res, 401, { error: 'password required', code: 'auth' });
+        return;
+      }
+      wrong = 0;
+      const action = body.action || '';
+      const known = ['restart', 'update', 'update_all', 'check_updates', 'test_indexers'];
+      if (!known.includes(action)) { send(res, 400, { error: 'Unknown action', code: 'bad_request' }); return; }
+      if (!body.force && (action === 'restart' || action === 'update' || action === 'update_all')) {
+        if (body.id === 'jellyfin' && action !== 'update_all') {
+          send(res, 409, { error: 'Someone is watching on Jellyfin', code: 'playing', watching: ['Jellyfin'] });
+          return;
+        }
+        if (action === 'restart' && body.id === 'plex') {
+          send(res, 409, { error: 'Someone is watching on Plex', code: 'playing', watching: ['Plex'] });
+          return;
+        }
+      }
+      if (action === 'test_indexers') {
+        send(res, 429, { error: 'Indexers were tested a moment ago. Try again in a minute.', code: 'cooldown' });
+        return;
+      }
+      const name = body.id ? body.id.charAt(0).toUpperCase() + body.id.slice(1) : '';
+      const message = action === 'restart' ? 'Restarting ' + (name || 'it') + '…'
+        : action === 'update' ? 'Updating ' + (name || 'it') + '…'
+        : action === 'update_all' ? 'Updating 2 services. Jellyfin waits until playback ends.'
+        : action === 'check_updates' ? 'Checking for updates…'
+        : 'Testing indexers…';
+      send(res, 200, { ok: true, message, queued: true });
+      return;
+    }
+    send(res, 404, { error: 'Not found' });
+  });
+  md.on('error', e => { console.error('mediadash mock ' + e.message); });
+  md.listen(8765, '127.0.0.1', () => process.stdout.write('MEDIADASH http://127.0.0.1:8765\n'));
+}

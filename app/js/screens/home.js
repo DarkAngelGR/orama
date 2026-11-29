@@ -17,6 +17,7 @@ import { notice } from '../ui/notice.js';
 import { showLogo } from '../ui/logo.js';
 import { Picker } from '../ui/picker.js';
 import * as watchlist from '../plex/watchlist.js';
+import * as mediadash from '../plex/mediadash.js';
 import * as together from '../plex/together.js';
 import { cwOpens } from '../player/options.js';
 import * as motion from '../ui/motion.js';
@@ -139,6 +140,10 @@ export function HomeScreen() {
   let togetherItems = [];  // Watch Together sessions you're invited to, at the top
   let togetherTimer = 0;
   let togetherGen = 0;
+  let serverTimer = 0;
+  let serverGen = 0;
+  let serverAccount = '';
+  let serverKids = false;
   let syncItems = [];      // Jellyfin SyncPlay groups, same row
   let syncTimer = 0;
   let syncGen = 0;
@@ -334,6 +339,40 @@ export function HomeScreen() {
     } catch (e) {
       if (signature === worthSignature) worthSignature = '';
     }
+  }
+
+  // MediaDash, for the owner: once when Home is shown, then at most every 5 minutes
+  // per MediaDash origin. An unreachable dashboard is a quiet skip. The rail dot
+  // uses the level stored for the origin that's current when the reply lands.
+  // A poll that finishes after Home is hidden, or the profile, origin or Kids mode changed, is dropped.
+  async function noteServer() {
+    clearTimeout(serverTimer);
+    serverTimer = 0;
+    const origin = mediadash.originOf(mediadash.baseUrl());
+    const started = { gen: serverGen, account: mediadash.accountKey(), kids: kidsOn(), origin };
+    if (!visible) return;
+    const now = () => ({
+      gen: serverGen, account: mediadash.accountKey(), kids: kidsOn(),
+      origin: mediadash.originOf(mediadash.baseUrl()), visible, allowed: mediadash.allowed(),
+    });
+    const still = () => mediadash.pollCurrent(started, now());
+    try {
+      const shown = await mediadash.ensureShown();
+      if (!still()) return;
+      if (shown && mediadash.pollDue(origin, 5 * 60 * 1000)) {
+        const hit = await mediadash.homeNotice();
+        if (!still()) return;
+        mediadash.notePolled(origin);
+        if (hit && hit.data) mediadash.acceptLevel(hit.data, started, now());
+        if (hit && hit.text) {
+          notice(hit.text);
+          mediadash.rememberProblem(hit.problem);
+        }
+      }
+    } catch (e) { /* stay quiet */ }
+    if (started.gen !== serverGen || !visible) return;
+    rail.paintServer();
+    serverTimer = setTimeout(noteServer, 5 * 60 * 1000);
   }
 
   // Watch Together invitations (Plex): checked now and every minute while Home is up.
@@ -698,12 +737,21 @@ export function HomeScreen() {
       arm();
       const returning = !visible;
       visible = true;
+      const account = mediadash.accountKey();
+      const kids = kidsOn();
+      if (account !== serverAccount || kids !== serverKids) {
+        serverGen++;
+        serverAccount = account;
+        serverKids = kids;
+      }
       if (!unsubDownloads) unsubDownloads = downloads.subscribe(onDownloads);
       if (!unsubRequests) unsubRequests = subscribeRequests(onRequests);
       ambience.restore();
       paintKids();
       if (kidsOn() !== kidsWas) { kidsWas = kidsOn(); stale = true; }
       checkForUpdate();
+      noteServer();
+      rail.syncServer();
       rail.paintWho();
       dress(el);
       if (heroItem) setText(heroEye, festiveEye(heroEyebrow(rows[rowIndex] && rows[rowIndex].title, heroItem)));
@@ -715,12 +763,15 @@ export function HomeScreen() {
     },
     onHide() {
       visible = false;
+      serverGen++;
       if (unsubDownloads) { unsubDownloads(); unsubDownloads = null; } // no polling behind other screens
       if (unsubRequests) { unsubRequests(); unsubRequests = null; }
       clearTimeout(togetherTimer);
       togetherTimer = 0;
       clearTimeout(syncTimer);
       syncTimer = 0;
+      clearTimeout(serverTimer);
+      serverTimer = 0;
     },
     destroy() {
       tasteRequest++;
@@ -733,6 +784,9 @@ export function HomeScreen() {
       clearTimeout(heroTimer);
       clearTimeout(togetherTimer);
       clearTimeout(syncTimer);
+      clearTimeout(serverTimer);
+      serverGen++;
+      rail.destroy();
       stopClock();
       unsubscribe();
       if (unsubDownloads) unsubDownloads();

@@ -38,15 +38,25 @@ function goLogin() {
 
 async function verify() {
   // Home already painted from cache; make sure the saved connection still works.
+  // Same rule as reconnect: a profile or server switch that lands first is left alone.
+  const token = session.token;
+  const server = session.server;
+  if (!server) return;
+  const same = () => session.token === token && session.server === server;
   try {
-    await session.server.get('/identity');
+    await server.get('/identity');
   } catch (e) {
+    if (!same()) return;
     if (e.status === 401) { signOut(); goLogin(); return; }
     warn('saved server unreachable, re-resolving', e.message);
     try {
-      await reconnect();
+      // reconnect() installs a new server object, so compare against that one:
+      // null means a profile or server switch got there first.
+      const fresh = await reconnect();
+      if (!fresh || session.token !== token || session.server !== fresh) return;
       goHome();
     } catch (err) {
+      if (!same()) return;
       if (err.status === 401) { signOut(); goLogin(); }
     }
   }
