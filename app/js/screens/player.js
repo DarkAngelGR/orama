@@ -1249,7 +1249,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   async function nextShuffle() {
     if (!shuffleState) return null;
     const eps = await session.server.episodes(shuffleState.showKey);
-    const pool = unseen(filterItems(eps).filter(e => e && e.type === 'episode'), shuffleState.played);
+    const pool = unseen(filterItems(eps, item.librarySectionID).filter(e => e && e.type === 'episode'), shuffleState.played);
     return pickRandom(pool);
   }
 
