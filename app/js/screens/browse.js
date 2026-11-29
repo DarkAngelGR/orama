@@ -74,8 +74,8 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
   return {
     el,
     name: 'browse',
-    onShow() { ambience.restore(); rail.paintWho(); dress(el); },
-    destroy() { generation++; stopClock(); },
+    onShow() { ambience.restore(); rail.paintWho(); rail.syncServer(); dress(el); },
+    destroy() { generation++; stopClock(); rail.destroy(); },
     onKey(action) {
       if (rail.isOpen()) {
         const handled = rail.onKey(action);

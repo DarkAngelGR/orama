@@ -8,6 +8,7 @@ import { PlayerScreen } from './screens/player.js';
 import { session } from './session.js';
 import { notice } from './ui/notice.js';
 import { playbackBlocked } from './util/kids.js';
+import * as mediadash from './plex/mediadash.js';
 
 function aboveRating(item) {
   if (!playbackBlocked(item)) return false;
@@ -40,6 +41,7 @@ export function activateRail(n) {
   if (!n) return;
   if (n.id === 'home') { router.popTo('home'); return; }
   if (n.id === 'watchlist') { openWatchlist(); return; }
+  if (n.id === 'server') { openServer(); return; }
   if (n.id === 'search') { openSearch(); return; }
   if (n.id === 'settings') { openSettings(); return; }
   if (n.id === 'section') openLibrary(n.section);
@@ -47,6 +49,14 @@ export function activateRail(n) {
 
 export function openWatchlist() {
   router.pushAsync(() => import('./screens/watchlist.js').then(m => m.WatchlistScreen()));
+}
+
+export function openServer() {
+  if (!mediadash.allowed()) {
+    notice('Server isn\'t available');
+    return;
+  }
+  router.pushAsync(() => import('./screens/server.js').then(m => m.ServerScreen()));
 }
 
 export function openSearch() {

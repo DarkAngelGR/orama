@@ -219,6 +219,7 @@ export function WatchlistScreen() {
     onShow() {
       ambience.restore();
       rail.paintWho();
+      rail.syncServer();
       dress(el);
       if (!unsub) unsub = downloads.subscribe(() => paint(false));
       if (isJellyfin()) {
@@ -238,6 +239,7 @@ export function WatchlistScreen() {
       generation++;
       reqGen++;
       stopClock();
+      rail.destroy();
       if (unsub) unsub();
       if (unsubReq) unsubReq();
     },
