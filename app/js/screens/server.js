@@ -3,7 +3,7 @@
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { Picker } from '../ui/picker.js';
-import { notice } from '../ui/notice.js';
+import { notice, hideNotice } from '../ui/notice.js';
 import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
 import * as mediadash from '../plex/mediadash.js';
@@ -520,8 +520,9 @@ export function ServerScreen() {
     const currentKey = focusables[index] ? rowKey(focusables[index]) : focusKey;
     focusKey = focusAfterStale(currentKey, rows);
     paintList();
-    if (pickerWas || confirmWas) notice(staleLine(freshAt));
-    if (confirmWas) router.back();
+    // A confirm whose request is already on its way stays open for the answer.
+    if ((pickerWas || confirmWas) && !acting) notice(staleLine(freshAt));
+    if (confirmWas && !acting) router.back();
   }
 
   async function refresh(force) {
@@ -598,6 +599,19 @@ export function ServerScreen() {
     return '';
   }
 
+  // Data older than this is read again before an action is sent, so a picker
+  // or confirm left open never acts on a service MediaDash no longer offers.
+  const FRESH_MS = 15000;
+  async function ensureFresh(action, id) {
+    if (data && !stale && Date.now() - freshAt <= FRESH_MS) return blocked(action, id);
+    const started = { gen: generation, account: mediadash.accountKey(), kids: kidsOn(), origin: mediadash.originOf(mediadash.baseUrl()) };
+    let next;
+    try { next = await mediadash.fetchServer(); } catch (e) { return (e && e.message) || 'Can\'t reach MediaDash'; }
+    if (started.gen !== generation || !mediadash.acceptLevel(next, started, pollNow())) return 'That action is no longer available';
+    showData(next);
+    return blocked(action, id);
+  }
+
   function askHere() {
     covered = true;
     return askPassword();
@@ -605,6 +619,9 @@ export function ServerScreen() {
 
   function pushConfirm(screen) {
     covered = true;
+    // Only this screen's own confirms clear the toast (its title sits under it);
+    // other confirms app-wide keep whatever notice is showing.
+    hideNotice();
     router.push(screen);
   }
 
@@ -626,12 +643,13 @@ export function ServerScreen() {
       confirmIcon: action === 'restart' ? icons.restart : icons.download,
       danger: !!force,
       run: async () => {
-        const why = blocked(action, id);
-        if (why) throw new Error(why);
         if (acting) return false;
         acting = true;
         const ctx = capture();
         try {
+          const why = await ensureFresh(action, id);
+          if (why) throw new Error(why);
+          if (!settled(ctx)) return false;
           const r = await runAct(action, id, force ? { force: true } : undefined, ctx, () => blocked(action, id), askHere);
           if (!settled(ctx)) return false;
           return finishAct(r, ctx) ? undefined : false;
@@ -664,22 +682,21 @@ export function ServerScreen() {
       confirmIcon: icons.download,
       danger: !!force,
       run: async () => {
-        const why = blocked('update_all', '');
-        if (why) throw new Error(why);
         if (acting) return false;
         acting = true;
         const ctx = capture();
         try {
+          const why = await ensureFresh('update_all', '');
+          if (why) throw new Error(why);
+          if (!settled(ctx)) return false;
           const r = await runAct('update_all', '', force ? { force: true } : undefined, ctx, () => blocked('update_all', ''), askHere);
           if (!settled(ctx)) return false;
           if (r) finishAct(r, ctx);
           else return false;
         } catch (e) {
+          // No override here: MediaDash queues bulk updates of anything being
+          // watched until playback ends, and says so in its message.
           if (!settled(ctx)) return false;
-          if (!force && playingBlock(e)) {
-            router.replace(confirmAll(row, true, e.message));
-            return false;
-          }
           throw e;
         } finally {
           acting = false;
@@ -695,6 +712,9 @@ export function ServerScreen() {
     if (row && row.el) toggleClass(row.el, 'busy', true);
     const ctx = capture();
     try {
+      const why = await ensureFresh(action, id);
+      if (why) { if (settled(ctx)) notice(why); return; }
+      if (!settled(ctx)) return;
       const r = await runAct(action, id, undefined, ctx, () => blocked(action, id), askHere);
       if (!r || !settled(ctx)) return;
       notice(r.message || 'Done');
@@ -736,7 +756,9 @@ export function ServerScreen() {
       refresh(true);
       arm();
     },
-    onHide() { alive = false; clearInterval(timer); timer = 0; },
+    // A read still in flight when the screen hides is dropped, so it can't
+    // overwrite a newer status (e.g. from Server settings) when it lands.
+    onHide() { alive = false; generation++; clearInterval(timer); timer = 0; },
     destroy() { alive = false; covered = false; generation++; clearInterval(timer); },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
@@ -771,6 +793,7 @@ export function ServerSettingsScreen() {
   let items = [];
   let status = 'Checking…';
   const checks = createLatest();
+  let fromPrompt = false;   // a prompt's onDone runs its own check
 
   function addressValue() {
     const m = mediadash.mode();
@@ -836,10 +859,12 @@ export function ServerSettingsScreen() {
   }
 
   function editAddress() {
+    fromPrompt = true;
     router.push(PromptScreen({
       title: 'MediaDash address',
       hint: 'e.g. 192.168.1.10:' + mediadash.DEFAULT_PORT + '. Leave empty for automatic',
-      value: mediadash.manualUrl().replace(/^https?:\/\//, ''),
+      // Only plain http is shortened, so OK on an https address keeps it https.
+      value: mediadash.manualUrl().replace(/^http:\/\//, ''),
       placeholder: plexLanHost() ? plexLanHost() + ':' + mediadash.DEFAULT_PORT : '192.168.1.10:' + mediadash.DEFAULT_PORT,
       onDone: v => { mediadash.setManualUrl(v); check(); },
     }));
@@ -866,7 +891,11 @@ export function ServerSettingsScreen() {
   return {
     el,
     name: 'server-settings',
-    onShow() { ambience.restore(); check(); },
+    onShow() {
+      ambience.restore();
+      if (fromPrompt) { fromPrompt = false; build(); return; }
+      check();
+    },
     onKey(action) {
       if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
       if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }

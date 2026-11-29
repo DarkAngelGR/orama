@@ -105,8 +105,10 @@ export function credential() {
 export function settlePassword(used, err) {
   const decision = passwordToStore(used, err);
   if (decision === '') {
-    setPendingPassword('');
-    clearPassword();
+    // Clear only the credential that was rejected: a mistyped new password
+    // must not take the working saved one with it.
+    if (used && used === pendingPassword()) setPendingPassword('');
+    if (used && used === password()) clearPassword();
     return;
   }
   if (decision) {
