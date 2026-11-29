@@ -83,6 +83,15 @@ export function useServer(resource, uri) {
   store.set('server', rec);
 }
 
+const signOutHooks = [];
+export function onSignOut(fn) {
+  signOutHooks.push(fn);
+  return () => {
+    const at = signOutHooks.indexOf(fn);
+    if (at >= 0) signOutHooks.splice(at, 1);
+  };
+}
+
 const ownedWatchers = [];
 export function onOwned(fn) {
   ownedWatchers.push(fn);
@@ -97,25 +106,38 @@ function ownedChanged() {
 
 // Does the profile watching own the server? (Only the owner can delete.)
 // Older saved servers don't know, so ask plex.tv once. null: couldn't tell.
+// Concurrent callers share one plex.tv lookup. A second question for the same
+// profile and server object waits on the first instead of asking again.
+let pendingOwner = null;
+
+async function lookupOwner(server, token) {
+  try {
+    const found = (await getServers(token)).find(r => r.clientIdentifier === server.id);
+    // A profile switch keeps the server id. Don't write that answer onto the new profile.
+    if (session.token !== token || session.server !== server) return null;
+    if (!found) return null;
+    server.owned = !!found.owned;
+    const saved = store.get('server');
+    if (session.token !== token || session.server !== server) return null;
+    if (saved && saved.id === server.id) store.set('server', Object.assign({}, saved, { owned: server.owned }));
+    ownedChanged();
+    return server.owned;
+  } catch (e) {
+    return null;
+  }
+}
+
 export async function ownsServer() {
   const s = session.server;
   if (!s) return null;
   if (typeof s.owned === 'boolean') return s.owned;
   const token = session.token;
-  try {
-    const found = (await getServers(token)).find(r => r.clientIdentifier === s.id);
-    // A profile switch keeps the server id. Don't write that answer onto the new profile.
-    if (session.token !== token || session.server !== s) return null;
-    if (!found) return null;
-    s.owned = !!found.owned;
-    const saved = store.get('server');
-    if (session.token !== token || session.server !== s) return null;
-    if (saved && saved.id === s.id) store.set('server', Object.assign({}, saved, { owned: s.owned }));
-    ownedChanged();
-    return s.owned;
-  } catch (e) {
-    return null;
-  }
+  if (pendingOwner && pendingOwner.token === token && pendingOwner.server === s) return pendingOwner.promise;
+  const promise = lookupOwner(s, token).finally(() => {
+    if (pendingOwner && pendingOwner.promise === promise) pendingOwner = null;
+  });
+  pendingOwner = { token, server: s, promise };
+  return promise;
 }
 
 export function signOut() {
@@ -133,16 +155,23 @@ export function signOut() {
   // Every MediaDash password, whichever owner or origin it was saved for.
   store.set('mdPasswords', undefined);
   store.set('mdPassword', undefined);
+  signOutHooks.forEach(fn => { try { fn(); } catch (e) { /* signing out still finishes */ } });
 }
 
 // The saved URI can go stale (DHCP, remote vs. home). Re-resolve it from plex.tv.
+// The profile token and server are captured first. A switch that lands while
+// this is in flight wins: the late result is dropped, not written over them.
 export async function reconnect() {
-  if (isJellyfin()) throw new Error('Can\'t reach ' + session.server.name + ' at ' + session.server.uri);
-  const servers = await getServers(session.token);
-  const current = session.server && servers.find(s => s.clientIdentifier === session.server.id);
+  const token = session.token;
+  const server = session.server;
+  if (isJellyfin()) throw new Error('Can\'t reach ' + server.name + ' at ' + server.uri);
+  const servers = await getServers(token);
+  if (session.token !== token || session.server !== server) return null;
+  const current = server && servers.find(s => s.clientIdentifier === server.id);
   const resource = current || servers[0];
   if (!resource) throw new Error('No Plex servers on this account');
   const uri = await connect(resource);
+  if (session.token !== token || session.server !== server) return null;
   useServer(resource, uri);
   log('reconnected', resource.name, uri);
   return session.server;

@@ -9,6 +9,7 @@ import * as router from '../router.js';
 import * as mediadash from '../plex/mediadash.js';
 import { plexLanHost } from '../plex/watchlist.js';
 import { asList } from '../util/shape.js';
+import { enabled as kidsOn } from '../util/kids.js';
 import { ConfirmScreen } from './confirm.js';
 import { PromptScreen } from './prompt.js';
 
@@ -31,7 +32,31 @@ function updateLabel(svc) {
   return 'Update';
 }
 
-const LOCK_MS = 5 * 60 * 1000;
+// One settings connection check at a time. A newer request drops the result in flight and runs once more.
+export function createLatest() {
+  let running = false;
+  let again = false;
+  let generation = 0;
+  return {
+    current(gen) { return gen === generation && !again; },
+    bump() { generation += 1; again = false; },
+    start(job) {
+      if (running) { again = true; return; }
+      running = true;
+      return (async () => {
+        try {
+          do {
+            again = false;
+            const gen = ++generation;
+            await job(gen);
+          } while (again);
+        } finally {
+          running = false;
+        }
+      })();
+    },
+  };
+}
 
 function askPassword() {
   return new Promise(resolve => {
@@ -53,18 +78,28 @@ function settled(ctx) {
   return !!(ctx && router.top() === ctx.screen && mediadash.accountKey() === ctx.account && mediadash.baseUrl() === ctx.base);
 }
 
-// One password prompt after a 401. The typed password is stored only if that retry succeeds.
-async function runAct(action, id, opts, ctx) {
+function blockedError(why) {
+  const code = mediadash.locked() ? 'lockout' : 'blocked';
+  return new mediadash.MediaDashError(why, code === 'lockout' ? 429 : 0, code);
+}
+
+// One password prompt after a 401. A typed password is stored only if that retry succeeds.
+// `permit` is rechecked before the prompt and again before the request.
+async function runAct(action, id, opts, ctx, permit, ask) {
   let prompted = false;
   for (;;) {
     if (!settled(ctx)) return null;
-    let pw = mediadash.password();
+    const why = permit ? permit() : '';
+    if (why) throw blockedError(why);
+    let pw = mediadash.credential();
     let typed = '';
     if (!pw) {
       if (prompted) throw new mediadash.MediaDashError('Wrong or missing MediaDash password', 401, 'auth');
-      const got = await askPassword();
+      const got = await (ask || askPassword)();
       if (!settled(ctx)) return null;
       if (!got) return null;
+      const whyAfter = permit ? permit() : '';
+      if (whyAfter) throw blockedError(whyAfter);
       typed = got;
       pw = got;
       prompted = true;
@@ -72,12 +107,13 @@ async function runAct(action, id, opts, ctx) {
     try {
       const r = await mediadash.act(action, id, Object.assign({}, opts, { password: pw }));
       if (!settled(ctx)) return null;
-      const keep = mediadash.passwordToStore(typed, null);
-      if (keep) mediadash.setPassword(keep);
+      mediadash.settlePassword(typed || mediadash.pendingPassword(), null);
       return r;
     } catch (e) {
       if (!settled(ctx)) return null;
-      if (mediadash.passwordToStore(typed, e) === '') mediadash.clearPassword();
+      // Keep a typed password for the retry (a 409 playing confirm). 401 still clears it.
+      if (typed) mediadash.setPendingPassword(typed);
+      mediadash.settlePassword(typed || mediadash.pendingPassword(), e);
       if (e.code === 'lockout' || e.code === 'auth' || e.status === 401) {
         if (e.code === 'lockout' || prompted) throw e;
         continue;
@@ -104,9 +140,81 @@ export function rowKey(row) {
   if (row.key) return row.kind + ':' + row.key;
   if (row.kind === 'problem') return 'problem:' + (row.id || row.name || '');
   if (row.kind === 'service') return 'service:' + ((row.service && row.service.id) || row.name || '');
-  if (row.kind === 'download') return 'download:' + (row.name || '') + '|' + (row.client || '');
+  if (row.kind === 'download') return 'download:' + (row.id || ((row.client || '') + '|' + (row.name || '') + '|0'));
   if (row.kind === 'head') return 'head:' + (row.sub ? 's:' : '') + (row.label || '');
   return row.kind || '';
+}
+
+// Stable id from MediaDash. An older reply with no id falls back to client, title and index.
+export function downloadKey(item, occurrenceIndex) {
+  if (item && item.id != null && String(item.id) !== '') return String(item.id);
+  return (item && item.client || '') + '|' + (item && item.title || '') + '|' + (occurrenceIndex || 0);
+}
+
+// Fresh snapshot, still eligible, and the latest payload still offers this action.
+export function actionAllowed({ fresh, eligible, data, action, serviceId }) {
+  if (!fresh || !eligible || !data || data.actions_enabled === false) return false;
+  if (action === 'check_updates') return true;
+  if (action === 'update_all') return asList(data.updates && data.updates.available).length > 0;
+  const svc = asList(data.services).find(s => s && s.id === serviceId);
+  return !!(svc && asList(svc.actions).indexOf(action) >= 0);
+}
+
+// The second confirm is only a real "someone is watching" refusal.
+export function playingBlock(err) {
+  return !!(err && err.status === 409 && err.code === 'playing');
+}
+
+function playingMessage(errorText, gerund) {
+  const lead = String(errorText || 'Someone is watching').replace(/[. ]+$/, '');
+  return lead + '. ' + gerund + ' will stop their stream.';
+}
+
+export function confirmCopy({ action, name, force, errorText, names }) {
+  if (action === 'update_all') {
+    return {
+      title: 'Update all?',
+      message: force ? playingMessage(errorText, 'Updating') : updateAllText(names),
+      confirmLabel: 'Update all',
+    };
+  }
+  const verb = action === 'restart' ? 'Restart' : 'Update';
+  const title = verb + ' ' + (name || 'this') + '?';
+  let message;
+  if (force) message = playingMessage(errorText, action === 'restart' ? 'Restarting' : 'Updating');
+  else if (action === 'restart') message = 'It will stop and start again.';
+  else message = 'MediaDash will update it.';
+  return { title, message, confirmLabel: verb };
+}
+
+export function passwordStatus(pending, saved) {
+  if (pending) return 'Not saved yet';
+  if (saved) return 'Set';
+  return 'None';
+}
+
+export function offlineRows() {
+  return [
+    { kind: 'retry', label: 'Try again' },
+    { kind: 'settings', label: 'Server settings', value: 'Address and password' },
+  ];
+}
+
+// A stale refresh makes every action row unusable. Retry and settings still work.
+export function focusAfterStale(currentKey, rows) {
+  const row = (rows || []).find(r => rowKey(r) === currentKey);
+  if (row && (row.kind === 'retry' || row.kind === 'settings')) return currentKey || 'retry';
+  return 'retry';
+}
+
+function updateOffer(item, services) {
+  const raw = item && typeof item === 'object' ? item : null;
+  const key = raw ? (raw.id || raw.name || '') : String(item || '');
+  const svc = asList(services).find(s => s && (s.id === key || s.name === key));
+  const name = (svc && (svc.name || svc.id)) || (raw && (raw.name || raw.id)) || key || 'Update';
+  const from = (raw && raw.version_from) || (svc && svc.version_from) || '';
+  const to = (raw && raw.version_to) || (svc && svc.version_to) || '';
+  return { id: (svc && svc.id) || key || name, name, value: from && to ? from + ' → ' + to : '' };
 }
 
 export function rowsFor(data) {
@@ -134,7 +242,7 @@ export function rowsFor(data) {
   const downloads = asList(data.downloads);
   if (downloads.length) {
     head('Downloading');
-    downloads.forEach(d => {
+    downloads.forEach((d, i) => {
       const pct = Math.round(Math.max(0, Math.min(1, Number(d.progress) || 0)) * 100);
       const bits = [];
       if (d.client) bits.push(d.client);
@@ -142,7 +250,10 @@ export function rowsFor(data) {
       if (d.state && d.state !== 'downloading') bits.push(d.state);
       const eta = mediadash.etaLabel(d.eta_s);
       if (eta) bits.push(eta);
-      rows.push({ kind: 'download', name: d.title || 'Download', client: d.client || '', value: bits.join(' · '), pct });
+      rows.push({
+        kind: 'download', id: downloadKey(d, i), name: d.title || 'Download', client: d.client || '',
+        value: bits.join(' · '), pct,
+      });
     });
   }
 
@@ -151,7 +262,10 @@ export function rowsFor(data) {
   const countLabel = available.length + (available.length === 1 ? ' update available' : ' updates available');
   head('Updates');
   if (data.actions_enabled === false) {
-    if (available.length) rows.push({ kind: 'info', key: 'available', label: countLabel });
+    available.forEach(item => {
+      const offer = updateOffer(item, services);
+      rows.push({ kind: 'info', key: 'upd:' + offer.id, label: offer.name, value: offer.value });
+    });
     if (updates.running) rows.push({ kind: 'info', key: 'updating', label: 'Updating ' + updates.running + '…' });
     rows.push({ kind: 'info', key: 'actions_off', label: 'Actions are off until MediaDash has a password' });
   } else {
@@ -206,7 +320,7 @@ export function ServerScreen() {
   let acting = false;
   let refreshing = false;
   let refreshAgain = false;
-  let lockedUntil = 0;
+  let covered = false;
   let stale = false;
   let staleError = '';
   let freshAt = 0;
@@ -365,8 +479,18 @@ export function ServerScreen() {
     paintList();
   }
 
+  function pollNow() {
+    return {
+      gen: generation,
+      account: mediadash.accountKey(),
+      kids: kidsOn(),
+      origin: mediadash.originOf(mediadash.baseUrl()),
+      visible: alive || covered,
+      allowed: mediadash.allowed(),
+    };
+  }
+
   function showError(err) {
-    rememberFocus();
     data = null;
     stale = false;
     toggleClass(meta, 'stale', false);
@@ -379,19 +503,25 @@ export function ServerScreen() {
     setText(title, headText);
     title.className = 'server-title bad';
     setText(meta, sub);
-    rows = [{ kind: 'settings', label: 'Server settings', value: 'Address and password' }];
+    focusKey = 'retry';
+    rows = offlineRows();
     paintList();
   }
 
   function markStale(err) {
     stale = true;
     staleError = (err && err.message) || 'Can\'t reach MediaDash';
+    const pickerWas = picker.isOpen;
+    const confirmWas = covered && router.top() && router.top().name === 'confirm';
+    if (pickerWas) picker.close();
     setText(meta, staleLine(freshAt));
     toggleClass(meta, 'stale', true);
-    if (rows.some(r => r.kind === 'retry')) return;
-    rememberFocus();
-    rows = [{ kind: 'retry', label: 'Try again' }].concat(rows);
+    if (!rows.some(r => r.kind === 'retry')) rows = [{ kind: 'retry', label: 'Try again' }].concat(rows);
+    const currentKey = focusables[index] ? rowKey(focusables[index]) : focusKey;
+    focusKey = focusAfterStale(currentKey, rows);
     paintList();
+    if (pickerWas || confirmWas) notice(staleLine(freshAt));
+    if (confirmWas) router.back();
   }
 
   async function refresh(force) {
@@ -400,6 +530,7 @@ export function ServerScreen() {
     refreshing = true;
     refreshAgain = false;
     const gen = generation;
+    const started = { gen, account: mediadash.accountKey(), kids: kidsOn(), origin: mediadash.originOf(mediadash.baseUrl()) };
     if (!data) {
       setText(eye, 'Server');
       setText(title, 'Checking…');
@@ -409,10 +540,10 @@ export function ServerScreen() {
     }
     try {
       const next = await mediadash.fetchServer();
-      if (!alive || gen !== generation) return;
+      if (gen !== generation || !mediadash.acceptLevel(next, started, pollNow())) return;
       showData(next);
     } catch (e) {
-      if (!alive || gen !== generation) return;
+      if (gen !== generation || !mediadash.pollCurrent(started, pollNow())) return;
       if (data) markStale(e);
       else showError(e);
     } finally {
@@ -448,9 +579,33 @@ export function ServerScreen() {
     const name = (svc && svc.name) || row.name || 'Service';
     picker.open(name, options, value => {
       if (!value) return;
+      const why = blocked(value, svc && svc.id);
+      if (why) { notice(why); return; }
       if (value === 'test_indexers') doAct(value, svc.id);
       else confirmService(svc, value);
     });
+  }
+
+  function blocked(action, serviceId) {
+    if (mediadash.locked()) return 'Too many wrong passwords. Try again in a few minutes';
+    if (!mediadash.allowed()) {
+      if (kidsOn()) return 'Kids mode is on';
+      if (mediadash.mode() === 'off') return 'MediaDash is off';
+      return 'Only the server owner can do that';
+    }
+    if (stale || !data) return staleError || 'Can\'t reach MediaDash';
+    if (!actionAllowed({ fresh: true, eligible: true, data, action, serviceId })) return 'That action is no longer available';
+    return '';
+  }
+
+  function askHere() {
+    covered = true;
+    return askPassword();
+  }
+
+  function pushConfirm(screen) {
+    covered = true;
+    router.push(screen);
   }
 
   function finishAct(r, ctx) {
@@ -461,31 +616,31 @@ export function ServerScreen() {
     return true;
   }
 
-  function confirmScreen(svc, action, force) {
-    const verb = action === 'restart' ? 'Restart' : 'Update';
+  function confirmScreen(svc, action, force, errorText) {
+    const copy = confirmCopy({ action, name: svc && svc.name, force, errorText });
+    const id = svc && svc.id;
     return ConfirmScreen({
-      title: force ? 'Restart anyway?' : verb + ' ' + (svc.name || 'this') + '?',
-      message: force
-        ? 'Someone is watching on Plex. Restart anyway?'
-        : (action === 'restart' ? 'It will stop and start again.' : 'MediaDash will update it.'),
-      confirmLabel: force ? 'Restart' : verb,
+      title: copy.title,
+      message: copy.message,
+      confirmLabel: copy.confirmLabel,
       confirmIcon: action === 'restart' ? icons.restart : icons.download,
       danger: !!force,
       run: async () => {
+        const why = blocked(action, id);
+        if (why) throw new Error(why);
         if (acting) return false;
         acting = true;
         const ctx = capture();
         try {
-          const r = await runAct(action, svc.id, force ? { force: true } : undefined, ctx);
+          const r = await runAct(action, id, force ? { force: true } : undefined, ctx, () => blocked(action, id), askHere);
           if (!settled(ctx)) return false;
           return finishAct(r, ctx) ? undefined : false;
         } catch (e) {
           if (!settled(ctx)) return false;
-          if (!force && action === 'restart' && e.code === 'playing') {
-            router.replace(confirmScreen(svc, 'restart', true));
+          if (!force && (action === 'restart' || action === 'update') && playingBlock(e)) {
+            router.replace(confirmScreen(svc, action, true, e.message));
             return false;
           }
-          if (e.code === 'lockout') lockedUntil = Date.now() + LOCK_MS;
           throw e;
         } finally {
           acting = false;
@@ -495,34 +650,42 @@ export function ServerScreen() {
   }
 
   function confirmService(svc, action) {
-    router.push(confirmScreen(svc, action, false));
+    const why = blocked(action, svc && svc.id);
+    if (why) { notice(why); return; }
+    pushConfirm(confirmScreen(svc, action, false));
   }
 
-  function confirmAll(row) {
-    router.push(ConfirmScreen({
-      title: 'Update all?',
-      message: updateAllText(row.names),
-      confirmLabel: 'Update all',
+  function confirmAll(row, force, errorText) {
+    const copy = confirmCopy({ action: 'update_all', force, errorText, names: row && row.names });
+    return ConfirmScreen({
+      title: copy.title,
+      message: copy.message,
+      confirmLabel: copy.confirmLabel,
       confirmIcon: icons.download,
-      danger: false,
+      danger: !!force,
       run: async () => {
+        const why = blocked('update_all', '');
+        if (why) throw new Error(why);
         if (acting) return false;
         acting = true;
         const ctx = capture();
         try {
-          const r = await runAct('update_all', '', undefined, ctx);
+          const r = await runAct('update_all', '', force ? { force: true } : undefined, ctx, () => blocked('update_all', ''), askHere);
           if (!settled(ctx)) return false;
           if (r) finishAct(r, ctx);
           else return false;
         } catch (e) {
           if (!settled(ctx)) return false;
-          if (e.code === 'lockout') lockedUntil = Date.now() + LOCK_MS;
+          if (!force && playingBlock(e)) {
+            router.replace(confirmAll(row, true, e.message));
+            return false;
+          }
           throw e;
         } finally {
           acting = false;
         }
       },
-    }));
+    });
   }
 
   async function doAct(action, id) {
@@ -532,13 +695,12 @@ export function ServerScreen() {
     if (row && row.el) toggleClass(row.el, 'busy', true);
     const ctx = capture();
     try {
-      const r = await runAct(action, id, undefined, ctx);
+      const r = await runAct(action, id, undefined, ctx, () => blocked(action, id), askHere);
       if (!r || !settled(ctx)) return;
       notice(r.message || 'Done');
       if (settled(ctx)) refresh(true);
     } catch (e) {
       if (!settled(ctx)) return;
-      if (e.code === 'lockout') lockedUntil = Date.now() + LOCK_MS;
       notice(e.message || 'Couldn\'t do that');
     } finally {
       acting = false;
@@ -546,15 +708,11 @@ export function ServerScreen() {
     }
   }
 
-  function locked() {
-    return Date.now() < lockedUntil;
-  }
-
   function activate(row) {
     if (!row || acting) return;
     if (row.kind === 'retry') { refresh(true); return; }
     if (row.kind === 'settings') { router.push(ServerSettingsScreen()); return; }
-    if (locked()) {
+    if (mediadash.locked()) {
       notice('Too many wrong passwords. Try again in a few minutes');
       return;
     }
@@ -563,7 +721,7 @@ export function ServerScreen() {
       return;
     }
     if (row.kind === 'check') { doAct('check_updates', ''); return; }
-    if (row.kind === 'update_all') { confirmAll(row); return; }
+    if (row.kind === 'update_all') { pushConfirm(confirmAll(row, false)); return; }
     if (row.kind === 'problem' || row.kind === 'service') { openActions(row); return; }
   }
 
@@ -572,13 +730,14 @@ export function ServerScreen() {
     name: 'server',
     onShow() {
       if (!mediadash.allowed()) { router.back(); return; }
+      covered = false;
       ambience.restore();
       alive = true;
       refresh(true);
       arm();
     },
-    onHide() { alive = false; generation++; clearInterval(timer); timer = 0; },
-    destroy() { alive = false; generation++; clearInterval(timer); },
+    onHide() { alive = false; clearInterval(timer); timer = 0; },
+    destroy() { alive = false; covered = false; generation++; clearInterval(timer); },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
       if (action === 'up') {
@@ -611,7 +770,7 @@ export function ServerSettingsScreen() {
   let index = 0;
   let items = [];
   let status = 'Checking…';
-  let generation = 0;
+  const checks = createLatest();
 
   function addressValue() {
     const m = mediadash.mode();
@@ -620,25 +779,28 @@ export function ServerSettingsScreen() {
     return 'Automatic';
   }
 
-  async function check() {
-    const gen = ++generation;
-    const base = mediadash.baseUrl();
-    if (!base) {
-      status = mediadash.mode() === 'off' ? 'Off' : 'No local server address to try';
+  function check() {
+    checks.start(async (gen) => {
+      const base = mediadash.baseUrl();
+      if (!base) {
+        if (!checks.current(gen)) return;
+        status = mediadash.mode() === 'off' ? 'Off' : 'No local server address to try';
+        build();
+        return;
+      }
+      status = 'Checking…';
       build();
-      return;
-    }
-    status = 'Checking…';
-    build();
-    try {
-      const data = await mediadash.fetchServer();
-      if (gen !== generation) return;
-      status = 'Connected · ' + (data.title || data.host || 'MediaDash');
-    } catch (e) {
-      if (gen !== generation) return;
-      status = e.message;
-    }
-    build();
+      try {
+        const data = await mediadash.fetchServer();
+        if (!checks.current(gen)) return;
+        mediadash.rememberLevel(data, mediadash.originOf(base));
+        status = 'Connected · ' + (data.title || data.host || 'MediaDash');
+      } catch (e) {
+        if (!checks.current(gen)) return;
+        status = e.message;
+      }
+      build();
+    });
   }
 
   function build() {
@@ -647,7 +809,8 @@ export function ServerSettingsScreen() {
       { label: 'Connection', value: status, run: check, action: 'Check again' },
       { label: 'Address', value: addressValue(), run: cycleAddress },
       { label: 'Manual address', value: mediadash.manualUrl().replace(/^https?:\/\//, '') || '—', run: editAddress },
-      { label: 'Password', value: mediadash.password() ? 'Set' : 'None', run: editPassword },
+      { label: 'Password', value: passwordStatus(mediadash.pendingPassword(), mediadash.password()), run: editPassword },
+      { label: 'Forget password', value: mediadash.password() ? 'Saved' : 'None', run: forgetPassword },
     ];
     items.forEach(it => {
       it.el = h('div', 'setting', list);
@@ -683,12 +846,21 @@ export function ServerSettingsScreen() {
   }
 
   function editPassword() {
+    if (mediadash.locked()) {
+      notice('Too many wrong passwords. Try again in a few minutes');
+      return;
+    }
     router.push(PromptScreen({
       title: 'MediaDash password',
-      hint: 'Leave empty to forget it',
+      hint: 'Used for the next action. Saved if that works.',
       secret: true,
-      onDone: v => { mediadash.setPassword(v); check(); },
+      onDone: v => { mediadash.setPendingPassword(v); build(); },
     }));
+  }
+
+  function forgetPassword() {
+    mediadash.forgetPassword();
+    build();
   }
 
   return {
@@ -701,6 +873,6 @@ export function ServerSettingsScreen() {
       if (action === 'enter') { if (items[index]) items[index].run(); return true; }
       return false;
     },
-    destroy() { generation++; },
+    destroy() { checks.bump(); },
   };
 }

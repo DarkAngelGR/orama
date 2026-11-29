@@ -7,8 +7,10 @@ import { useAmbience } from '../ui/backdrop.js';
 import * as router from '../router.js';
 import * as icons from '../ui/icons.js';
 import { error } from '../util/log.js';
+import { hideNotice } from '../ui/notice.js';
 
 export function ConfirmScreen({ title, message, confirmLabel = 'Delete', confirmIcon = icons.trash, danger = true, run }) {
+  hideNotice();
   const el = h('div', 'screen confirm');
   const ambience = useAmbience();
   h('h1', 'settings-title confirm-title', el).textContent = title;
@@ -55,7 +57,7 @@ export function ConfirmScreen({ title, message, confirmLabel = 'Delete', confirm
   return {
     el,
     name: 'confirm',
-    onShow() { ambience.restore(); },
+    onShow() { hideNotice(); ambience.restore(); },
     onKey(action) {
       if (busy || done) return true;
       if (action === 'left') { index = 0; render(); return true; }

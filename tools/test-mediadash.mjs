@@ -7,7 +7,7 @@ localStorage.getItem = key => localStorage.get(key) ?? null;
 localStorage.setItem = (key, value) => localStorage.set(key, value);
 localStorage.removeItem = key => localStorage.delete(key);
 
-const { session, ownsServer, signOut } = await import('../app/js/session.js');
+const { session, ownsServer, signOut, reconnect, useProfile, useServer } = await import('../app/js/session.js');
 const store = await import('../app/js/util/store.js');
 const dash = await import('../app/js/plex/mediadash.js');
 
@@ -46,6 +46,8 @@ beforeEach(() => {
   dash.setManualUrl('');
   dash.setMode('auto');
   dash.setPassword('');
+  dash.setPendingPassword('');
+  dash.clearLockouts();
 });
 
 test('auto uses the Plex LAN host on port 8765; manual gains a port; off tries nothing', () => {
@@ -66,7 +68,10 @@ test('a reply that is not MediaDash is rejected', async () => {
   serve(200, GOOD);
   const data = await dash.fetchServer();
   assert.equal(data.title, 'dagrhome');
+  assert.equal(dash.storedLevel(), '');
+  dash.rememberLevel(data);
   assert.equal(dash.levelMark(), 'bad');
+  assert.equal(dash.storedLevel(), 'bad');
 });
 
 test('the host is named when MediaDash cannot be reached', async () => {
@@ -90,6 +95,7 @@ test('actions send the password header and map 401, 429 and the server error', a
   await assert.rejects(dash.act('update', 'radarr'), e => e.status === 401 && e.code === 'auth' && /Wrong or missing MediaDash password/.test(e.message));
   serve(429, { error: 'locked', code: 'lockout' });
   await assert.rejects(dash.act('update', 'radarr'), e => e.code === 'lockout' && e.message === 'Too many wrong passwords. Try again in a few minutes');
+  dash.clearLockouts();
   serve(429, { error: 'Wait 30 seconds', code: 'cooldown' });
   await assert.rejects(dash.act('update', 'radarr'), e => e.code === 'cooldown' && e.message === 'Wait 30 seconds');
   serve(409, { error: 'Already updating', code: 'busy' });
@@ -322,6 +328,140 @@ test('the system line and a down service older than 10 minutes', () => {
   assert.equal(dash.problemNotice(first), 'Radarr is down · Server');
   dash.rememberProblem(first);
   assert.equal(dash.problemNotice(dash.pendingProblem(data, now)), 'Bazarr has an error · Server');
+});
+
+test('a lockout lasts five minutes on that MediaDash origin only', async () => {
+  const origin = 'http://192.168.1.10:8765';
+  dash.noteLockout(origin, 1_000_000);
+  assert.equal(dash.locked(origin, 1_000_000 + 1000), true);
+  assert.equal(dash.locked('http://10.0.0.9:8765', 1_000_000 + 1000), false);
+  assert.equal(dash.locked(origin, 1_000_000 + 5 * 60 * 1000), false);
+
+  dash.clearLockouts();
+  dash.setPassword('s3cret');
+  serve(429, { error: 'locked', code: 'lockout' });
+  await assert.rejects(dash.act('restart', 'radarr'), e => e.code === 'lockout');
+  serve(200, { ok: true, message: 'ok' });
+  await assert.rejects(dash.act('restart', 'radarr'), e => e.code === 'lockout' && e.status === 429);
+  assert.equal(calls.length, 0);
+  dash.setManualUrl('http://10.0.0.9:8765');
+  serve(200, { ok: true, message: 'ok' });
+  assert.equal((await dash.act('restart', 'radarr')).ok, true);
+});
+
+test('a settings password stays in memory until an action with it succeeds', () => {
+  dash.setPendingPassword('typed');
+  assert.equal(dash.password(), '');
+  assert.equal(dash.pendingPassword(), 'typed');
+  assert.equal(dash.credential(), 'typed');
+  dash.settlePassword('typed', { status: 409, code: 'playing' });
+  assert.equal(dash.password(), '');
+  assert.equal(dash.pendingPassword(), 'typed');
+  dash.settlePassword('typed', null);
+  assert.equal(dash.password(), 'typed');
+  assert.equal(dash.pendingPassword(), '');
+  dash.setPendingPassword('next');
+  dash.settlePassword('next', { status: 401, code: 'auth' });
+  assert.equal(dash.password(), '');
+  assert.equal(dash.pendingPassword(), '');
+
+  dash.setPassword('saved');
+  session.user = { uuid: 'other', title: 'Other' };
+  dash.setManualUrl('http://10.0.0.9:8765');
+  dash.setPassword('other-saved');
+  session.user = { uuid: 'owner', title: 'Alex' };
+  dash.setManualUrl('');
+  dash.setMode('auto');
+  dash.forgetPassword();
+  assert.equal(dash.password(), '');
+  session.user = { uuid: 'other', title: 'Other' };
+  dash.setManualUrl('http://10.0.0.9:8765');
+  assert.equal(dash.password(), 'other-saved');
+});
+
+test('a late bad level from origin A does not replace a good level from origin B', () => {
+  dash.rememberLevel({ level: 'ok' }, 'http://10.0.0.2:8765');
+  const started = { gen: 1, account: 'owner', kids: false, origin: 'http://10.0.0.1:8765' };
+  const nowB = { gen: 1, account: 'owner', kids: false, origin: 'http://10.0.0.2:8765', visible: true, allowed: true };
+  assert.equal(dash.acceptLevel({ level: 'bad' }, started, nowB), false);
+  assert.equal(dash.storedLevel('http://10.0.0.2:8765'), 'ok');
+  assert.equal(dash.levelMark('http://10.0.0.2:8765'), '');
+  const nowA = Object.assign({}, nowB, { origin: 'http://10.0.0.1:8765' });
+  assert.equal(dash.acceptLevel({ level: 'bad' }, started, nowA), true);
+  assert.equal(dash.levelMark('http://10.0.0.1:8765'), 'bad');
+  assert.equal(dash.storedLevel('http://10.0.0.2:8765'), 'ok');
+  assert.equal(dash.pollDue('http://10.0.0.2:8765', 1000, 5000), true);
+  dash.notePolled('http://10.0.0.2:8765', 4500);
+  assert.equal(dash.pollDue('http://10.0.0.2:8765', 1000, 5000), false);
+  assert.equal(dash.pollDue('http://10.0.0.1:8765', 1000, 5000), true);
+});
+
+test('ownership is not looked up while MediaDash is off', async () => {
+  dash.setMode('off');
+  session.server = { id: 'srv', uri: 'http://192.168.1.10:32400' };
+  let called = false;
+  globalThis.fetch = async () => { called = true; return { ok: true, status: 200, text: async () => '[]' }; };
+  assert.equal(await dash.ensureShown(), false);
+  assert.equal(called, false);
+  assert.equal(session.server.owned, undefined);
+});
+
+test('concurrent ownership checks share one lookup', async () => {
+  let fetches = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  globalThis.fetch = async () => {
+    fetches += 1;
+    await gate;
+    return {
+      ok: true, status: 200,
+      text: async () => JSON.stringify([{ name: 'Home', provides: 'server', clientIdentifier: 'srv', owned: true }]),
+    };
+  };
+  const server = { id: 'srv', uri: 'http://192.168.1.10:32400' };
+  session.server = server;
+  store.set('server', { id: 'srv', uri: 'http://192.168.1.10:32400' });
+  const first = ownsServer();
+  const second = ownsServer();
+  assert.equal(fetches, 1);
+  release();
+  assert.equal(await first, true);
+  assert.equal(await second, true);
+  assert.equal(fetches, 1);
+  assert.equal(server.owned, true);
+});
+
+function plexResource(owned, token) {
+  return {
+    name: 'Home', provides: 'server', clientIdentifier: 'srv', owned, accessToken: token,
+    connections: [{ uri: 'http://192.168.1.10:32400', address: '192.168.1.10', port: 32400, local: true }],
+  };
+}
+
+test('an owner reconnect resolving after a switch to a managed profile leaves owned false', async () => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  globalThis.fetch = async (url) => {
+    await gate;
+    const u = String(url);
+    if (u.indexOf('/resources') >= 0) {
+      return { ok: true, status: 200, text: async () => JSON.stringify([plexResource(true, 'owner-access')]) };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify({ MediaContainer: { machineIdentifier: 'srv' } }) };
+  };
+  session.token = 'owner-token';
+  session.user = { uuid: 'owner', title: 'Alex' };
+  session.server = { id: 'srv', uri: 'http://192.168.1.10:32400', name: 'Home', token: 'owner-access', owned: true };
+  store.set('server', { id: 'srv', uri: 'http://192.168.1.10:32400', name: 'Home', token: 'owner-access', owned: true });
+  const pending = reconnect();
+  useProfile('managed-token', { title: 'Sam', uuid: 'managed' });
+  useServer(plexResource(false, 'managed-access'), 'http://192.168.1.10:32400');
+  release();
+  assert.equal(await pending, null);
+  assert.equal(session.token, 'managed-token');
+  assert.equal(session.server.owned, false);
+  assert.equal(store.get('server').owned, false);
+  assert.equal(store.get('server').token, 'managed-access');
 });
 
 test('home stays quiet for kids, when it is off, and when nothing answers', async () => {

@@ -1,7 +1,7 @@
 // MediaDash on the same machine as Plex or Jellyfin (port 8765). The TV only
 // reads /api/tv/server and posts a few safe actions. No auth on the read.
 import * as store from '../util/store.js';
-import { session, ownsServer } from '../session.js';
+import { session, ownsServer, onSignOut } from '../session.js';
 import { enabled as kidsOn } from '../util/kids.js';
 import { plexLanHost } from './watchlist.js';
 import { asList, asObj } from '../util/shape.js';
@@ -10,7 +10,14 @@ export const DEFAULT_PORT = 8765;
 const SEEN = 'mdSeen';
 const LEVEL = 'mdLevel';
 const PASSWORDS = 'mdPasswords';
+const LOCKOUTS = 'mdLockouts';
+const LOCK_MS = 5 * 60 * 1000;
 const MENTION_AFTER = 600; // a down/error service is worth a notice after 10 minutes
+// Typed in Server settings, kept until an action with it succeeds. Not on disk.
+const pendingPasswords = new Map();
+onSignOut(() => pendingPasswords.clear());
+// Home's "at most every 5 minutes", one clock per MediaDash origin.
+const polledAt = new Map();
 
 const modeWatchers = [];
 export function onMode(fn) {
@@ -73,6 +80,69 @@ export function clearPassword() { setPassword(''); }
 export function clearPasswords() {
   store.set(PASSWORDS, undefined);
   store.set('mdPassword', undefined);
+  pendingPasswords.clear();
+}
+
+export function pendingPassword() {
+  const key = passwordKey();
+  return key ? (pendingPasswords.get(key) || '') : '';
+}
+
+// Memory only. The saved password changes when an action with this one succeeds.
+export function setPendingPassword(pw) {
+  const key = passwordKey();
+  if (!key) return;
+  if (pw) pendingPasswords.set(key, String(pw));
+  else pendingPasswords.delete(key);
+}
+
+// What the next action should send: the typed one, otherwise the saved one.
+export function credential() {
+  return pendingPassword() || password();
+}
+
+// '' clears, null leaves the saved password, a string saves the one just used.
+export function settlePassword(used, err) {
+  const decision = passwordToStore(used, err);
+  if (decision === '') {
+    setPendingPassword('');
+    clearPassword();
+    return;
+  }
+  if (decision) {
+    setPassword(decision);
+    setPendingPassword('');
+  }
+}
+
+export function forgetPassword() {
+  setPendingPassword('');
+  clearPassword();
+}
+
+function lockoutMap() {
+  const raw = store.get(LOCKOUTS, {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+// 5 minutes from a 429 lockout, for this MediaDash origin, whichever screen asked.
+export function noteLockout(base, now) {
+  const origin = originOf(base || baseUrl());
+  if (!origin) return;
+  const map = Object.assign({}, lockoutMap());
+  map[origin] = (now == null ? Date.now() : now) + LOCK_MS;
+  store.set(LOCKOUTS, map);
+}
+
+export function clearLockouts() {
+  store.set(LOCKOUTS, undefined);
+}
+
+export function locked(base, now) {
+  const origin = originOf(base || baseUrl());
+  if (!origin) return false;
+  const until = Number(lockoutMap()[origin]) || 0;
+  return until > (now == null ? Date.now() : now);
 }
 
 // Chromium 68's btoa rejects anything outside Latin-1, so spell the UTF-8 bytes first.
@@ -143,12 +213,47 @@ export async function ensureOwner() {
 }
 
 export async function ensureShown() {
-  return (await ensureOwner()) && mode() !== 'off';
+  // Off never needs plex.tv. The rail asks this on every paint.
+  if (mode() === 'off' || kidsOn()) return false;
+  return ensureOwner();
 }
 
-export function levelMark() {
-  const level = store.get(LEVEL, '');
+function levelMap() {
+  const raw = store.get(LEVEL, {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+// The caller stores this, and only after it has accepted the response.
+export function rememberLevel(data, origin) {
+  const level = data && data.level;
+  if (level !== 'ok' && level !== 'warn' && level !== 'bad' && level !== 'updating') return;
+  const key = origin || originOf(baseUrl());
+  if (!key) return;
+  const map = Object.assign({}, levelMap());
+  map[key] = level;
+  store.set(LEVEL, map);
+}
+
+export function storedLevel(origin) {
+  const key = origin || originOf(baseUrl());
+  if (!key) return '';
+  const level = levelMap()[key];
+  return level === 'ok' || level === 'warn' || level === 'bad' || level === 'updating' ? level : '';
+}
+
+export function levelMark(origin) {
+  const level = storedLevel(origin);
   return level === 'bad' || level === 'warn' ? level : '';
+}
+
+export function pollDue(origin, waitMs, now) {
+  const t = now == null ? Date.now() : now;
+  return t - (polledAt.get(origin) || 0) >= waitMs;
+}
+
+export function notePolled(origin, now) {
+  if (!origin) return;
+  polledAt.set(origin, now == null ? Date.now() : now);
 }
 
 export class MediaDashError extends Error {
@@ -238,9 +343,6 @@ async function call(path, { method = 'GET', body, headers = {}, timeout = 8000 }
 export async function fetchServer() {
   const data = await call('/api/tv/server');
   if (!asObj(data) || data.product !== 'mediadash') throw new MediaDashError('That address isn\'t MediaDash', 0);
-  if (data.level === 'ok' || data.level === 'warn' || data.level === 'bad' || data.level === 'updating') {
-    store.set(LEVEL, data.level);
-  }
   return data;
 }
 
@@ -248,13 +350,20 @@ export async function fetchServer() {
 // opts.force is only for restarting Plex or Jellyfin while someone is watching.
 export async function act(action, id, opts) {
   const opt = opts || {};
+  const base = baseUrl();
+  if (locked(base)) throw new MediaDashError('Too many wrong passwords. Try again in a few minutes', 429, 'lockout');
   const headers = {};
-  const pw = opt.password != null ? opt.password : password();
+  const pw = opt.password != null ? opt.password : credential();
   if (pw) headers.Authorization = basicAuth(pw);
   const body = { action };
   if (id) body.id = id;
   if (opt.force) body.force = true;
-  return call('/api/tv/action', { method: 'POST', body, headers, timeout: actionTimeout(action) });
+  try {
+    return await call('/api/tv/action', { method: 'POST', body, headers, timeout: actionTimeout(action) });
+  } catch (e) {
+    if (e && e.code === 'lockout') noteLockout(base);
+    throw e;
+  }
 }
 
 export function freeLabel(bytes) {
@@ -365,8 +474,9 @@ export async function homeNotice() {
   let data;
   try { data = await fetchServer(); } catch (e) { return ''; }
   const p = pendingProblem(data);
-  if (!p) return '';
-  return { text: problemNotice(p), problem: p };
+  // `data` is handed back so the caller can store the level once it still wants this result.
+  if (!p) return { data };
+  return { text: problemNotice(p), problem: p, data };
 }
 
 // A Home poll may finish after Home was hidden or the profile or Kids mode changed.
@@ -375,6 +485,14 @@ export function pollCurrent(started, now) {
     && started.gen === now.gen
     && started.account === now.account
     && started.kids === now.kids
+    && started.origin === now.origin
     && !!now.visible
     && !!now.allowed;
+}
+
+// Store the level only when this poll is still the one on screen for that origin.
+export function acceptLevel(data, started, now) {
+  if (!pollCurrent(started, now)) return false;
+  rememberLevel(data, started.origin);
+  return true;
 }

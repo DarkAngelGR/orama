@@ -249,12 +249,13 @@ if (process.env.MOCK_MEDIADASH === '1') {
         { id: 'sonarr', name: 'Sonarr', group: 'Automation', status: 'warn', text: 'Indexers failing', note: '2 of 6', uptime_24h: 0.99, update: null, actions: ['restart', 'test_indexers'] },
         { id: 'bazarr', name: 'Bazarr', group: 'Automation', status: 'updating', text: 'Pulling update', note: null, uptime_24h: null, update: 'pulling', version_from: '1.4.2', version_to: '1.5.0', actions: [] },
         { id: 'plex', name: 'Plex', group: 'Media', status: 'ok', text: 'Running', note: null, uptime_24h: 0.998, update: 'current', actions: ['restart'] },
-        { id: 'jellyfin', name: 'Jellyfin', group: 'Media', status: 'ok', text: 'Running', note: null, uptime_24h: 0.997, update: 'current', actions: ['restart'] },
+        { id: 'jellyfin', name: 'Jellyfin', group: 'Media', status: 'ok', text: 'Running', note: null, uptime_24h: 0.997, update: 'available', version_from: '10.10.7', version_to: '10.11.0', actions: ['restart', 'update'] },
         { id: 'tailscale', name: 'Tailscale', group: 'Network', status: 'ok', text: 'Connected', note: null, uptime_24h: 1, update: 'available', version_from: '1.70.0', version_to: '1.72.1', actions: ['restart', 'update'] },
       ],
       downloads: [
-        { title: 'The Long Field', client: 'qBittorrent', progress: 0.42, eta_s: 1800, state: 'downloading' },
-        { title: 'Harbor Lights S02E04', client: 'SABnzbd', progress: 0.81, eta_s: 240, state: 'downloading' },
+        { id: 'dl-long-field', title: 'The Long Field', client: 'qBittorrent', progress: 0.42, eta_s: 1800, state: 'downloading' },
+        { id: 'dl-harbor', title: 'Harbor Lights S02E04', client: 'SABnzbd', progress: 0.81, eta_s: 240, state: 'downloading' },
+        { id: 'dl-harbor-2', title: 'Harbor Lights S02E04', client: 'SABnzbd', progress: 0.15, eta_s: 3600, state: 'downloading' },
       ],
       updates: { available: ['tailscale', 'radarr'], running: 'bazarr', checked: now },
       actions_enabled: true,
@@ -310,9 +311,15 @@ if (process.env.MOCK_MEDIADASH === '1') {
       const action = body.action || '';
       const known = ['restart', 'update', 'update_all', 'check_updates', 'test_indexers'];
       if (!known.includes(action)) { send(res, 400, { error: 'Unknown action', code: 'bad_request' }); return; }
-      if (action === 'restart' && body.id === 'plex' && !body.force) {
-        send(res, 409, { error: 'Someone is watching', code: 'playing' });
-        return;
+      if (!body.force && (action === 'restart' || action === 'update' || action === 'update_all')) {
+        if (body.id === 'jellyfin' || action === 'update_all') {
+          send(res, 409, { error: 'Someone is watching on Jellyfin', code: 'playing', watching: ['Jellyfin'] });
+          return;
+        }
+        if (action === 'restart' && body.id === 'plex') {
+          send(res, 409, { error: 'Someone is watching on Plex', code: 'playing', watching: ['Plex'] });
+          return;
+        }
       }
       if (action === 'test_indexers') {
         send(res, 429, { error: 'Indexers were tested a moment ago. Try again in a minute.', code: 'cooldown' });
