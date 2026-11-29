@@ -10,6 +10,7 @@ import { request } from '../plex/client.js';
 import {
   readPlexLang, localFromPlex, plexProfileUrl, readJellyfinLang, localFromJellyfin, jellyfinConfigWithLang,
 } from '../plex/accountlang.js';
+import { textSubRank } from './options.js';
 
 export const SUB_SIZES = [
   { id: 's', label: 'Small' },
@@ -112,6 +113,17 @@ export function languageLabel(code) {
   if (code === 'off') return 'Off';
   const k = lang.key(code);
   return NAMES[k] || k.toUpperCase();
+}
+
+// Languages the subtitle search offers. The account's subtitle language comes
+// first, then the audio language, then the short list this screen already names.
+export function subtitleSearchLanguages(audioCode) {
+  const pref = subLangId();
+  const preferred = pref && pref !== 'auto' && pref !== 'off' ? lang.key(pref) : '';
+  const first = preferred || lang.key(audioCode || '') || 'en';
+  const codes = Object.keys(NAMES);
+  const ordered = [first].concat(codes.filter(c => c !== first));
+  return ordered.map(id => ({ id, label: languageLabel(id), on: id === first }));
 }
 
 function profileId() {
@@ -285,30 +297,43 @@ export function isSigns(s) {
   return /\bsigns?\b/i.test(t) || (/\bsongs?\b/i.test(t) && !/\bfull\b|dialog/i.test(t));
 }
 
-// The best track of a list: full dialogue first, then text before images.
-export function bestSub(list) {
-  const score = t => (t.forced || isSigns(t) ? 2 : 0) + (/pgs|vobsub|dvd|dvb/i.test(t.codec || '') ? 1 : 0);
-  return list.slice().sort((a, b) => score(a) - score(b))[0] || null;
+// The best track of a list: full dialogue first, then an external text file,
+// then text inside the video, then a picture track. The penalty for forced
+// and Signs & Songs is larger than the text-kind range, so a full picture
+// track still beats a signs-only text track. Ties keep `current`.
+export function bestSub(list, current) {
+  const score = t => (t.forced || isSigns(t) ? 4 : 0) + textSubRank(t);
+  return (list || []).slice().sort((a, b) => score(a) - score(b) || ((b === current) - (a === current)))[0] || null;
+}
+
+// Same language, same forced flag, same signs-or-not class: upgrade the kind
+// of text without throwing away the track the user (or Plex) already had.
+function sameClass(texts, sub) {
+  if (!sub) return [];
+  const want = lang.ofStream(sub);
+  return texts.filter(t => lang.ofStream(t) === want && !!t.forced === !!sub.forced && !!isSigns(t) === !!isSigns(sub));
 }
 
 // A Signs & Songs pick swapped for the full track in the same language.
+// Anything else keeps its class and only moves to a better text kind.
+// When the language has no full dialogue, the signs class still prefers text.
 function fullTrack(texts, sub) {
-  if (!sub || !isSigns(sub)) return sub;
+  if (!sub || !isSigns(sub)) return bestSub(sameClass(texts, sub), sub) || sub;
   const want = lang.ofStream(sub);
-  return bestSub(texts.filter(t => lang.ofStream(t) === want && !t.forced && !isSigns(t))) || sub;
+  const full = bestSub(texts.filter(t => lang.ofStream(t) === want && !t.forced && !isSigns(t)));
+  return full || bestSub(sameClass(texts, sub), sub) || sub;
 }
 
 // The subtitle to start with: `current` (Plex's pick) adjusted to the
-// preference. Full subtitles beat forced-only and Signs & Songs ones; text
-// beats images.
+// preference. Full subtitles beat forced-only and Signs & Songs ones; an
+// external text file beats text inside the video, which beats a picture track.
 export function preferredSub(texts, current) {
   const pref = subLang().id;
   if (pref === 'auto') return fullTrack(texts, current);
   if (pref === 'off') return null;
-  if (current && lang.ofStream(current) === pref && !current.forced && !isSigns(current)) return current;
   const same = texts.filter(t => lang.ofStream(t) === pref);
   if (!same.length) return fullTrack(texts, current);
-  return bestSub(same);
+  return bestSub(same, current);
 }
 
 // Anime in Japanese: Greek subtitles if there are any, else English (or the

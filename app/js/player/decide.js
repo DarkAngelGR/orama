@@ -1,6 +1,7 @@
 // Pure playback decisions shared by the player screen. No DOM, no network.
 import * as lang from '../util/lang.js';
 import { TEXT_SUBS, dvWithoutFallback, streamsOf } from './options.js';
+export { hlsCueBase, plexBurnQuery } from './options.js';
 import { NATIVE_AUDIO, audioPlayable } from './tracks.js';
 import { isWebOS } from '../platform/tizen.js';
 import { webosDirect, webosAudioSwitch } from './caps.js';
@@ -44,6 +45,38 @@ export function playbackMode({ quality, media, audio, sub, forced, refused }) {
   }
   const subsOk = !sub || isSidecarText(sub) || (!webos && isEmbeddedText(sub));
   return directOk && subsOk ? 'direct' : 'hls';
+}
+
+// Picture subtitles have to be burned into the picture. Text, including text
+// inside the file, is drawn by Orama, so a conversion for audio, quality, a
+// refused file or Dolby Vision can still copy the video.
+export function shouldBurnSubtitle(sub) {
+  return !!sub && !isSidecarText(sub) && !isEmbeddedText(sub);
+}
+
+// Stream id burned into this HLS session, or null when the picture stays clean.
+// Off is not a burn: a missing selection must not match an empty fallback.
+export function burnSubtitleId(sub, burnFallback) {
+  if (!sub) return null;
+  if (shouldBurnSubtitle(sub)) return sub.id;
+  // Only embedded text that we failed to read. A sidecar is never burned this way.
+  if (sub === burnFallback && isEmbeddedText(sub)) return sub.id;
+  return null;
+}
+
+// Drawn tracks both burn nothing, so switching them keeps the session.
+// Any change in the burned id (including clearing it) has to reopen.
+export function hlsSessionKeeps(sessionBurnId, nextBurnId) {
+  return sessionBurnId === nextBurnId;
+}
+
+// True only when this picture track is what forces a conversion. A file that
+// already has to convert (quality cap, audio, Dolby Vision, a refused file)
+// does not get the tag, and neither does Force direct play.
+export function subtitleForcesConversion(sub, ctx) {
+  if (!shouldBurnSubtitle(sub)) return false;
+  const rest = Object.assign({}, ctx, { sub: null });
+  return playbackMode(rest) === 'direct' && playbackMode(Object.assign({}, rest, { sub })) === 'hls';
 }
 
 // offset null/undefined means "resume from the server". 0 is a real start.
@@ -123,6 +156,30 @@ export function matchTextTrack(textTracks, embedded, sub, avText) {
   const pos = list.filter(isEmbeddedText).indexOf(sub);
   const t = avText || [];
   return { index: pos >= 0 && t[pos] != null ? t[pos] : null, trace };
+}
+
+// The same track after a metadata refresh. Plex ids survive a re-read.
+// Jellyfin renumbers, so language, codec, title, channels and external match.
+function streamAttrs(s) {
+  return [
+    s.streamType || '',
+    String(s.codec || '').toLowerCase(),
+    lang.ofStream(s),
+    String(s.title || ''),
+    s.forced ? 1 : 0,
+    s.external ? 1 : 0,
+    s.streamType === 2 ? (s.channels || 0) : '',
+  ].join('\n');
+}
+
+export function remapStream(streams, old, { jellyfin = false } = {}) {
+  if (!old) return null;
+  const list = streams || [];
+  if (!jellyfin) return list.find(s => String(s.id) === String(old.id)) || null;
+  const want = streamAttrs(old);
+  const same = list.filter(s => streamAttrs(s) === want);
+  // Two identical tracks: keep the one with the same index if it is still there.
+  return same.find(s => String(s.id) === String(old.id)) || same[0] || null;
 }
 
 // Same language after Plex re-reads the folder. Prefer the external file.
