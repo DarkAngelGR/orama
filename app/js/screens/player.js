@@ -27,15 +27,15 @@ import { parseBif, bifIndex, bifPicture } from '../player/bif.js';
 import { chaptersFrom, chapterMarks, chapterIndex } from '../player/chapters.js';
 import { subOffset, setSubOffset, offsetLabel } from '../player/subprefs.js';
 import * as lang from '../util/lang.js';
-import { pickTracks, rememberShowTracks, showKeyOf, learnShowGenres } from '../player/tracks.js';
+import { pickTracks, rememberShowTracks, showKeyOf, learnShowGenres, SUBTITLE_OFF, plexSubtitleId } from '../player/tracks.js';
 import {
   isEmbeddedText, isSidecarText, audioDirectOk, playbackMode, resumeAt, openIsStale,
   nextSeekCount, seekStepMs, clampSeek, markerAt, isFinalCredits, skipTarget,
   chosenMedia, preloadedUsable, matchTextTrack, replacementSub, nextSubtitle, togetherNeedsSeek,
-  shouldBurnSubtitle, subtitleForcesConversion,
+  subtitleForcesConversion, burnSubtitleId, hlsSessionKeeps, hlsCueBase, remapStream, withJellyfinStart,
 } from '../player/decide.js';
 import { Picker } from '../ui/picker.js';
-import { openSubtitleSearch } from '../ui/subsearch.js';
+import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
 import { activeTasteKey, fetchAfterCompletion, prepareRecommendations } from '../plex/recommendations.js';
 import { recordCompletion } from '../util/taste.js';
 import { openItem } from '../nav.js';
@@ -63,8 +63,8 @@ function langOf(s) {
 }
 
 // Options picked on the detail screen: quality id, which version (Media) to
-// play, and audio/subtitle stream ids (subtitleStreamID 0 = off). Anything
-// left out falls back to the server's selection and the default quality.
+// play, and audio/subtitle stream ids (SUBTITLE_OFF = off; 0 is a real stream).
+// Anything left out falls back to the server's selection and the default quality.
 // `langs` ({ audio, sub, subForced }) comes from the previous episode: pick
 // tracks in the same languages when no explicit ids are given.
 // Background feeds (library changes, download progress) rest while a video
@@ -170,6 +170,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let audioStream = null;
   let subStream = null;
   let burnText = null; // embedded text we burn only after reading it fails
+  let hlsBurnId = null; // subtitle id burned into the HLS session now playing
+  let opening = false;  // an open() is in flight; openingBurn is what that URL burns
+  let openingBurn = null;
+  let subLoad = 0;      // bumps when the subtitle fetch is no longer the one we want
+  let subAbort = null;
+  let streamsPut = Promise.resolve();
   let seekTarget = null;
   let seekCount = 0;
   let lastSeekAt = 0;
@@ -572,6 +578,11 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const gen = ++openGen;
     const server = session.server;
     if (!alive || !server || !part) return;
+    const jellyfin = typeof server.prepareTranscode === 'function';
+    // Captured now: a later track change must compare against this URL, not the new pick.
+    const burnId = mode === 'direct' ? null : burnSubtitleId(subStream, burnText);
+    opening = true;
+    openingBurn = burnId;
     const t0 = Date.now();
     started = false;
     toggleClass(spinner, 'on', true);
@@ -583,19 +594,18 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       // Switched back from a conversion (e.g. quality → Original): free it.
       if (hlsStarted) { server.stopTranscode(playSession); hlsStarted = false; }
     } else {
-      base = atMs;
       // Picture subtitles are burned in. Text inside the file is drawn here,
       // so the server can copy the video instead of re-encoding it.
-      const burn = shouldBurnSubtitle(subStream) || burnText === subStream;
+      base = hlsCueBase(atMs, jellyfin);
       const opts = {
         session: playSession, offsetMs: atMs, mediaIndex: mediaIdx, mediaSourceId: media.id,
         maxBitrate: quality.kbps || undefined,
         resolution: quality.resolution || undefined,
-        audioStreamID: audioStream && audioStream.id,
-        subtitleStreamID: burn ? subStream.id : undefined,
+        audioStreamID: audioStream ? audioStream.id : undefined,
+        subtitleStreamID: burnId != null ? burnId : undefined,
         forceVideo: dvWithoutFallback(media),
       };
-      if (server.prepareTranscode) {
+      if (jellyfin) {
         // Jellyfin: it decides how to convert and hands back the stream address.
         if (hlsStarted) server.stopTranscode(playSession);
         const prepared = await server.prepareTranscode(item, opts);
@@ -603,7 +613,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           if (!alive) server.stopTranscode(playSession);
           return;
         }
-        url = prepared.url;
+        url = withJellyfinStart(prepared.url, atMs);
         hlsStarted = true;
         showPlayback(prepared.decision);
       } else {
@@ -618,6 +628,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       }
     }
     if (openIsStale(alive, gen, openGen)) return;
+    hlsBurnId = burnId;
     if (mode === 'direct') showPlayback(null);
     log('play', mode, quality.id, item.title, media.container + '/' + media.videoCodec + '/' + (audioStream && audioStream.codec), 'at', clock(atMs));
     const uhdOut = !quality.kbps || quality.height >= 2160;
@@ -640,7 +651,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     paused = false;
     started = true;
     if (!playSent) { playSent = true; playDone(playAt, mode); }
-    position = atMs;
+    position = mode === 'direct' ? atMs : base;
     markPaused(false);
     toggleClass(spinner, 'on', false);
     log('playing after ' + (Date.now() - t0) + 'ms (' + mode + ')');
@@ -654,6 +665,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       // this failure would paint "Playback failed" on top of the one that worked.
       if (openIsStale(alive, gen, openGen)) return;
       throw e;
+    } finally {
+      if (gen === openGen) opening = false;
     }
   }
 
@@ -715,6 +728,14 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return /-->/.test(t) || /\[Script Info\]/.test(t) || /Dialogue:/.test(t);
   }
 
+  function stopSubtitleFetch() {
+    subLoad++;
+    if (subAbort) { subAbort.abort(); subAbort = null; }
+    cueTrack = null;
+    cueFor = null;
+    clearInterval(cueTimer);
+  }
+
   // Start/stop drawing a text subtitle for the current selection. An external
   // file uses its own address. Text inside the file, while the video is being
   // converted for another reason, is read from Plex and drawn the same way.
@@ -723,30 +744,37 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const drawEmbedded = mode === 'hls' && isEmbeddedText(subStream) && burnText !== subStream
       && server && typeof server.embeddedTextUrls === 'function';
     if (!isSidecarText(subStream) && !drawEmbedded) {
-      cueTrack = null;
-      cueFor = null;
-      clearInterval(cueTimer);
+      stopSubtitleFetch();
       if (!isEmbeddedText(subStream) || burnText === subStream) showCue(NO_CUE);
       return;
     }
     if (cueFor === subStream) return;
+    const loadId = ++subLoad;
+    if (subAbort) { subAbort.abort(); subAbort = null; }
     cueFor = subStream;
     const stream = subStream;
     cueTrack = null;
+    showCue(NO_CUE);
     subOff = subOffset(stream.id);
     if (!server) return;
     const urls = isSidecarText(stream)
       ? [server.url(stream.key, { encoding: 'utf-8' })]
       : server.embeddedTextUrls(item, stream, mediaIdx);
+    const current = () => loadId === subLoad && cueFor === stream && alive;
     const loadAt = (i, lastErr) => {
-      if (cueFor !== stream || !alive) return;
+      if (!current()) return;
       if (i >= urls.length) {
         const e = lastErr || new Error('empty');
         if (drawEmbedded && isEmbeddedText(stream)) {
           warn('embedded subtitle fetch failed', e.message);
-          burnText = stream;
+          const burnIn = async () => {
+            await streamsPut;
+            if (!current()) return;
+            burnText = stream;
+            open(position).catch(err => { if (current()) failed(err.message); });
+          };
           toast('Couldn\'t read the subtitles, so they\'re being burned in');
-          open(position).catch(err => { if (alive && cueFor === stream) failed(err.message); });
+          burnIn();
           return;
         }
         warn('subtitle fetch failed', e.message);
@@ -762,16 +790,19 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         return;
       }
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      subAbort = ctrl;
       const subWait = ctrl ? setTimeout(() => ctrl.abort(), 15000) : 0;
       fetch(urls[i], { signal: ctrl ? ctrl.signal : undefined })
         .then(r => {
           if (!r.ok) { const err = new Error('Plex answered ' + r.status); err.status = r.status; throw err; }
-          return r.text();
+          const type = r.headers && r.headers.get && r.headers.get('content-type');
+          return r.text().then(text => ({ text, type }));
         })
-        .then(text => {
-          if (cueFor !== stream || !alive) return;
+        .then(({ text, type }) => {
+          if (!current()) return;
           if (!subBodyOk(text)) { loadAt(i + 1, new Error('unreadable')); return; }
-          const cues = parseSubtitles(text, stream.codec);
+          const cues = parseSubtitles(text, stream.codec, type);
+          if (!current()) return;
           // An external file that parses as nothing is empty, not a reason to
           // try another address. Embedded text still falls through to the next
           // address, then to burn-in.
@@ -784,7 +815,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           if (!cues.length) toast('These subtitles are empty or unreadable');
         })
         .catch(e => {
-          if (cueFor !== stream || !alive) return;
+          if (!current()) return;
           if (e && e.name === 'AbortError') e = new Error('The server didn\'t answer in time');
           loadAt(i + 1, e);
         })
@@ -794,8 +825,23 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     clearInterval(cueTimer);
     cueTimer = setInterval(() => {
       // Positive offset = show each line later, so look up an earlier time.
-      if (cueTrack && started) showCue(cueTrack.at(base + player.time() - subOff));
+      if (loadId === subLoad && cueTrack && started) showCue(cueTrack.at(base + player.time() - subOff));
     }, 120);
+  }
+
+  // Plex stores the selected streams on the part. A transcode that burns has
+  // to wait for that, and also sends the ids on the URL.
+  function rememberStreams() {
+    const server = session.server;
+    if (!server || !part || typeof server.selectStreams !== 'function') {
+      streamsPut = Promise.resolve();
+      return streamsPut;
+    }
+    streamsPut = Promise.resolve(server.selectStreams(part.id, {
+      audioStreamID: audioStream ? audioStream.id : undefined,
+      subtitleStreamID: plexSubtitleId(subStream ? subStream.id : SUBTITLE_OFF),
+    })).catch(() => {});
+    return streamsPut;
   }
 
   async function start() {
@@ -848,6 +894,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       position = offset;
       renderProgress(position);
       showOsd();
+      rememberStreams();
+      if (mode === 'hls') await streamsPut;
+      if (!alive) return;
       await open(offset);
       if (!alive) return;
       if (together) startTogether();
@@ -875,7 +924,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       // directly; a failure later on may just be the network.
       failMsg = started ? '' : msg || 'failed';
       mode = 'hls';
-      open(position).catch(e => failed(e.message));
+      // The burn URL includes the stream ids, and PMS still burns its own
+      // selection until selectStreams has landed.
+      streamsPut.then(() => { if (alive) open(position).catch(e => failed(e.message)); });
       return;
     }
     if (mode === 'hls' && !started && !triedDvDirect && !quality.kbps && media && dvWithoutFallback(media)) {
@@ -1221,10 +1272,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (col === 2) {
       panel.classList.add('hidden');
       if (opt.quality === quality) return;
+      cancelSubtitleSearch('replaced');
       quality = opt.quality;
       requestedQuality = quality.id;
       mode = decideMode();
       triedFallback = false;
+      await streamsPut;
       await open(position).catch(e => failed(e.message));
       return;
     }
@@ -1234,32 +1287,43 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       openSubtitleSearch({
         picker: subPicker, server, item, mediaId: media && media.id,
         audioLang: lang.ofStream(audio),
-        alive: () => alive,
+        alive: () => alive && !ended,
+        onCancel() { if (alive && !ended) focusSubtitleRow(); },
         onAdded: found => applyDownloadedSubtitle(found),
       });
       return;
     }
+    cancelSubtitleSearch('replaced');
     if (col === 0) audioStream = opt.stream;
-    else { burnText = null; subStream = opt.stream; }
+    else {
+      if (opt.stream !== subStream) {
+        stopSubtitleFetch();
+        showCue(NO_CUE);
+      }
+      burnText = null;
+      subStream = opt.stream;
+    }
     // Remember the language for the rest of this show.
     if (col === 0) rememberShowTracks(showKeyOf(item), { audio: langOf(audioStream) });
     else rememberShowTracks(showKeyOf(item), { sub: subStream ? langOf(subStream) : null, subForced: !!(subStream && subStream.forced) });
-    server.selectStreams(part.id, {
-      audioStreamID: audioStream ? audioStream.id : undefined,
-      subtitleStreamID: subStream ? subStream.id : 0,
-    });
+    rememberStreams();
     panel.classList.add('hidden');
     const wanted = decideMode();
+    const nextBurn = burnSubtitleId(subStream, burnText);
+    const sessionBurn = opening ? openingBurn : hlsBurnId;
     if (wanted === 'direct' && mode === 'direct') {
       applyTracks();
       syncSidecar();
       showPlayback(null);
-    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && isSidecarText(subStream)) {
+    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && hlsSessionKeeps(sessionBurn, nextBurn)) {
+      // Two drawn tracks, or the same burned one: the session already matches.
       syncSidecar();
       showPlayback(lastDecision);
     } else {
       mode = wanted;
       triedFallback = false;
+      await streamsPut;
+      if (!alive) return;
       await open(position).catch(e => failed(e.message));
     }
   }
@@ -1280,15 +1344,29 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const medias = (full && full.Media) || [];
     const freshMedia = medias.find(m => media && String(m.id) === String(media.id)) || medias[mediaIdx] || medias[0];
     const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
-    const live = freshPart && streamsOf(freshPart, 3).find(s => String(s.id) === String(found.stream.id));
-    if (!live || !alive) return;
+    if (!freshPart || !found.stream || !alive) return;
+    const jellyfin = !!(full && full.jellyfin);
+    const live = remapStream(streamsOf(freshPart, 3), found.stream, { jellyfin }) || found.stream;
+    const audio = remapStream(streamsOf(freshPart, 2), audioStream, { jellyfin });
     const lib = item.librarySectionID;
     item = full;
     if (lib && !item.librarySectionID) item.librarySectionID = lib;
     media = freshMedia;
     part = freshPart;
+    if (audio) audioStream = audio;
     cueFor = null;
     await choose(1, { stream: live });
+  }
+
+  function focusSubtitleRow() {
+    if (!alive || !part) return;
+    openPanel();
+    const col = panelCols.findIndex(c => c.name === 'Subtitles');
+    if (col < 0) return;
+    panelCol = col;
+    const row = panelLists[col].findIndex(x => x.search);
+    if (row >= 0) panelIndex[col] = row;
+    renderPanel();
   }
 
   function timingLabel() {
@@ -1436,6 +1514,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   async function finished() {
     if (!alive || ended) return;
     ended = true;
+    cancelSubtitleSearch('hide');
     position = duration;
     activeMarker = null;
     toggleClass(skipBtn, 'hidden', true);
@@ -1616,6 +1695,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   function teardown() {
     if (!alive) return;
     alive = false;
+    cancelSubtitleSearch('hide');
+    stopSubtitleFetch();
     // What was playing last (after any up-next episodes): the show's page goes back to it.
     if (item && item.type === 'episode') {
       session.lastPlayed = {
