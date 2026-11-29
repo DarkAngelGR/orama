@@ -31,13 +31,15 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/home.jpg" alt="Orama's home screen: the selected title in the header, Continue Watching below" width="880">
+  <img src="assets/readme/home.jpg" alt="Orama's home screen: Ratatouille in the header, Continue Watching below" width="880">
 </p>
 <p align="center">
-  <img src="assets/readme/detail.jpg" alt="A movie page with resume, quality, audio, subtitles and cast" width="436">
-  <img src="assets/readme/library.jpg" alt="The Movies library as a poster grid" width="436">
+  <img src="assets/readme/detail.jpg" alt="Casino Royale's page: ratings, play, trailer, quality, subtitles and cast" width="436">
+  <img src="assets/readme/show.jpg" alt="Attack on Titan's page: play, shuffle, audio and subtitles, seasons, Top rated and episodes" width="436">
 </p>
-<p align="center"><sub>Screens shown with demo artwork.</sub></p>
+<p align="center">
+  <img src="assets/readme/library.jpg" alt="The Movies library as a poster grid" width="880">
+</p>
 
 ---
 
