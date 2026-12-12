@@ -63,8 +63,15 @@ export function UsersScreen({ onDone } = {}) {
     render();
   }
 
+  const CARD = 288;        // .user width + margins
+  const CARDS_VISIBLE = 6; // cards that fit across the screen
   function render() {
     cards.forEach((card, i) => toggleClass(card, 'focus', i === index));
+    // More profiles than fit: the strip scrolls so the focused one stays on screen.
+    const scroll = cards.length > CARDS_VISIBLE;
+    toggleClass(list, 'scroll', scroll);
+    const first = scroll ? Math.max(0, Math.min(index - 2, cards.length - CARDS_VISIBLE)) : 0;
+    list.style.transform = scroll ? 'translateX(' + (-first * CARD) + 'px)' : '';
   }
 
   async function load() {
@@ -152,7 +159,7 @@ export function UsersScreen({ onDone } = {}) {
     showList();
     router.push(PromptScreen({
       title: 'Password for ' + u.title,
-      hint: u.hasPassword ? 'OK to save, Back to cancel' : 'Leave empty if this user has none',
+      hint: u.hasPassword ? '' : 'Leave empty if this user has none',   // the prompt adds the OK hint itself
       secret: true,
       onDone: async pw => {
         if (!alive) return;

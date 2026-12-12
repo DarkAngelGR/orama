@@ -79,9 +79,14 @@ export function SearchScreen() {
       hubs = [sm].concat(hubs);
       if (kidsOn()) hubs = filterHubs(hubs);
       const at = rowIndex;
+      const tile = at >= 0 && rows[at] ? rows[at].index : 0;
       const added = hubs.length > before;
       setRows(hubs);
-      if (at >= 0 && added) { rowIndex = Math.min(rows.length - 1, at + 1); render(); }   // stay on the same row
+      if (at >= 0 && added) {
+        rowIndex = Math.min(rows.length - 1, at + 1);
+        if (rows[rowIndex] && tile) rows[rowIndex].focusIndex(tile);   // same title, not the first tile
+        render();
+      }   // stay on the same row
     }
     let elsewhere = await notOwned(await catalog, hubs);
     if (gen !== generation) return;
@@ -256,7 +261,7 @@ export function SearchScreen() {
     },
     onHide() { clearTimeout(focusTimer); input.blur(); },
     wantsHold() {
-      return rowIndex >= 0 && !picker.isOpen && libraryItem(rows[rowIndex] && rows[rowIndex].current());
+      return rowIndex >= 0 && !picker.isOpen && !rail.isOpen() && libraryItem(rows[rowIndex] && rows[rowIndex].current());
     },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
@@ -267,7 +272,7 @@ export function SearchScreen() {
       }
       if (action === 'hold') { openResultMenu(); return true; }
       if (rowIndex < 0) {
-        if (action === 'left') { openRail(); return true; }
+        if (action === 'left') { clearTimeout(focusTimer); input.blur(); openRail(); return true; }
         if (action === 'down' && rows.length) { clearTimeout(focusTimer); input.blur(); rowIndex = 0; render(); return true; }
         if (action === 'enter') { input.focus(); return true; }
         if (action === 'back') { input.blur(); return false; }

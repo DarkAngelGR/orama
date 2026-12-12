@@ -452,6 +452,8 @@ export function ServerScreen() {
       focusEl = elFocus || null;
       if (focusEl) toggleClass(focusEl, 'focus', true);
     }
+    // A refresh while a picker is open must not light the row up behind it.
+    if (focusEl) toggleClass(focusEl, 'focus', !picker.isOpen);
     let next = scrollY;
     if (row) {
       if (row.y < scrollY) next = row.y;
@@ -761,7 +763,11 @@ export function ServerScreen() {
     onHide() { alive = false; generation++; clearInterval(timer); timer = 0; },
     destroy() { alive = false; covered = false; generation++; clearInterval(timer); },
     onKey(action) {
-      if (picker.isOpen) return picker.onKey(action);
+      if (picker.isOpen) {
+        const handled = picker.onKey(action);
+        if (!picker.isOpen) render();   // the row gets its focus back
+        return handled;
+      }
       if (action === 'up') {
         if (focusables.length) { index = Math.max(0, index - 1); render(); }
         return true;

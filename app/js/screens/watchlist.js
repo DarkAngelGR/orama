@@ -47,6 +47,9 @@ export function WatchlistScreen() {
   const head = h('header', 'lib-head', el);
   h('h1', 'lib-title', head).textContent = 'Watchlist';
   const statusEl = h('div', 'lib-focus', el);
+  // With nothing in the grid, OK loads again: this button shows that it will.
+  const retryBtn = h('div', 'btn focus grid-retry hidden', el);
+  const showRetry = label => { setText(retryBtn, label || ''); toggleClass(retryBtn, 'hidden', !label); };
 
   let raw = [];
   let items = [];
@@ -84,8 +87,9 @@ export function WatchlistScreen() {
     grid.setTotal(items.length);
     grid.setActive(items.length > 0);
     toggleClass(grid.ring, 'on', items.length > 0);
-    if (!items.length) { setText(statusEl, 'Nothing queued yet'); return; }
+    if (!items.length) { setText(statusEl, 'Nothing queued yet'); showRetry('Refresh'); return; }
     setText(statusEl, '');
+    showRetry('');
     if (prev) {
       const i = items.findIndex(it => it.wlKey === prev);
       if (i >= 0 && i !== grid.index) grid.focusIndex(i);
@@ -139,7 +143,8 @@ export function WatchlistScreen() {
       raw = [];
       items = [];
       grid.setTotal(0);
-      setText(statusEl, 'Couldn\'t load your watchlist (' + (e.message || e) + '). Press OK to try again.');
+      setText(statusEl, 'Couldn\'t load your watchlist (' + (e.message || e) + ').');
+      showRetry('Try again');
     }
   }
 
@@ -243,7 +248,7 @@ export function WatchlistScreen() {
       if (unsub) unsub();
       if (unsubReq) unsubReq();
     },
-    wantsHold() { return !picker.isOpen && !!removable(); },
+    wantsHold() { return !picker.isOpen && !rail.isOpen() && !!removable(); },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
       if (rail.isOpen()) {

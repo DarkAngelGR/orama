@@ -84,6 +84,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let zone = 'buttons';
   let alive = true;
   let viewGen = 0;   // reloads; a late reply must not paint the old page
+  let epDone = 0;    // the epGen whose list is showing
   let epGen = 0;     // season changes; a late episode list must not replace the current season
   let shown = false;
   let shownNow = true;   // on top (not behind the player or another page)
@@ -92,6 +93,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // version and tracks belong to one title (`choice.key`), the Play target.
   let quality = defaultQuality();
   let choice = null; // { key, full, mediaIndex, audioId, subId }
+  let choiceWant = null;     // the title whose options are loading
+  let trackPickerOpts = null; // the options of the last Version/Audio/Subtitles picker
+  let choiceReq = 0;          // the latest options request: only it may publish
+  // Is the open picker one that edits the current choice's tracks?
+  function trackPickerOpen() { return picker.isOpen && !!trackPickerOpts && picker.options === trackPickerOpts; }
   const fullCache = new Map();
 
   const isShowLike = () => item.type === 'show';
@@ -314,6 +320,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function renderButtons() {
+    // Buttons can appear late (Trailer, availability): stay on the same button, not index.
+    const keep = buttons[buttonIndex] && buttons[buttonIndex].el.textContent;
     buttonsEl.innerHTML = '';
     buttons = [];
     const t = target();
@@ -324,7 +332,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       buttons.push({ el: b, run });
     };
     if (t) {
-      add(icons.play, playLabel(t, isShowLike()), () => play(t, t.viewOffset || 0), ' primary');
+      add(icons.play, playLabel(t, isShowLike()), () => play(t, t.viewOffset || 0));
       if (t.viewOffset) add(icons.restart, 'From the start', () => play(t, 0));
     }
     if (isShowLike()) add(icons.shuffle, 'Shuffle', () => { shuffleShow(); });
@@ -332,6 +340,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const more = h('div', 'btn icon', buttonsEl);
     setText(more, '⋯');
     buttons.push({ el: more, run: openMore });
+    const kept = keep ? buttons.findIndex(b => b.el.textContent === keep) : -1;
+    if (kept >= 0) buttonIndex = kept;
     buttonIndex = Math.min(buttonIndex, Math.max(0, buttons.length - 1));
     const left = !isShowLike() && leftLine(t);
     show(progWrap, !!left);
@@ -341,6 +351,19 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       setText(progText, left);
     }
     renderFocus();
+    // Play moved to another title (a season change): Audio and Subtitles must
+    // follow it, never edit the previous episode's file.
+    const want = t && t.ratingKey || null;
+    const have = choice ? choice.key : choiceWant;
+    if (loadedOnce && want !== have) {
+      if (choice) {
+        cancelSubtitleSearch('replaced');
+        if (trackPickerOpen()) picker.close();
+        choice = null;
+        renderOptions();
+      }
+      prepareChoice().catch(e => error('play options failed', e));
+    }
   }
 
   // Less-used actions stay reachable from ⋯. Hold OK on a season or episode
@@ -417,20 +440,35 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const t = target();
     if (!t || !t.ratingKey || (t.type !== 'movie' && t.type !== 'episode')) {
       choice = null;
+      choiceWant = null;
+      choiceReq++;   // nothing to prepare: a request still loading is stale
       renderOptions();
       return;
     }
     if (choice && choice.key === t.ratingKey) { renderOptions(); return; }
-    let full = t === item && hasStreams(item) ? item : fullCache.get(t.ratingKey);
-    if (!full) {
-      // A show's next episode comes from a list without stream details.
-      full = await session.server.metadata(t.ratingKey);
-      if (!alive || !full) return;
-      fullCache.set(t.ratingKey, full);
+    if (choiceWant === t.ratingKey) return;   // already loading this one
+    const key = t.ratingKey;
+    const req = ++choiceReq;
+    choiceWant = key;
+    let full;
+    try {
+      full = t === item && hasStreams(item) ? item : fullCache.get(key);
+      if (!full) {
+        // A show's next episode comes from a list without stream details.
+        full = await session.server.metadata(key);
+        if (full && choiceReq === req) fullCache.set(key, full);   // a stale request must not refill the cache
+      }
+      if (full) await learnShowGenres(full, session.server);
+    } catch (e) {
+      if (choiceReq === req) choiceWant = null;   // free to try again
+      throw e;
     }
-    await learnShowGenres(full, session.server);
+    // A newer title took over while this loaded: its own request handles it.
+    if (!alive || choiceReq !== req) return;
+    choiceWant = null;
+    if (!full) return;
     const now = target();
-    if (!alive || !now || now.ratingKey !== t.ratingKey) return;
+    if (!now || now.ratingKey !== key) return prepareChoice();
     choice = { key: t.ratingKey, full, mediaIndex: rememberedVersion(full), audioId: undefined, subId: SUBTITLE_OFF };
     if (!currentPart()) { choice = null; renderOptions(); return; }
     resetStreams();
@@ -497,7 +535,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const opts = versionRows(choice.full.Media).map((r, i) => ({
       label: r.label, detail: r.detail, on: i === choice.mediaIndex, value: i,
     }));
+    const c = choice;
+    trackPickerOpts = opts;
     picker.open('Version', opts, i => {
+      if (choice !== c) return;   // Play moved to another title meanwhile
       if (i === choice.mediaIndex) return;
       cancelSubtitleSearch('replaced');
       choice.mediaIndex = i;
@@ -517,7 +558,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   function pickAudio() {
     const opts = streamsOf(currentPart(), 2).map(s => ({ label: audioLabel(s), on: s.id === choice.audioId, value: s.id }));
+    const c = choice;
+    trackPickerOpts = opts;
     picker.open('Audio', opts, id => {
+      if (choice !== c) return;   // Play moved to another title meanwhile
       cancelSubtitleSearch('replaced');
       choice.audioId = id; saveStreams(); rememberPick(); renderOptions();
     });
@@ -544,7 +588,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       opts.push({ label: 'Find more subtitles (Bazarr)…', value: 'bazarr' });
     }
     opts.push({ label: 'Search subtitles…', value: 'search' });
+    const c = choice;
+    trackPickerOpts = opts;
     picker.open('Subtitles', opts, id => {
+      if (choice !== c) return;   // Play moved to another title meanwhile
       if (id === 'bazarr') { findSubtitles(); return; }
       if (id === 'search') { searchServerSubtitles(); return; }
       cancelSubtitleSearch('replaced');
@@ -859,6 +906,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (!roles.length) {
       if (castWrap.parentNode) castWrap.parentNode.removeChild(castWrap);
       cast = null;
+      if (zone === 'cast') { zone = 'buttons'; renderFocus(); }
       return;
     }
     const people = roles.map((r, i) => ({
@@ -881,6 +929,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function renderFocus() {
+    // An episodes row that came back empty (kids filter, emptied season) can't hold focus.
+    if (zone === 'episodes' && !(episodes && episodes.items && episodes.items.length)) zone = seasons.length > 1 ? 'seasons' : 'buttons';
+    // A row the server dropped on refresh can't hold focus either.
+    if (zone === 'cast' && !cast || zone === 'collection' && !coll || zone === 'extras' && !extrasRow) zone = 'buttons';
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'buttons' && i === buttonIndex));
     options.forEach((o, i) => toggleClass(o.el, 'focus', zone === 'options' && i === optionIndex));
     seasons.forEach((s, i) => {
@@ -938,10 +990,23 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   async function loadEpisodes(season, focus) {
     const gen = ++epGen;
     const top = !!season.topRated;
-    let eps = top
-      ? await session.server.episodes(item.ratingKey)
-      : await session.server.children(season.ratingKey);
+    let eps;
+    try {
+      eps = top
+        ? await session.server.episodes(item.ratingKey)
+        : await session.server.children(season.ratingKey);
+    } catch (e) {
+      if (gen === epGen) {
+        epDone = gen;
+        // The old season's episodes must not sit under the new season's pill.
+        if (episodes) { episodes.items = []; episodes.row.setItems([]); }
+        renderButtons();   // Play must not keep the previous season's episode
+        renderFocus();   // focus leaves the emptied row
+      }
+      throw e;
+    }
     if (!alive || gen !== epGen) return;
+    epDone = gen;
     if (kidsOn()) {
       if (item.librarySectionID) eps.forEach(ep => { if (!ep.librarySectionID) ep.librarySectionID = item.librarySectionID; });
       eps = eps.filter(ep => ratingAllows(ep, kidsState()));
@@ -1008,6 +1073,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (!list.length) {
       if (extrasWrap.parentNode) extrasWrap.parentNode.removeChild(extrasWrap);
       extrasRow = null;
+      if (zone === 'extras') { zone = 'buttons'; renderFocus(); }
       return;
     }
     if (extrasWrap.parentNode !== body) body.appendChild(extrasWrap);
@@ -1042,7 +1108,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       rememberShowGenres(full);   // anime? decides the default audio/subtitles
       // Fresh metadata carries the server's current track selection (which
       // the player may have changed), so rebuild the choices from it.
+      // The old options (and a picker editing them) can't outlive the old choice.
+      if (trackPickerOpen()) picker.close();
       choice = null;
+      choiceWant = null;   // an older load's options are stale too
+      choiceReq++;
+      renderOptions();
       fullCache.clear();
       renderHeader();
       renderCast();
@@ -1126,10 +1197,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const order = ['buttons'];
     if (options.length) order.push('options');
     if (seasons.length > 1) order.push('seasons');
-    if (episodes) order.push('episodes');
+    if (episodes && episodes.items && episodes.items.length) order.push('episodes');
     if (coll) order.push('collection');
     if (cast) order.push('cast');
     if (extrasRow) order.push('extras');
+    // The season just changed and its episodes aren't in: the row still shows the old ones.
+    if (zone === 'seasons' && dir > 0 && epDone !== epGen) return;
     const i = order.indexOf(zone) + dir;
     if (i < 0 || i >= order.length) return;
     zone = order[i];

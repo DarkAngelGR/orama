@@ -120,7 +120,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // ⏮ and ⏭ flank Play/Pause for episodes, for remotes without those keys.
   const prevBtn = h('div', 'osd-pill osd-ep hidden', actions);
   prevBtn.innerHTML = icons.skipPrev;
-  const ppBtn = h('div', 'btn primary osd-pp', actions);
+  const ppBtn = h('div', 'btn osd-pp', actions);   // white only when focused, like the pills
   const nextBtn = h('div', 'osd-pill osd-ep hidden', actions);
   nextBtn.innerHTML = icons.skipNext;
   const audioPill = h('div', 'osd-pill', actions);
@@ -133,9 +133,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   const qualName = h('span', '', qualPill);
   qualName.textContent = 'Quality';
   const qualB = h('b', '', qualPill);
-  const chapPill = h('div', 'osd-pill', actions);
+  const chapPill = h('div', 'osd-pill hidden', actions);   // shown once the file has chapters
   h('span', '', chapPill).textContent = 'Chapters';
-  const togetherPill = h('div', 'osd-pill', actions);
+  // Watch Together starts from the title page; a pill here could only show a message.
+  const togetherPill = h('div', 'osd-pill hidden', actions);
   h('span', '', togetherPill).textContent = 'Watch together';
   const osdBtns = [prevBtn, ppBtn, nextBtn, audioPill, subPill, qualPill, chapPill, togetherPill];
   let osdCol = -1;   // -1: the bar (seek). Otherwise an index into osdBtns.
@@ -318,12 +319,28 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function showOsd(sticky) {
+    if (playbackFailed()) return;   // the error message owns the screen
     toggleClass(el, 'osd-on', true);
     paintReadout(seekTarget != null ? seekTarget : position, true);
     clearTimeout(osdTimer);
     // A focused pill must not vanish while it is being used.
     if (osdCol >= 0) sticky = true;
     if (!sticky && !paused) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
+  }
+
+  function playbackFailed() { return !errorEl.classList.contains('hidden'); }
+
+  // The error message replaces the controls: nothing left to focus.
+  function showFailure(text) {
+    toggleClass(spinner, 'on', false);
+    cancelSubtitleSearch('hide');   // its answer must not reopen a picker over the error
+    panel.classList.add('hidden');
+    if (subPicker.isOpen) subPicker.close();
+    activeMarker = null;
+    toggleClass(skipBtn, 'hidden', true);
+    hideOsd();
+    errorEl.classList.remove('hidden');
+    setText(errorEl, text);
   }
 
   function hideOsd() {
@@ -334,6 +351,14 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   function paintOsdFocus() {
     osdBtns.forEach((b, i) => toggleClass(b, 'focus', i === osdCol));
+    toggleClass(skipBtn, 'idle', osdCol >= 0);
+    paintLobbyHint();
+  }
+
+  // "Press OK to start" only while OK really starts: playback ready, no OSD button focused.
+  function paintLobbyHint() {
+    const lobbyHint = lobbyEl.querySelector('.together-lobby-hint');
+    if (lobbyHint) toggleClass(lobbyHint, 'hidden', osdCol >= 0 || !started || !paused);
   }
 
   // The nearest shown button from osdCol in direction dir, or osdCol itself.
@@ -367,6 +392,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   function paintPills() {
     setText(audioB, clipPill(audioStream ? audioLabel(audioStream) : ''));
+    toggleClass(audioPill, 'hidden', !!part && !streamsOf(part, 2).length);   // a video-only file has no Audio choice
     setText(subB, clipPill(subStream ? subtitleLabel(subStream) : 'Off'));
     const versions = (item.Media || []).length > 1;
     setText(qualName, versions ? 'Version' : 'Quality');
@@ -550,14 +576,25 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // Called from onTime: a scan of at most a few markers, and DOM writes only
   // when entering or leaving one.
   function updateSkip(ms) {
+    if (ended || playbackFailed()) return;   // nothing to skip over an error or Up next
     const m = markerAt(markers, ms);
     if (m === activeMarker) return;
     activeMarker = m;
     toggleClass(skipBtn, 'hidden', !m);
-    if (m) {
-      setText(skipBtn, m.type === 'intro' ? 'Skip intro'
-        : isFinalCredits(m, duration) && item.type === 'episode' ? 'Next episode' : 'Skip credits');
-    }
+    if (m) setText(skipBtn, skipLabel(m));
+  }
+
+  function skipLabel(m) {
+    return m.type === 'intro' ? 'Skip intro'
+      : isFinalCredits(m, duration) && item.type === 'episode' && neighbors.next && !sleepAtEnd() ? 'Next episode' : 'Skip credits';
+  }
+
+  // "Next episode" vs "Skip credits" depends on neighbors and sleep: re-pick the label.
+  function relabelSkip() {
+    if (ended || playbackFailed()) return;
+    const m = markerAt(markers, position);
+    if (m !== activeMarker) { updateSkip(position); return; }   // entered or left a marker
+    if (m) setText(skipBtn, skipLabel(m));
   }
 
   function skipMarker() {
@@ -612,6 +649,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     openingBurn = burnId;
     const t0 = Date.now();
     started = false;
+    paintLobbyHint();
     toggleClass(spinner, 'on', true);
     let url;
     try {
@@ -677,16 +715,22 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
     paused = false;
     started = true;
+    // Reopened in the lobby (e.g. a quality change): stay paused until the group starts.
+    if (lobby && together && !together.follow) { player.pause(); paused = true; }
+    paintLobbyHint();
     if (!playSent) { playSent = true; playDone(playAt, mode); }
     position = mode === 'direct' ? atMs : base;
-    markPaused(false);
+    markPaused(paused);   // still paused in the lobby
     toggleClass(spinner, 'on', false);
     log('playing after ' + (Date.now() - t0) + 'ms (' + mode + ')');
     // Direct play failed and the conversion works: next time, convert right away.
     if (failMsg && mode === 'hls') { rememberDirectRefused(part.id, failMsg); failMsg = ''; }
-    report('playing');
+    report(paused ? 'paused' : 'playing');
     startTimeline();
     loadThumbs();
+    // A friend's play/pause/seek that arrived while this open ran (e.g. the group
+    // starting during a quality change in the lobby): apply it now.
+    if (pendingRemote && link) applyRemote(pendingRemote);
     } catch (e) {
       // A newer open (quality, seek, fallback) owns the screen now. Surfacing
       // this failure would paint "Playback failed" on top of the one that worked.
@@ -890,6 +934,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       }
       duration = item.duration || duration;
       chapters = chaptersFrom(item);
+      toggleClass(chapPill, 'hidden', !chapters.length);
       renderChapterMarks();
       const medias = item.Media || [];
       // The version picked on the detail page, else the one played last time.
@@ -939,9 +984,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!alive) return;
     if (mode === 'direct' && forceDirect() && !quality.kbps) {
       error('direct play failed (forced)', msg);
-      toggleClass(spinner, 'on', false);
-      errorEl.classList.remove('hidden');
-      setText(errorEl, 'The TV couldn\'t play this file directly (' + msg + '). Turn off Force direct play in Settings to let your server convert it.');
+      showFailure('The TV couldn\'t play this file directly (' + msg + '). Turn off Force direct play in Settings to let your server convert it.');
       return;
     }
     if (mode === 'direct' && !triedFallback && media) {
@@ -967,9 +1010,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       return;
     }
     error('playback failed', msg);
-    toggleClass(spinner, 'on', false);
-    errorEl.classList.remove('hidden');
-    setText(errorEl, 'Playback failed: ' + msg);
+    showFailure('Playback failed: ' + msg);
   }
 
   // --- Controls ---------------------------------------------------------
@@ -1013,10 +1054,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   async function commitSeek() {
     clearTimeout(seekTimer);
-    if (seekTarget == null) return;
+    if (seekTarget == null || ended) return;   // after the end, Up next owns OK
     const target = seekTarget;
     seekTarget = null;
     toggleClass(el, 'seeking', false);
+    // A friend's command that came in during the preview: our jump wins (the
+    // group follows it), so keep only its Play/Pause. Later ones apply in full.
+    if (pendingRemote) pendingRemote = Object.assign({}, pendingRemote, { positionMs: target, quiet: true, seek: false, pauseOnly: true });
     showOsd();
     position = target;
     if (link) link.local({ seek: true });
@@ -1028,8 +1072,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         if (!alive) return;
         toggleClass(spinner, 'on', false);
         if (paused && !link) togglePause();
+        drainRemote();
       } else {
-        await open(target);
+        await open(target);   // drains the queue itself once ready
       }
     } catch (e) {
       if (!alive) return;
@@ -1095,7 +1140,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     h('div', 'together-lobby-people', lobbyEl).textContent = others.length
       ? others.map(u => u.name + (u.ready ? ' ✓' : ' · getting ready')).join('   ·   ')
       : together.host ? (together.syncplay ? 'Playback starts when the group is ready' : 'They\'ll see an invite in Plex') : 'Waiting for ' + ((hostUser && (hostUser.title || hostUser.username)) || 'your friend') + ' to start';
-    h('div', 'together-lobby-hint', lobbyEl).textContent = 'Press OK to start for everyone';
+    const lobbyHint = h('div', 'together-lobby-hint', lobbyEl);
+    lobbyHint.textContent = 'Press OK to start for everyone';
+    toggleClass(lobbyHint, 'hidden', osdCol >= 0 || !started || !paused);   // see paintLobbyHint
     toggleClass(lobbyEl, 'hidden', false);
     toggleClass(el, 'in-lobby', true);
   }
@@ -1113,15 +1160,28 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
   }
 
+  // Apply a friend's command that waited for a local seek preview to close.
+  function drainRemote() {
+    if (pendingRemote && link) applyRemote(pendingRemote);
+  }
+
   async function applyRemote(r) {
     if (r.stop) { toast('Watch together stopped'); exit(); return; }
-    if (!started || ended || syncBusy || seekTarget != null) { pendingRemote = r; return; }
+    if (!started || ended || syncBusy || seekTarget != null) {
+      // A queued Seek must not drop a queued Play/Pause: keep the latest explicit state.
+      const prev = pendingRemote;
+      pendingRemote = prev && r.paused == null && prev.paused != null && !r.stop
+        ? Object.assign({}, r, { paused: prev.paused, by: prev.by })
+        : r;
+      return;
+    }
     pendingRemote = null;
     if (r.paused != null && r.paused !== paused) {
       if (lobby) endLobby();
       togglePause(true);
       toast(r.by + (r.paused ? ' paused' : ' pressed play'));
     }
+    if (r.pauseOnly) return;   // our own jump stands: no position to follow
     if (r.quiet) {
       if (Math.abs(position - r.positionMs) < 400) return;
     } else if (!togetherNeedsSeek(position, r)) return;
@@ -1133,8 +1193,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       if (mode === 'direct') {
         await player.seek(position);
       } else {
+        // open() starts playing: remember whether we should still be paused.
+        const stayPaused = r.paused != null ? r.paused : paused;
         await open(position);
-        if (paused || r.paused) { player.pause(); paused = true; markPaused(true); }
+        if (stayPaused && !paused || r.paused) { player.pause(); paused = true; markPaused(true); }
       }
     } catch (e) {
       warn('together seek failed', e.message);
@@ -1203,7 +1265,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     panelLists[1].push({ label: 'Search subtitles…', search: true });
     panelIndex = panelLists.map(l => Math.max(0, l.findIndex(x => x.on)));
     panelFirst = panelLists.map(() => 0);
-    panelCol = 0;
+    panelCol = Math.max(0, panelLists.findIndex(l => l.length));
     renderPanel();
     panel.classList.remove('hidden');
     hideOsd();
@@ -1279,6 +1341,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (opt.sleep != null) {
       const picked = setSleep(opt.sleep, Date.now());
       panel.classList.add('hidden');
+      relabelSkip();   // "Next episode" depends on sleeping at the end
       toast(picked === 'off' ? 'Sleep off' : 'Sleep: ' + opt.label);
       return;
     }
@@ -1417,8 +1480,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       }
       if (action === 'enter') { panel.classList.add('hidden'); return true; }
     }
-    if (action === 'left') panelCol = Math.max(0, panelCol - 1);
-    if (action === 'right') panelCol = Math.min(panelCols.length - 1, panelCol + 1);
+    if (action === 'left' || action === 'right') {
+      // Skip empty columns (a file with no audio tracks), so a row always has focus.
+      const dir = action === 'left' ? -1 : 1;
+      for (let c = panelCol + dir; c >= 0 && c < panelCols.length; c += dir) {
+        if (panelLists[c] && panelLists[c].length) { panelCol = c; break; }
+      }
+    }
     if (action === 'up') panelIndex[panelCol]--;
     if (action === 'down') panelIndex[panelCol] = Math.min(panelLists[panelCol].length - 1, panelIndex[panelCol] + 1);
     if (action === 'enter') {
@@ -1460,7 +1528,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   function loadNeighbors() {
     if (item.type !== 'episode') return;
     if (shuffleState) {
-      nextShuffle().then(ep => { if (alive) { neighbors = { prev: null, next: ep }; paintEpisodeBtns(); } }).catch(() => {});
+      nextShuffle().then(ep => { if (alive) { neighbors = { prev: null, next: ep }; paintEpisodeBtns(); relabelSkip(); } }).catch(() => {});
       return;
     }
     const next = neighborEpisode(1).then(ep => {
@@ -1468,7 +1536,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       return ep;
     }).catch(() => null);
     Promise.all([neighborEpisode(-1).catch(() => null), next])
-      .then(([prev, next]) => { if (alive) { neighbors = { prev, next }; paintEpisodeBtns(); } });
+      .then(([prev, next]) => { if (alive) { neighbors = { prev, next }; paintEpisodeBtns(); relabelSkip(); } });
   }
 
   function preparePostplay() {
@@ -1555,6 +1623,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     report('stopped');
     clearInterval(timelineTimer);
     hideOsd();
+    // Nothing from playback may still look focused over Up next or the picks.
+    clearTimeout(seekTimer);
+    seekTarget = null;
+    toggleClass(el, 'seeking', false);
+    panel.classList.add('hidden');
+    if (subPicker.isOpen) subPicker.close();
     player.close();
     if (link && together && together.syncplay) {
       // A local up-next or "Still watching?" would leave the group behind.
@@ -1618,6 +1692,18 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     clearInterval(guardTimer);
     upnext.classList.add('hidden');
     panel.classList.add('hidden');
+    // The card takes every key: nothing behind it may still look focused.
+    if (seekTarget != null) {   // a pending seek would bring the OSD back over the card
+      clearTimeout(seekTimer);
+      seekTarget = null;
+      toggleClass(el, 'seeking', false);
+      renderProgress(position);
+    }
+    cancelSubtitleSearch('hide');
+    if (subPicker.isOpen) subPicker.close();
+    if (postplayPicker.isOpen) postplayPicker.close();
+    hideOsd();
+    toggleClass(el, 'guarded', true);
     guard = kind;
     guardIndex = 0;
     guardLeft = kind === 'still' ? Math.round(STILL_WAIT_MS / 1000) : SLEEP_COUNTDOWN_S;
@@ -1652,6 +1738,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   function clearGuard() {
     guard = '';
+    toggleClass(el, 'guarded', false);
     clearInterval(guardTimer);
     guardTimer = 0;
     guardEl.classList.add('hidden');
@@ -1848,7 +1935,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           if (osdCol >= 0) { osdCol = -1; paintOsdFocus(); showOsd(); return true; }
           showOsd(); return true;
         case 'down':
-          if (!part) return true;
+          if (!part || !started || playbackFailed()) return true;
+          if (seekTarget != null) return true;   // OK still commits the seek: keep the bar focused
           if (osdCol < 0) { osdCol = ppCol; paintOsdFocus(); showOsd(true); return true; }
           if (osdCol === ppCol) { openPanel(); return true; }
           if (osdBtns[osdCol] === prevBtn || osdBtns[osdCol] === nextBtn) return true;
@@ -1857,7 +1945,11 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         case 'green': case 'pageup': case 'pagedown': if (part) toggleSubtitles(); return true;
         case 'stop': exit(); return true;
         case 'back':
-          if (seekTarget != null) { seekTarget = null; toggleClass(el, 'seeking', false); renderProgress(position); showOsd(); return true; }
+          if (seekTarget != null) {
+            seekTarget = null; toggleClass(el, 'seeking', false); renderProgress(position); showOsd();
+            drainRemote();   // a friend's command waited for the preview to close
+            return true;
+          }
           if (osdCol >= 0) { osdCol = -1; paintOsdFocus(); showOsd(); return true; }
           if (el.classList.contains('osd-on') && !paused) { hideOsd(); return true; }
           exit();

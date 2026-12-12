@@ -8,6 +8,7 @@ import { setHud, hudEnabled } from '../ui/hud.js';
 import * as router from '../router.js';
 import { ServerPicker } from './login.js';
 import { error } from '../util/log.js';
+import { notice } from '../ui/notice.js';
 import { useAmbience, setLegacyGradients, legacyGradients } from '../ui/backdrop.js';
 import * as motion from '../ui/motion.js';
 import { pref as seasonPref, label as seasonLabel, cycle as cycleSeason } from '../ui/season.js';
@@ -76,7 +77,8 @@ export function SettingsScreen() {
       ];
     }
     return [kidsRow].concat(isJellyfin() ? [
-      { label: 'Server', value: session.server.name + ' (Jellyfin)', run: () => {} },
+      // Shown for information only: focus steps over it (Sign out switches server).
+      { label: 'Server', value: session.server.name + ' (Jellyfin)', inert: true, run: () => {} },
       { label: 'User', value: session.user ? session.user.title : '—', run: () => router.push(UsersScreen()), action: 'Switch' },
       { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last user', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
       { label: 'Sign out', value: 'To switch server', run: doSignOut },
@@ -175,6 +177,8 @@ export function SettingsScreen() {
     try {
       const servers = await getServers(session.token);
       if (!alive) return;
+      // An empty chooser would have nothing to focus: stay on the Server row.
+      if (!servers.length) { notice('No Plex Media Servers on this account', 4000); return; }
       if (servers.length === 1) {
         const uri = await connect(servers[0]);
         if (!alive) return;
@@ -227,8 +231,14 @@ export function SettingsScreen() {
         if (action === 'right' || action === 'enter') { focus = 'rows'; row = 0; render(); return true; }
         return false;
       }
-      if (action === 'up') { row = Math.max(0, row - 1); render(); return true; }
-      if (action === 'down') { row = Math.min(current.length - 1, row + 1); render(); return true; }
+      if (action === 'up' || action === 'down') {
+        const dir = action === 'up' ? -1 : 1;
+        for (let i = row + dir; i >= 0 && i < current.length; i += dir) {
+          if (!current[i].inert) { row = i; break; }
+        }
+        render();
+        return true;
+      }
       if (action === 'enter') { current[row].run(); return true; }
       if (action === 'left') { focus = 'cats'; render(); return true; }
       return false;

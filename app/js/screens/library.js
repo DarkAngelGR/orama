@@ -111,11 +111,13 @@ export function LibraryScreen(section) {
       if (!grid) return;
       markLetter();
       if (item) ambience.set(item.UltraBlurColors);
+      if (item && pagesFailedHint) { pagesFailedHint = false; status(''); }   // the page came after all
     },
     onSelect: item => openItem(item),
-    onNeed: (start, end) => {
+    waitForItems: true,
+    onNeed: (start, end, explicit) => {
       if (!grid) return;
-      for (let p = Math.floor(start / PAGE); p <= Math.floor(end / PAGE); p++) loadPage(p);
+      for (let p = Math.floor(start / PAGE); p <= Math.floor(end / PAGE); p++) loadPage(p, explicit);
     },
   });
   el.appendChild(grid.el);
@@ -124,6 +126,8 @@ export function LibraryScreen(section) {
   // Painted under the grid so the focus ring still sits on the first cell.
   let placeholders = null;
   function showPlaceholders() {
+    grid.loading = true;
+    toggleClass(grid.el, 'empty', false);
     if (placeholders) return;
     const size = KINDS.grid;
     const stepX = size.w + GRID_GAP_X;
@@ -142,6 +146,8 @@ export function LibraryScreen(section) {
     placeholders = ph;
   }
   function hidePlaceholders() {
+    grid.loading = false;
+    toggleClass(grid.el, 'empty', grid.total === 0);
     if (!placeholders) return;
     placeholders.remove();
     placeholders = null;
@@ -150,12 +156,38 @@ export function LibraryScreen(section) {
   // What's going on while the first page isn't there yet.
   let failures = 0;
   let retryTimer = 0;
+  // Server pages retry on their own schedule, so a failing prefetch never
+  // cancels the retry of the page focus is waiting for.
+  const pageFails = new Map();    // page → failures in a row
+  const pageTimers = new Map();   // page → retry timer
+  function clearPageRetries() {
+    pageTimers.forEach(t => clearTimeout(t));
+    pageTimers.clear();
+    pageFails.clear();
+  }
   function status(text) {
     setText(focusInfo, text);
   }
 
-  async function loadPage(p) {
+  // A failed load is retried with OK from the grid, so the hint says how from the header.
+  let retryMsg = '';
+  let pagesFailedHint = false;
+  function paintRetry() {
+    if (retryMsg) status(retryMsg + (onSort ? ' Press Down, then OK, to try again.' : ' Press OK to try again.'));
+  }
+
+  // explicit: a key press asked for this page (focus is waiting on it), so it
+  // may cut a retry delay short. Prefetches wait for the retry timer.
+  async function loadPage(p, explicit) {
+    if (kidsOn()) { loadKids((p + 1) * PAGE, explicit); return; }
     if (pages.has(p)) return;
+    if (explicit) {
+      clearTimeout(pageTimers.get(p));
+      pageTimers.delete(p);
+      if ((pageFails.get(p) || 0) > 3) pageFails.delete(p);   // a fresh round of tries
+    } else if (pageTimers.has(p) || (pageFails.get(p) || 0) > 3) {
+      return;
+    }
     if (grid.total && p * PAGE >= grid.total) return;
     pages.set(p, 'loading');
     const gen = generation;
@@ -163,21 +195,19 @@ export function LibraryScreen(section) {
     try {
       const res = await session.server.items(section.key, p * PAGE, PAGE, { sort: SORTS[sortIndex].id, type, unwatched, filters });
       if (gen !== generation) return;
-      let page = res.items;
-      let total = res.total;
-      if (kidsOn()) {
-        page.forEach(it => { if (!it.librarySectionID) it.librarySectionID = section.key; });
-        const kept = filterItems(page, section.key);
-        const dropped = page.length - kept.length;
-        page = kept;
-        // shortcut: dropped titles shrink this page, a short gap before the next page if the server ignores the rating filter.
-        if (dropped) total = Math.max(kept.length, total - dropped);
-      }
+      const page = res.items;
+      const total = res.total;
       page.forEach((it, i) => { items[p * PAGE + i] = it; });
       pages.set(p, true);
       failures = 0;
-      if (p === 0) hidePlaceholders();
+      pageFails.delete(p);
+      if (p === 0) {
+        hidePlaceholders();
+        retryMsg = '';   // recovered: no retry hint
+        if (page.length) status('');
+      }
       if (p === 0 && !page.length) {
+        if (!onSort) setSortFocus(true);   // an empty grid shows no focus: the header takes it
         status(hasActiveFilters(filters) ? 'Nothing matches these filters'
           : unwatched ? 'Nothing unwatched in ' + section.title : section.title + ' is empty');
       }
@@ -189,24 +219,128 @@ export function LibraryScreen(section) {
       }
       if (p === 0 && page[0]) grid.onFocus(grid.current());
     } catch (e) {
-      pages.delete(p);
       error('library page failed', section.title, p, e);
-      if (gen !== generation) return;
+      if (gen !== generation) return;   // the new view's pages are not this request's
+      pages.delete(p);
       // Try again by itself a few times (the server may be busy scanning).
+      const n = (pageFails.get(p) || 0) + 1;
+      pageFails.set(p, n);
+      const why = /abort/i.test(e.name + e.message) ? 'the server took too long' : e.message;
+      clearTimeout(pageTimers.get(p));
+      pageTimers.delete(p);
+      if (n <= 3) {
+        if (p === 0 && !items.length) {
+          hidePlaceholders();
+          toggleClass(grid.el, 'empty', false);   // the ring stays where OK will retry
+          status('Couldn\'t load ' + section.title + ' (' + why + '). Trying again…');
+        }
+        pageTimers.set(p, setTimeout(() => { pageTimers.delete(p); if (gen === generation) loadPage(p); }, 2000 * n));
+      } else if (p === 0 && !items.length) {
+        hidePlaceholders();
+        toggleClass(grid.el, 'empty', false);   // the ring stays where OK will retry
+        retryMsg = 'Couldn\'t load ' + section.title + ' (' + why + ').';
+        paintRetry();
+      } else if (grid.pending != null && Math.floor(grid.pending / PAGE) === p) {
+        // Focus waits on a title of this page: say why it isn't moving.
+        pagesFailedHint = true;
+        status('Couldn\'t load more titles (' + why + '). Press again to try again.');
+      }
+    }
+  }
+
+  function emptyStatus() {
+    return hasActiveFilters(filters) ? 'Nothing matches these filters'
+      : unwatched ? 'Nothing unwatched in ' + section.title : section.title + ' is empty';
+  }
+
+  // Kids Mode filters titles on the TV, so a server page can lose any number of
+  // them (all, even). Kept titles are packed densely instead of by server page:
+  // fetch pages in order until enough are kept, so there are no gaps and a
+  // library is only called empty once every page was checked.
+  let kidsOffset = 0;
+  let kidsDone = false;
+  let kidsBusy = false;
+  let kidsWant = 0;
+  function publishKids() {
+    if (!items.length || grid.total === items.length) return;
+    const first = !grid.total;
+    hidePlaceholders();
+    retryMsg = '';
+    status('');
+    grid.setTotal(items.length);
+    setText(count, String(items.length) + (kidsDone ? '' : '+'));
+    if (first) grid.onFocus(grid.current());
+  }
+
+  let kidsRetrying = false;   // a retry timer is set: scrolling waits for it
+  async function loadKids(want, explicit) {
+    kidsWant = Math.max(kidsWant, want);
+    if (kidsBusy || kidsDone) return;
+    if (!explicit && (kidsRetrying || failures > 3)) return;
+    if (explicit) { clearTimeout(retryTimer); kidsRetrying = false; if (failures > 3) failures = 0; }
+    kidsBusy = true;
+    const gen = generation;
+    if (!items.length) showPlaceholders();
+    try {
+      while (!kidsDone && items.length < kidsWant) {
+        const res = await session.server.items(section.key, kidsOffset, PAGE, { sort: SORTS[sortIndex].id, type, unwatched, filters });
+        if (gen !== generation) return;
+        const got = res.items || [];
+        kidsOffset += PAGE;
+        got.forEach(it => { if (!it.librarySectionID) it.librarySectionID = section.key; });
+        filterItems(got, section.key).forEach(it => items.push(it));
+        if (!got.length || kidsOffset >= res.total) kidsDone = true;
+        publishKids();   // show what is kept so far, page by page
+      }
+      failures = 0;
+      const first = !grid.total;
+      hidePlaceholders();
+      retryMsg = '';
+      if (items.length) status('');
+      if (kidsDone && !items.length) {
+        if (!onSort) setSortFocus(true);   // an empty grid shows no focus: the header takes it
+        status(emptyStatus());
+      }
+      if (grid.total !== items.length) grid.setTotal(items.length);
+      else grid.refresh();
+      setText(count, items.length ? String(items.length) + (kidsDone ? '' : '+') : '');
+      if (first && items[0]) grid.onFocus(grid.current());
+    } catch (e) {
+      if (gen !== generation) return;
+      error('kids library page failed', section.title, kidsOffset, e);
+      // Titles kept before the failure are shown, so OK never opens a hidden one.
+      if (items.length && grid.total !== items.length) {
+        hidePlaceholders();
+        grid.setTotal(items.length);
+        setText(count, items.length + '+');
+        status('');
+      }
       failures++;
       const why = /abort/i.test(e.name + e.message) ? 'the server took too long' : e.message;
       clearTimeout(retryTimer);
       if (failures <= 3) {
-        if (p === 0 && !items.length) {
+        if (!items.length) {
           hidePlaceholders();
+          toggleClass(grid.el, 'empty', false);   // the ring stays where OK will retry
           status('Couldn\'t load ' + section.title + ' (' + why + '). Trying again…');
         }
-        retryTimer = setTimeout(() => { if (gen === generation) loadPage(p); }, 2000 * failures);
-      } else if (p === 0 && !items.length) {
+        kidsRetrying = true;
+        retryTimer = setTimeout(() => { kidsRetrying = false; if (gen === generation) loadKids(kidsWant, true); }, 2000 * failures);
+      } else if (!items.length) {
         hidePlaceholders();
-        status('Couldn\'t load ' + section.title + ' (' + why + '). Press OK to try again.');
+        toggleClass(grid.el, 'empty', false);
+        retryMsg = 'Couldn\'t load ' + section.title + ' (' + why + ').';
+        paintRetry();
+      } else {
+        // The kept titles stay; Down at the end of them tries again.
+        pagesFailedHint = true;
+        status('Couldn\'t load more titles (' + why + '). Press Down at the end to try again.');
       }
+    } finally {
+      if (gen === generation) kidsBusy = false;
     }
+    // More was asked for while this ran (scrolling).
+    if (gen === generation && !kidsDone && !failures && items.length < kidsWant) loadKids(kidsWant);
   }
 
   async function loadLetters() {
@@ -216,6 +350,8 @@ export function LibraryScreen(section) {
     letters = [];
     paintLetters();
     if (SORTS[sortIndex].id !== 'titleSort') return;
+    // Kids Mode packs only the allowed titles, so server letter offsets would land wrong.
+    if (kidsOn()) return;
     try {
       const kind = isJellyfin() ? 'jellyfin' : 'plex';
       const kids = listingFilter(kind, section.key);
@@ -255,10 +391,18 @@ export function LibraryScreen(section) {
 
   function reload() {
     generation++;
+    retryMsg = '';
     failures = 0;
     clearTimeout(retryTimer);
+    clearPageRetries();
     pages = new Map();
     items = [];
+    status('');   // empty / retry messages only stay while true
+    kidsOffset = 0;
+    kidsDone = false;
+    kidsBusy = false;
+    kidsWant = 0;
+    kidsRetrying = false;
     paintPill(sortEl, 'Sort', SORTS[sortIndex].label);
     paintPill(filterEl, 'Unwatched', '');
     toggleClass(filterEl, 'on', unwatched);
@@ -266,6 +410,7 @@ export function LibraryScreen(section) {
     setText(count, '');
     grid.total = 0;
     grid.index = 0;
+    grid.pending = null;
     grid.refresh();
     loadPage(0);
     loadLetters();
@@ -287,6 +432,7 @@ export function LibraryScreen(section) {
     toggleClass(moreEl, 'focus', on && headIndex === 2);
     toggleClass(grid.ring, 'on', !on);
     grid.setActive(!on);
+    paintRetry();
   }
 
   function openRail() {
@@ -331,7 +477,8 @@ export function LibraryScreen(section) {
   }
 
   function openValuePicker(field, title, values) {
-    const opts = [{ label: 'Any', value: null }].concat(values.map(v => ({
+    const any = field === 'year' ? !filters.year && !filters.decade : !filters[field];
+    const opts = [{ label: 'Any', value: null, on: any }].concat(values.map(v => ({
       label: v.title, value: v, on: filters[v.field || field] === v.key,
     })));
     picker.open(title, opts, opt => chooseFilterValue(field, opt));
@@ -413,6 +560,12 @@ export function LibraryScreen(section) {
         filterLists = {};
       }
       if (gen !== generation) return;
+      const loadedEmpty = !items.length && (kidsOn() ? kidsDone : pages.get(0) === true);
+      if (retryMsg) paintRetry();
+      else if (loadedEmpty) status(emptyStatus());   // keep saying why the grid is empty
+      else setText(focusInfo, '');
+      // Focus moved on while loading: opening now would show two focused things.
+      if (!onSort || headIndex !== 2 || rail.isOpen() || picker.isOpen) return;
     }
     const lists = filterLists || {};
     const mark = title => title ? ' · ' + title : '';
@@ -476,9 +629,9 @@ export function LibraryScreen(section) {
     el,
     name: 'library',
     onShow() { ambience.restore(); rail.paintWho(); rail.syncServer(); dress(el); },
-    destroy() { generation++; clearTimeout(retryTimer); stopClock(); rail.destroy(); },
+    destroy() { generation++; clearTimeout(retryTimer); clearPageRetries(); stopClock(); rail.destroy(); },
     wantsHold() {
-      return !onSort && !picker.isOpen && libraryItem(grid.current());
+      return !onSort && !picker.isOpen && !rail.isOpen() && libraryItem(grid.current());
     },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
@@ -501,7 +654,8 @@ export function LibraryScreen(section) {
             return true;
           case 'right': headIndex = Math.min(2, headIndex + 1); setSortFocus(true); return true;
           case 'yellow': cycleSort(1); return true;
-          case 'down': case 'back': setSortFocus(false); return true;
+          // An empty grid has nothing to focus: stay on the header.
+          case 'down': case 'back': if (items.length || retryMsg) setSortFocus(false); return action === 'down' || !!items.length || !!retryMsg;
           case 'up': return true;
         }
         return false;
@@ -513,7 +667,13 @@ export function LibraryScreen(section) {
           if (grid.index < grid.cols) setSortFocus(true);
           else grid.move(0, -1);
           return true;
-        case 'down': grid.move(0, 1); return true;
+        case 'down':
+          // Kids Mode packs titles as pages arrive: Down past the last kept one asks
+          // for more (and tries again after a failure) while the server has more.
+          if (!grid.move(0, 1) && kidsOn() && !kidsDone && items.length) {
+            loadKids(items.length + PAGE, true);
+          }
+          return true;
         case 'pageup': jump(-1); return true;
         case 'pagedown': jump(1); return true;
         case 'enter':
