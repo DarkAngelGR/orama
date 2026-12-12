@@ -101,6 +101,8 @@ export function UpdatesScreen() {
     const m = updates.mode();
     const canInstall = !!(installer && latest && !installer.busy);
     const fresh = latest && updates.newer(latest.version, VERSION);
+    // Status can add rows (Install) while you browse: stay on the same row.
+    const keep = items[index] && items[index].label;
     list.innerHTML = '';
     items = [
       { label: 'Orama ' + VERSION, value: status, run: () => check(true), action: 'Check again' },
@@ -116,6 +118,8 @@ export function UpdatesScreen() {
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
       { label: 'Password', value: updates.password() ? 'Set' : 'None', run: editPassword },
     );
+    const kept = keep ? items.findIndex(it => it.label === keep) : -1;
+    if (kept >= 0) index = kept;
     index = Math.min(index, items.length - 1);
     items.forEach(it => {
       it.el = h('div', 'setting', list);
@@ -131,6 +135,8 @@ export function UpdatesScreen() {
   // LG updates through Homebrew Channel or the release .ipk, not the Samsung installer.
   function buildWebOS() {
     const fresh = latest && updates.newer(latest.version, VERSION);
+    // Status can add rows (Install) while you browse: stay on the same row.
+    const keep = items[index] && items[index].label;
     list.innerHTML = '';
     const latestValue = !latest ? status
       : latest.version + (fresh ? '' : '  ·  this is the installed version');
@@ -138,6 +144,8 @@ export function UpdatesScreen() {
       { label: 'Installed', value: 'Orama ' + VERSION, run: () => check(true) },
       { label: 'Latest on GitHub', value: latestValue, run: () => check(true), action: 'Check again' },
     ];
+    const kept = keep ? items.findIndex(it => it.label === keep) : -1;
+    if (kept >= 0) index = kept;
     index = Math.min(index, items.length - 1);
     items.forEach(it => {
       it.el = h('div', 'setting', list);

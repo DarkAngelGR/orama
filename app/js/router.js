@@ -18,7 +18,7 @@ export function init(container, onGlobalKey) {
   globalKey = onGlobalKey;
   setHandler(action => {
     const top = stack[stack.length - 1];
-    if (action === 'enter' && top) {
+    if (action === 'enter' && top && !top.el.classList.contains('picker-open') && !top.el.classList.contains('rail-open')) {
       const b = top.el.querySelector('.btn.focus');
       if (b) replay(b, 'press');
     }

@@ -172,7 +172,8 @@ export function HomeScreen() {
     heroActions.textContent = '';
     actionBtns = [];
     const add = (label, primary, run) => {
-      const b = h('div', 'btn' + (primary ? ' primary' : ''), heroActions);
+      // Only focus is white: the main action is marked by its ▶, not a fill.
+      const b = h('div', 'btn', heroActions);
       b.textContent = (primary ? '▶  ' : '') + label;
       actionBtns.push({ el: b, run });
     };
@@ -693,7 +694,7 @@ export function HomeScreen() {
 
   function updateHint() {
     const row = rows[rowIndex];
-    toggleClass(holdHint, 'on', zone === 'rows' && !picker.isOpen && libraryItem(row && row.current()));
+    toggleClass(holdHint, 'on', zone === 'rows' && !picker.isOpen && !rail.isOpen() && libraryItem(row && row.current()));
   }
 
   function openTileMenu() {
@@ -728,6 +729,7 @@ export function HomeScreen() {
   function openRail() {
     rail.openRail();
     toggleClass(el, 'rail-open', true);
+    updateHint();
   }
 
   return {
@@ -793,7 +795,7 @@ export function HomeScreen() {
       if (unsubRequests) unsubRequests();
     },
     wantsHold() {
-      return zone === 'rows' && !picker.isOpen && libraryItem(rows[rowIndex] && rows[rowIndex].current());
+      return zone === 'rows' && !picker.isOpen && !rail.isOpen() && libraryItem(rows[rowIndex] && rows[rowIndex].current());
     },
     onKey(action) {
       if (picker.isOpen) {
@@ -801,12 +803,14 @@ export function HomeScreen() {
         if (!picker.isOpen) updateHint();
         return handled;
       }
-      if (action === 'hold') { openTileMenu(); return true; }
+      // The rail first: a held OK there must not open the hidden tile's menu.
       if (rail.isOpen()) {
         const handled = rail.onKey(action);
         toggleClass(el, 'rail-open', rail.isOpen());
+        updateHint();
         return handled !== false;
       }
+      if (action === 'hold') { openTileMenu(); return true; }
       if (zone === 'actions') {
         if (action === 'left' && actionIndex === 0) { openRail(); return true; }
         if (action === 'left') { actionIndex--; renderActions(); return true; }

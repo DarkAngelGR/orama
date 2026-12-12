@@ -134,6 +134,7 @@ export class Row {
       }
     }
     setTransform(this.track, 'translateX(' + (-this.index * this.step) + 'px)');
+    toggleClass(this.el, 'empty', !this.items.length);   // no ring over an empty row
     this.markHot();
     // Posters about to scroll in, in the direction you're going.
     const dir = this.index < this.lastIndex ? -1 : 1;

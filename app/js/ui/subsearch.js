@@ -115,7 +115,8 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
 
   function pending(title) {
     if (!still()) return;
-    picker.open(title, [{ label: title, value: null }], back, back);
+    // The only row cancels, so it says so rather than looking like a choice.
+    picker.open(title, [{ label: 'Cancel', value: null }], back, back);
   }
 
   async function search(code) {

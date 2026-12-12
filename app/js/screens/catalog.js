@@ -70,6 +70,8 @@ export function CatalogScreen(initial) {
   }
 
   function renderButtons() {
+    // Buttons can appear late (Trailer, availability): stay on the same button, not index.
+    const keep = buttons[buttonIndex] && buttons[buttonIndex].el.textContent;
     buttonsEl.innerHTML = '';
     buttons = [];
     const add = (icon, label, run) => {
@@ -101,6 +103,8 @@ export function CatalogScreen(initial) {
     else if (!locked && listed) add(icons.check, 'On your Watchlist  ·  Remove', remove);
     else if (!locked) add(icons.download, 'Add to Watchlist', addIt);
     add(icons.info, 'More info', openInfo);
+    const kept = keep ? buttons.findIndex(b => b.el.textContent === keep) : -1;
+    if (kept >= 0) buttonIndex = kept;
     buttonIndex = Math.min(buttonIndex, buttons.length - 1);
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', i === buttonIndex));
   }

@@ -116,15 +116,20 @@ export function JellyfinLoginScreen({ onDone }) {
 
   function askPassword() {
     clearTimeout(timer);
+    // Back returns to what was on screen: a Quick Connect code needs its poll again.
+    const was = mode;
+    const restore = () => { if (was === 'code') startCode(); else mode = 'password'; };
     mode = 'busy';
     router.push(PromptScreen({
       title: 'Jellyfin user name',
+      onCancel: restore,
       onDone: user => {
-        if (!user) { mode = 'password'; return; }
+        if (!user) { restore(); return; }
         router.push(PromptScreen({
           title: 'Password for ' + user,
           hint: 'Leave empty if there is none',
           secret: true,
+          onCancel: restore,
           onDone: async pw => {
             setText(status, 'Signing in…');
             try {

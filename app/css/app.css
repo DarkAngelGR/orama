@@ -161,11 +161,10 @@ html.playing .ambience { display: none; }
 .rail-dot.bad { background: var(--danger); }
 .rail-row.on .rail-ic { background: rgba(255, 255, 255, 0.12); color: #fff; }
 .rail-row.on .rail-ic::after {
-  content: ''; position: absolute; left: -28px; top: 12px; width: 4px; height: 32px;
-  border-radius: 0 4px 4px 0; background: var(--accent);
+  content: ''; position: absolute; left: 18px; bottom: -10px; width: 20px; height: 4px;
+  border-radius: 2px; background: var(--accent);   /* under the icon: the rail list clips its left edge */
 }
 .rail-row.focus .rail-ic { background: #fff; color: var(--bg); }
-.rail-row.focus .rail-ic::after { display: none; }
 .rail-label {
   margin-left: 22px; font: 700 28px/1 var(--body); color: rgba(255, 255, 255, 0.6);
   white-space: nowrap; opacity: 0;
@@ -283,6 +282,7 @@ html.playing .ambience { display: none; }
   transition: transform 120ms var(--ease), opacity 120ms ease;
 }
 .row.active .ring, .ring.on { opacity: 1; }
+.grid.empty .ring.on, .row.empty .ring { opacity: 0; }   /* no ring over an empty or failed grid */
 .row.active .ring { transform: scale(1.07); transform-origin: left center; }
 
 .tile { position: absolute; top: 0; left: 0; }
@@ -369,10 +369,13 @@ html.fast .row-clip, html.no-motion .row-clip { transition: none; }
 }
 .lib-sort b { margin-left: 8px; color: #fff; font-weight: 700; }
 .lib-sort.on { color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
-.lib-sort.focus { background: #fff; color: var(--bg); box-shadow: none; }
+.lib-sort.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
+/* A toggle keeps its on mark while focused (dark gold reads on white). */
+.lib-sort.on.focus { box-shadow: 0 0 0 4px #fff, inset 0 -4px 0 #8A6410; }
 .lib-sort.focus b { color: var(--bg); }
 .lib-sort.lib-filter, .lib-sort.lib-more { margin-left: 14px; }
 .lib-sort.lib-more { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid-retry { position: absolute; z-index: 3; left: 176px; top: 200px; }   /* the OK target of an empty or failed grid */
 .lib-focus {
   position: absolute; top: 118px; left: 176px; width: 1000px; z-index: 3;
   font: 500 24px var(--body); color: var(--dim);
@@ -398,7 +401,7 @@ html.fast .row-clip, html.no-motion .row-clip { transition: none; }
 .grid-row { position: absolute; top: 0; left: 0; will-change: transform; }
 /* Library loading: same slots as real posters, no shimmer. Sits under the grid. */
 .lib-ph {
-  position: absolute; left: 176px; top: 180px; width: 1680px; height: 868px;
+  position: absolute; left: 176px; top: 196px; width: 1680px; height: 852px;   /* .grid top 168 + .grid-track 28: under the ring */
   overflow: hidden; pointer-events: none;
 }
 .lib-ph-tile {
@@ -459,13 +462,15 @@ html.fast .row-clip, html.no-motion .row-clip { transition: none; }
   font: 700 26px var(--body); white-space: nowrap; margin-right: 18px;
 }
 .hero-actions .btn { margin-right: 0; }
-.btn.primary { background: #fff; color: var(--bg); }
 .btn svg { width: 28px; height: 28px; margin-right: 14px; }
 .btn.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
 .btn.icon { width: 72px; padding: 0; justify-content: center; font-size: 34px; letter-spacing: 0.08em; }
 
 /* Quality / audio / subtitle choices under the Play buttons */
-.detail-options { margin-top: 18px; height: 54px; white-space: nowrap; }
+.detail-options { display: flex; max-width: 1680px; margin-top: 18px; height: 54px; white-space: nowrap; }
+.detail-options .opt { flex: 0 1 auto; min-width: 0; }   /* long values shrink, so the last option stays on screen */
+.detail-options .opt svg, .detail-options .opt-name { flex: none; }
+.detail-options .opt-value { min-width: 0; }
 .opt {
   display: inline-flex; align-items: center; vertical-align: top;
   height: 54px; padding: 0 24px; margin-right: 14px; border-radius: 27px;
@@ -474,21 +479,40 @@ html.fast .row-clip, html.no-motion .row-clip { transition: none; }
 .opt svg { width: 22px; height: 22px; margin-right: 10px; flex: none; }
 .opt-name { margin-right: 10px; }
 .opt-value { color: #fff; font-weight: 700; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
-.opt.focus { background: #fff; color: var(--bg); }
+.opt.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
 .opt.focus .opt-value { color: var(--bg); }
 
 .choice-picker {
   position: absolute; z-index: 8; right: 0; top: 0; width: 760px; height: 1080px; padding: 110px 72px;
   background: rgba(7, 8, 10, 0.96);
 }
+/* Behind an open picker, the control that opened it goes back to its idle
+   look, so only the picker row looks focused. */
+.picker-open .btn.focus, .picker-open .osd-pill.focus { background: rgba(255, 255, 255, 0.14); color: var(--cream); box-shadow: none; }
+.picker-open .opt.focus, .picker-open .lib-sort.focus { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.65); box-shadow: none; }
+.picker-open .opt.focus .opt-value, .picker-open .lib-sort.focus b, .picker-open .osd-pill.focus b { color: #fff; }
+.picker-open .lib-sort.on.focus { color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
+.picker-open .pill.focus { background: none; color: rgba(255, 255, 255, 0.5); box-shadow: none; }
+.picker-open .pill.current.focus { color: #fff; box-shadow: inset 0 -4px 0 var(--accent); }
+.picker-open .ring.on, .picker-open .row.active .ring { opacity: 0; }
+.picker-open .tile.hot .tile-frame { transform: none; }
+/* The rail takes the keys: content keeps no focus look behind it. */
+.rail-open .ring.on, .rail-open .row.active .ring { opacity: 0; }
+.rail-open .tile.hot .tile-frame { transform: none; }
+.rail-open .tile-grid.hot .tile-cap, .rail-open .tile-grid.hot .tile-sub { opacity: 0; }
+.rail-open .btn.focus { background: rgba(255, 255, 255, 0.14); color: var(--cream); box-shadow: none; }
+.rail-open .lib-sort.focus { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.65); box-shadow: none; }
+.rail-open .lib-sort.focus b { color: #fff; }
+.rail-open .lib-sort.on.focus { color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
+.search.in-input.rail-open .search-bar { box-shadow: none; }   /* must beat .search.in-input .search-bar, defined later */
 .choice-head { margin-bottom: 28px; font: 600 24px var(--body); color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; }
 .choice-list { height: 748px; overflow: hidden; }
 .choice-track { will-change: transform; transition: transform 200ms var(--ease); }
 .choice-picker .tracks-opt { height: 62px; line-height: 62px; padding: 0 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.detail-seasons { position: relative; margin: 28px 0 0 -18px; height: 52px; width: 1698px; overflow: hidden; }   /* -18px: the pills' text lines up with the title */
+.detail-seasons { position: relative; margin: 24px 0 0 -22px; height: 56px; width: 1702px; overflow: hidden; }   /* -22px: the pills' text lines up with the title; 4px of room for the focus ring */   /* -18px: the pills' text lines up with the title */
 .detail-seasons-track {
-  position: absolute; left: 0; top: 0; white-space: nowrap;
+  position: absolute; left: 4px; top: 4px; white-space: nowrap;
   will-change: transform; transition: transform 260ms var(--ease);
 }
 .pill {
@@ -498,8 +522,8 @@ html.fast .row-clip, html.no-motion .row-clip { transition: none; }
 }
 .pill.current { color: #fff; box-shadow: inset 0 -4px 0 var(--accent); }
 /* Focus is a filled pill, so it shows on the current season too. */
-.pill.focus { color: var(--bg); background: var(--cream); }
-.pill.current.focus { box-shadow: inset 0 -4px 0 var(--accent); }
+.pill.focus { color: var(--bg); background: #fff; box-shadow: 0 0 0 4px #fff; }
+.pill.current.focus { box-shadow: 0 0 0 4px #fff, inset 0 -4px 0 #8A6410; }
 .detail-episodes { position: relative; margin: 16px 0 0 -120px; width: 1920px; height: 360px; }
 .detail-cast { position: relative; margin: 40px 0 0 -120px; width: 1920px; }
 
@@ -645,6 +669,10 @@ html.subs-bg .subs-text {
   position: absolute; z-index: 4; right: 96px; bottom: 48px; height: 64px; padding: 0 28px; border-radius: 32px;
   background: var(--accent); color: var(--bg); font: 700 24px/64px var(--body); white-space: nowrap;
 }
+/* A focused OSD button takes OK, so Skip steps back meanwhile. */
+.skip.idle { opacity: 0.45; }
+/* Paused, seeking, a picker or the sleep card: OK does something else, so Skip steps back too. */
+.player.paused .skip, .player.seeking .skip, .player.picker-open .skip, .player.guarded .skip { opacity: 0.45; }
 
 /* Short confirmations, e.g. "Subtitles off" */
 .toast {
@@ -656,7 +684,7 @@ html.subs-bg .subs-text {
 .toast.on { opacity: 1; }
 
 .tracks {
-  position: absolute; right: 0; top: 0; width: 1320px; height: 1080px;
+  position: absolute; z-index: 6; right: 0; top: 0; width: 1320px; height: 1080px;
   padding: 110px 72px; display: flex;
   background: rgba(7, 8, 10, 0.94);
 }
@@ -683,6 +711,8 @@ html.subs-bg .subs-text {
 .tracks-opt.on { color: var(--cream); }
 .tracks-opt.on::before { content: '✓  '; color: var(--accent); }
 .tracks-opt.focus { background: var(--cream); color: var(--bg); }
+/* The ✓ of the current choice stays readable on the focused row. */
+.tracks-opt.on.focus::before, .tracks-opt.on.focus .tracks-opt-label::before { color: #8A6410; }
 /* A version: what it is on top, its codec, audio and size underneath. */
 .tracks-opt.two-line, .choice-picker .tracks-opt.two-line { padding: 4px 22px 0; line-height: 32px; }
 .tracks-opt.two-line::before { content: none; }
@@ -724,6 +754,8 @@ html.subs-bg .subs-text {
 .picker-title, .settings-title { position: absolute; left: 160px; top: 110px; font: 800 64px/1 var(--display); letter-spacing: -0.03em; }
 .picker-list, .settings-list { position: absolute; left: 160px; top: 260px; width: 1100px; }
 .picker .login-status { position: absolute; left: 160px; bottom: 120px; }
+.picker-clip { position: absolute; left: 152px; top: 252px; width: 1116px; height: 648px; overflow: hidden; }
+.picker-clip .picker-list { left: 8px; top: 8px; transition: transform 200ms var(--ease); will-change: transform; }
 .btn-wide {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
   width: 100%; height: 112px; margin-bottom: 16px; padding: 0 36px; border-radius: 20px;
@@ -754,7 +786,7 @@ html.subs-bg .subs-text {
 }
 .settings-pane { position: absolute; left: 640px; top: 220px; width: 1160px; height: 550px; overflow: hidden; }
 .downloads-foot { right: 160px; line-height: 1.5; }
-.prompt-bar { top: 230px; left: 160px; right: 160px; }
+.search-bar.prompt-bar { top: 230px; left: 160px; right: 160px; }   /* beats .search-bar, defined later */
 .confirm-title { max-width: 1600px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .confirm-text { position: absolute; left: 160px; top: 230px; width: 1300px; font: 500 30px/1.5 var(--body); color: var(--cream); }
 .confirm-buttons { position: absolute; left: 160px; top: 390px; white-space: nowrap; }
@@ -772,6 +804,8 @@ html.subs-bg .subs-text {
   display: flex; align-items: center;
 }
 .search.in-input .search-bar { box-shadow: 0 0 0 4px #fff; }
+/* A prompt has only its field, so it is always the focused control. */
+.prompt .search-bar { box-shadow: 0 0 0 4px #fff; }
 .search-icon svg { width: 40px; height: 40px; display: block; color: var(--dim); }
 .search-input {
   flex: 1; margin-left: 22px; border: 0; outline: 0; background: transparent;
@@ -876,6 +910,7 @@ html.subs-bg .subs-text {
 /* Who's watching? */
 .users-title { position: absolute; left: 0; right: 0; top: 230px; text-align: center; font: 600 72px/1 var(--display); letter-spacing: -0.025em; }
 .users-list { position: absolute; left: 0; right: 0; top: 400px; display: flex; justify-content: center; }
+.users-list.scroll { left: 96px; right: auto; justify-content: flex-start; transition: transform 200ms var(--ease); will-change: transform; }
 .user { width: 240px; margin: 0 24px; text-align: center; }
 .user-face {
   position: relative; width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; overflow: hidden;
@@ -989,8 +1024,10 @@ html.no-motion .detail-body, html.no-motion .detail-art, html.no-motion .server-
 .server-dot.ok, .server-dot.idle, .server-dot.active { background: rgba(255, 255, 255, 0.88); }
 .server-dot.warn, .server-dot.updating { background: var(--accent); }
 .server-dot.error, .server-dot.down { background: var(--danger); }
+.setting.focus .server-dot { background: rgba(7, 8, 10, 0.45); }
 .setting.focus .server-dot.ok, .setting.focus .server-dot.idle, .setting.focus .server-dot.active { background: var(--bg); }
 .setting.focus .server-dot.warn, .setting.focus .server-dot.updating { background: #8A6410; }
+.setting.focus .server-dot.error, .setting.focus .server-dot.down { background: var(--danger); }
 .server-chip {
   flex: none; height: 36px; margin-left: 24px; padding: 0 14px; border-radius: 18px;
   font: 700 16px/36px var(--body); letter-spacing: 0.08em; text-transform: uppercase;
@@ -998,6 +1035,7 @@ html.no-motion .detail-body, html.no-motion .detail-art, html.no-motion .server-
 }
 .server-chip.bad { background: var(--danger); color: #fff; }
 .server-chip.warn { background: var(--accent); color: #1a1408; }
+.setting.focus .server-chip { background: rgba(7, 8, 10, 0.12); color: var(--bg); }
 .setting.focus .server-chip.bad { background: var(--danger); color: #fff; }
 .setting.focus .server-chip.warn { background: #8A6410; color: #fff; }
 .server-bar { height: 8px; margin-top: 14px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
@@ -1043,3 +1081,7 @@ html.fast .snow i { animation-play-state: paused; }
 html.no-motion .xmas-lights i { animation: none; }
 html.playing .xmas-lights { display: none; }
 html.fast .xmas-lights i { animation-play-state: paused; }
+
+/* The lobby hint only shows while OK really starts playback. */
+.player.seeking .together-lobby-hint, .player.picker-open .together-lobby-hint { display: none; }
+.player.guarded .together-lobby { display: none; }

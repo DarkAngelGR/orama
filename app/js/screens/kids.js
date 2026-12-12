@@ -57,11 +57,14 @@ export function KidsScreen() {
   let alive = true;
 
   function build() {
+    // Libraries can arrive while you browse: stay on the same row, not the same index.
+    const keep = items[index] && items[index].key;
     list.innerHTML = '';
     const on = enabled();
     const level = levelById(read().level);
     const locked = () => notice('Turn kids mode off first', 3000);
     items = [{
+      key: 'level',
       label: 'Maximum rating',
       value: level.label,
       run: () => {
@@ -72,11 +75,12 @@ export function KidsScreen() {
       },
     }];
     if (!libraries.length) {
-      items.push({ label: 'Libraries', value: 'Loading…', run: () => {} });
+      items.push({ key: 'loading', label: 'Libraries', value: 'Loading…', inert: true, run: () => {} });
     }
     libraries.forEach(lib => {
       const marked = read().libraries.indexOf(String(lib.key)) >= 0;
       items.push({
+        key: 'lib:' + lib.key,
         label: lib.title,
         value: marked ? 'Kids library' : 'Not a kids library',
         run: () => {
@@ -87,9 +91,12 @@ export function KidsScreen() {
       });
     });
     items.push(on
-      ? { label: 'Turn off', value: 'Asks for the PIN', run: turnOff }
-      : { label: 'Turn on', value: 'Set a 4-digit PIN', run: turnOn });
+      ? { key: 'toggle', label: 'Turn off', value: 'Asks for the PIN', run: turnOff }
+      : { key: 'toggle', label: 'Turn on', value: 'Set a 4-digit PIN', run: turnOn });
+    const kept = keep ? items.findIndex(it => it.key === keep) : -1;
+    if (kept >= 0) index = kept;
     if (index >= items.length) index = items.length - 1;
+    if (items[index] && items[index].inert) index = 0;
     items.forEach(it => {
       it.el = h('div', 'setting', list);
       h('span', 'setting-label', it.el).textContent = it.label;
@@ -146,8 +153,15 @@ export function KidsScreen() {
     onShow() { ambience.restore(); if (alive) build(); },
     destroy() { alive = false; },
     onKey(action) {
-      if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
-      if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }
+      if (action === 'up' || action === 'down') {
+        // Rows that only report (Loading…) are stepped over.
+        const dir = action === 'up' ? -1 : 1;
+        for (let i = index + dir; i >= 0 && i < items.length; i += dir) {
+          if (!items[i].inert) { index = i; break; }
+        }
+        render();
+        return true;
+      }
       if (action === 'enter' && items[index]) { items[index].run(); return true; }
       return false;
     },

@@ -24,7 +24,11 @@ export function LoginScreen({ onDone }) {
   const qrBox = h('div', 'login-qr-box', qrWrap);
   h('div', 'login-qr-label', qrWrap).textContent = 'or scan to sign in';
   const status = h('div', 'login-status', panel);
-  const other = h('div', 'btn login-other', panel);
+  // Both actions are buttons, so whatever OK will do is always the focused one.
+  const actionsRow = h('div', 'login-other', panel);
+  const fresh = h('div', 'btn focus', actionsRow);
+  h('span', '', fresh).textContent = 'Get a new code';
+  const other = h('div', 'btn', actionsRow);
   h('span', '', other).textContent = 'Use a Jellyfin server instead';
 
   let timer = 0;
@@ -105,7 +109,12 @@ export function LoginScreen({ onDone }) {
     name: 'login',
     onShow() { ambience.restore(); },
     onKey(action) {
-      if (action === 'down' || action === 'up') { onOther = action === 'down'; toggleClass(other, 'focus', onOther); return true; }
+      if (action === 'left' || action === 'right' || action === 'up' || action === 'down') {
+        if (action === 'left' || action === 'right') onOther = action === 'right';
+        toggleClass(fresh, 'focus', !onOther);
+        toggleClass(other, 'focus', onOther);
+        return true;
+      }
       if (action === 'enter') {
         if (onOther) router.pushAsync(() => import('./jellyfin-login.js').then(m => m.JellyfinLoginScreen({ onDone })));
         else start();
@@ -125,7 +134,9 @@ export function ServerPicker({ servers, onDone }) {
   const el = h('div', 'screen picker');
   const ambience = useAmbience();
   h('h1', 'picker-title', el).textContent = 'Choose a server';
-  const list = h('div', 'picker-list', el);
+  // Clipped and scrolled with focus, with room for the focus ring at the edges.
+  const clip = h('div', 'picker-clip', el);
+  const list = h('div', 'picker-list', clip);
   const status = h('div', 'login-status', el);
   const buttons = servers.map(s => {
     const b = h('div', 'btn btn-wide', list);
@@ -136,7 +147,13 @@ export function ServerPicker({ servers, onDone }) {
   let index = 0;
   let alive = true;
   let busy = false;
-  const render = () => buttons.forEach((b, i) => b.classList.toggle('focus', i === index));
+  const SERVER_ROW = 128;    // .btn-wide height + margin
+  const SERVER_VISIBLE = 5;  // rows that fit in .picker-clip
+  const render = () => {
+    buttons.forEach((b, i) => b.classList.toggle('focus', i === index));
+    const first = Math.max(0, Math.min(index - 2, servers.length - SERVER_VISIBLE));
+    list.style.transform = 'translateY(' + (-first * SERVER_ROW) + 'px)';
+  };
   render();
 
   return {
@@ -152,6 +169,7 @@ export function ServerPicker({ servers, onDone }) {
       }
       if (action === 'enter') {
         const s = servers[index];
+        if (!s) return true;
         busy = true;
         setText(status, 'Connecting to ' + s.name + '…');
         connect(s).then(uri => {

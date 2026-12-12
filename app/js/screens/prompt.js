@@ -19,7 +19,12 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
   input.placeholder = placeholder;
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('autocapitalize', 'off');
-  h('div', 'prompt-hint', el).textContent = (hint ? hint + '  ·  ' : '') + 'OK to save, Back to cancel';
+  const hintEl = h('div', 'prompt-hint', el);
+  // With the keyboard dismissed, OK opens it again rather than saving.
+  const paintHint = typing => { hintEl.textContent = (hint ? hint + '  ·  ' : '') + (typing ? 'OK to save' : 'OK to type') + ', Back to cancel'; };
+  paintHint(true);
+  input.addEventListener('focus', () => paintHint(true));
+  input.addEventListener('blur', () => paintHint(false));
 
   let done = false;
   let focusTimer = 0;

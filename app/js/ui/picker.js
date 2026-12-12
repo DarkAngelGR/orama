@@ -7,6 +7,7 @@ const ROW = 68;     // .choice-picker .tracks-opt height + margin
 
 export class Picker {
   constructor(parent) {
+    this.parent = parent;
     this.el = h('div', 'choice-picker hidden', parent);
     this.head = h('div', 'choice-head', this.el);
     const viewport = h('div', 'choice-list', this.el);
@@ -40,11 +41,24 @@ export class Picker {
       toggleClass(o.el, 'on', !!o.on);
     });
     this.el.classList.remove('hidden');
+    if (this.parent) {
+      toggleClass(this.parent, 'picker-open', true);
+      // List rows behind the picker go fully idle (their details are styled
+      // for the focused fill), and get their focus back when it closes.
+      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus'));
+      found.forEach(e => e.classList.remove('focus'));
+      this.suspended = (this.suspended || []).concat(found);   // reopened while open: keep the first set
+    }
     this.render();
   }
 
   close() {
     this.el.classList.add('hidden');
+    if (this.parent) toggleClass(this.parent, 'picker-open', false);
+    if (this.suspended) {
+      this.suspended.forEach(e => { if (e.isConnected) e.classList.add('focus'); });
+      this.suspended = null;
+    }
   }
 
   render() {

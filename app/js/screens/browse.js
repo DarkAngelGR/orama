@@ -26,6 +26,9 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
   h('h1', 'lib-title', head).textContent = title || '';
   const count = h('div', 'lib-count', head);
   const statusEl = h('div', 'lib-focus', el);
+  // With nothing in the grid, OK loads again: this button shows that it will.
+  const retryBtn = h('div', 'btn focus grid-retry hidden', el);
+  const showRetry = label => { setText(retryBtn, label || ''); toggleClass(retryBtn, 'hidden', !label); };
 
   let items = [];
   let generation = 0;
@@ -41,6 +44,7 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
   async function reload() {
     const gen = ++generation;
     setText(statusEl, 'Loading…');
+    showRetry('');
     try {
       const list = (await load()) || [];
       if (gen !== generation) return;
@@ -51,13 +55,15 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
       toggleClass(grid.ring, 'on', items.length > 0);
       setText(count, items.length ? String(items.length) : '');
       setText(statusEl, items.length ? '' : (empty || 'Nothing here'));
+      showRetry(items.length ? '' : 'Refresh');
     } catch (e) {
       if (gen !== generation) return;
       error('browse failed', title, e);
       items = [];
       grid.setTotal(0);
       setText(count, '');
-      setText(statusEl, 'Couldn\'t load this (' + (e.message || e) + '). Press OK to try again.');
+      setText(statusEl, 'Couldn\'t load this (' + (e.message || e) + ').');
+      showRetry('Try again');
     }
   }
 

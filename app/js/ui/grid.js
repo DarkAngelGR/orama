@@ -7,7 +7,7 @@ import { createTile, fillTile, prefetchTile, KINDS } from './tile.js';
 import { isFast } from '../input.js';
 
 export class Grid {
-  constructor({ cols = 7, kind = 'grid', gapX = 41, gapY = 28, captionH = 70, top = 0, height = 1080, getItem, total = 0, onFocus, onSelect, onNeed }) {
+  constructor({ cols = 7, kind = 'grid', gapX = 41, gapY = 28, captionH = 70, top = 0, height = 1080, getItem, total = 0, onFocus, onSelect, onNeed, waitForItems = false }) {
     this.cols = cols;
     this.size = KINDS[kind];
     this.stepX = this.size.w + gapX;
@@ -17,6 +17,10 @@ export class Grid {
     this.onFocus = onFocus;
     this.onSelect = onSelect;
     this.onNeed = onNeed;
+    // Paged data: focus never lands on a slot whose title hasn't loaded. It
+    // waits on the last loaded one and moves when the page arrives.
+    this.waitForItems = waitForItems;
+    this.pending = null;
     this.index = 0;
     this.lastRow = 0;
     this.active = true;
@@ -56,6 +60,7 @@ export class Grid {
 
   setTotal(total) {
     this.total = total;
+    if (this.index >= total) this.index = Math.max(0, total - 1);   // never focus a slot that is gone
     this.refresh();
   }
 
@@ -67,6 +72,11 @@ export class Grid {
   refresh() {
     for (const r of this.rows) r.row = -1;
     this.render();
+    const p = this.pending;
+    if (p != null && (p >= this.total || this.getItem(p))) {
+      this.pending = null;
+      if (p < this.total) this.focusIndex(p);
+    }
   }
 
   move(dx, dy) {
@@ -89,7 +99,14 @@ export class Grid {
   }
 
   focusIndex(i) {
-    this.index = Math.max(0, Math.min(this.total - 1, i));
+    const next = Math.max(0, Math.min(this.total - 1, i));
+    if (this.waitForItems && !this.getItem(next)) {
+      this.pending = next;   // pressing again asks again, which also retries a failed page
+      if (this.onNeed) this.onNeed(next, next, true);   // explicit: may retry a failed page
+      return;
+    }
+    this.pending = null;
+    this.index = next;
     this.render();
     if (this.onFocus) this.onFocus(this.current(), this.index);
   }
@@ -115,6 +132,8 @@ export class Grid {
   }
 
   render() {
+    // While loading, the ring stays on the first placeholder.
+    toggleClass(this.el, 'empty', this.total === 0 && !this.loading);
     const focusRow = Math.floor(this.index / this.cols);
     // Keep the focused row second from the top (first row at the very top).
     this.scrollRow = Math.max(0, focusRow - 1);
