@@ -582,6 +582,10 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 }
 .osd-pill.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
 .osd-pill.focus b { color: var(--bg); }
+.osd-ep { width: 64px; padding: 0; justify-content: center; }
+.osd-ep svg { width: 26px; height: 26px; }
+.osd-ep + .osd-pp { margin-left: 2px; }
+.osd-actions.has-ep .osd-pill b { max-width: 110px; }
 
 .pause-big {
   position: absolute; left: 880px; top: 380px; width: 160px; height: 160px; padding: 36px;

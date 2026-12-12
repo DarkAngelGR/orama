@@ -8,7 +8,7 @@ import { createPlayer } from '../platform/player.js';
 import { setScreenSaver, supports4K } from '../platform/tizen.js';
 import { session } from '../session.js';
 import { playbackBlocked, filterItems } from '../util/kids.js';
-import { pickRandom, unseen } from '../util/pick.js';
+import { pickRandom, shufflePool } from '../util/pick.js';
 import { clock, episodeLabel, uuid } from '../util/format.js';
 import * as icons from '../ui/icons.js';
 import { showLogo } from '../ui/logo.js';
@@ -117,7 +117,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   const tLeft = h('span', 'osd-left', times);
   // Down from the bar lands here. Left and right still seek until then.
   const actions = h('div', 'osd-actions', osdBottom);
+  // ⏮ and ⏭ flank Play/Pause for episodes, for remotes without those keys.
+  const prevBtn = h('div', 'osd-pill osd-ep hidden', actions);
+  prevBtn.innerHTML = icons.skipPrev;
   const ppBtn = h('div', 'btn primary osd-pp', actions);
+  const nextBtn = h('div', 'osd-pill osd-ep hidden', actions);
+  nextBtn.innerHTML = icons.skipNext;
   const audioPill = h('div', 'osd-pill', actions);
   h('span', '', audioPill).textContent = 'Audio';
   const audioB = h('b', '', audioPill);
@@ -132,8 +137,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   h('span', '', chapPill).textContent = 'Chapters';
   const togetherPill = h('div', 'osd-pill', actions);
   h('span', '', togetherPill).textContent = 'Watch together';
-  const osdBtns = [ppBtn, audioPill, subPill, qualPill, chapPill, togetherPill];
+  const osdBtns = [prevBtn, ppBtn, nextBtn, audioPill, subPill, qualPill, chapPill, togetherPill];
   let osdCol = -1;   // -1: the bar (seek). Otherwise an index into osdBtns.
+  const ppCol = osdBtns.indexOf(ppBtn);
 
   const skipBtn = h('div', 'skip hidden', el);
   const toastEl = h('div', 'toast', el);
@@ -207,14 +213,14 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let thumbIdx = -1;
   let thumbUrl = '';
   let neighbors = { prev: null, next: null }; // episodes before and after this one
-  // Shuffle: the next episode is a random one from this show that this
-  // session has not played yet, carried across up-next.
+  // Shuffle: the next episode is a random unwatched one from this show that
+  // this session has not played yet, carried across up-next.
   let shuffleState = null;
   if (shuffle && shuffle.showKey) {
     const played = (shuffle.played || []).map(String);
     const id = String(initial.ratingKey || '');
     if (id && played.indexOf(id) < 0) played.push(id);
-    shuffleState = { showKey: String(shuffle.showKey), played };
+    shuffleState = { showKey: String(shuffle.showKey), played, rewatch: !!shuffle.rewatch };
   }
   const playSession = uuid();
   let buffering = false;
@@ -328,6 +334,26 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   function paintOsdFocus() {
     osdBtns.forEach((b, i) => toggleClass(b, 'focus', i === osdCol));
+  }
+
+  // The nearest shown button from osdCol in direction dir, or osdCol itself.
+  function stepOsd(dir) {
+    for (let i = osdCol + dir; i >= 0 && i < osdBtns.length; i += dir) {
+      if (!osdBtns[i].classList.contains('hidden')) return i;
+    }
+    return osdCol;
+  }
+
+  // ⏮ shows when there is an episode before this one, ⏭ when there is one
+  // after. Watching together: no ⏮; ⏭ only in SyncPlay, where the group's
+  // queue may have a next item even after this show's last episode.
+  function paintEpisodeBtns() {
+    const ep = item.type === 'episode';
+    toggleClass(prevBtn, 'hidden', !ep || !neighbors.prev || !!together);
+    toggleClass(nextBtn, 'hidden', !ep || (together ? !together.syncplay : !neighbors.next));
+    // Room for the two buttons comes out of the pill labels, clear of Skip intro.
+    toggleClass(actions, 'has-ep', !prevBtn.classList.contains('hidden') || !nextBtn.classList.contains('hidden'));
+    if (osdCol >= 0 && osdBtns[osdCol].classList.contains('hidden')) { osdCol = ppCol; paintOsdFocus(); }
   }
 
   function paintTransport() {
@@ -898,8 +924,11 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       showOsd();
       await open(offset);
       if (!alive) return;
-      if (together) startTogether();
-      else if (item.type === 'movie') preparePostplay();
+      if (together) {
+        startTogether();
+        // SyncPlay can move the group on, so it needs the next episode for ⏭.
+        if (together.syncplay && item.type === 'episode') loadNeighbors();
+      } else if (item.type === 'movie') preparePostplay();
       else loadNeighbors();
     } catch (e) {
       failed(e.message || String(e));
@@ -1160,7 +1189,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       panelLists.push(chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })));
       panelCols.push(CHAPTER_COL);
     }
-    if (eps.length) { panelLists.push(eps); panelCols.push(PANEL_COLS[3]); }
+    // Watching together, these would leave the group: ⏭ is group-aware instead.
+    if (eps.length && !together) { panelLists.push(eps); panelCols.push(PANEL_COLS[3]); }
     const curSleep = sleepMode();
     panelLists.push(sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })));
     panelCols.push(PANEL_COLS[4]);
@@ -1182,14 +1212,17 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // A pill opens the panel on its own column. There is no Watch Together
   // column: that session is started from the title page, before playback.
   function openOsdCol(col) {
+    const btn = osdBtns[col];
+    if (btn === prevBtn) { prevEpisode(); return; }
+    if (btn === nextBtn) { nextEpisode(); return; }
     if (!part) return;
-    if (col <= 0) { openPanel(); return; }
-    if (col === 5) {
+    if (btn === ppBtn || !btn) { openPanel(); return; }
+    if (btn === togetherPill) {
       toast(link ? 'Already watching together' : 'Watch together starts from the title page');
       return;
     }
-    if (col === 4 && !chapters.length) { toast('No chapters'); return; }
-    const want = ['', 'Audio', 'Subtitles', 'Quality', 'Chapters'][col];
+    if (btn === chapPill && !chapters.length) { toast('No chapters'); return; }
+    const want = btn === audioPill ? 'Audio' : btn === subPill ? 'Subtitles' : btn === qualPill ? 'Quality' : 'Chapters';
     openPanel();
     const i = panelCols.findIndex(c => c.name === want || (want === 'Quality' && c.name === 'Version'));
     if (i > 0) { panelCol = i; renderPanel(); }
@@ -1402,7 +1435,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   async function nextShuffle() {
     if (!shuffleState) return null;
     const eps = await session.server.episodes(shuffleState.showKey);
-    const pool = unseen(filterItems(eps, item.librarySectionID).filter(e => e && e.type === 'episode'), shuffleState.played);
+    const all = filterItems(eps, item.librarySectionID).filter(e => e && e.type === 'episode');
+    const pool = shufflePool(all, shuffleState.played, shuffleState.rewatch);
     return pickRandom(pool);
   }
 
@@ -1426,15 +1460,15 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   function loadNeighbors() {
     if (item.type !== 'episode') return;
     if (shuffleState) {
-      nextShuffle().then(ep => { if (alive) neighbors = { prev: null, next: ep }; }).catch(() => {});
+      nextShuffle().then(ep => { if (alive) { neighbors = { prev: null, next: ep }; paintEpisodeBtns(); } }).catch(() => {});
       return;
     }
     const next = neighborEpisode(1).then(ep => {
-      if (alive && !ep) preparePostplay();
+      if (alive && !ep && !together) preparePostplay();
       return ep;
     }).catch(() => null);
     Promise.all([neighborEpisode(-1).catch(() => null), next])
-      .then(([prev, next]) => { if (alive) neighbors = { prev, next }; });
+      .then(([prev, next]) => { if (alive) { neighbors = { prev, next }; paintEpisodeBtns(); } });
   }
 
   function preparePostplay() {
@@ -1497,6 +1531,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       const next = Object.assign({}, together, {
         host: false, follow: true, itemId: jump.itemId,
         playlistItemId: jump.playlistItemId || '', startMs: jump.startMs || 0,
+        // Only a snapshot of this very item: the group may have moved on meanwhile.
+        queue: link && link.queue && link.queue.playlistItemId === jump.playlistItemId ? link.queue : null,
       });
       handoff = true;
       router.replace(PlayerScreen(ep, { offset: jump.startMs || 0, quality: requestedQuality, langs, together: next }));
@@ -1657,6 +1693,22 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return true;
   }
 
+  // ⏮ / ⏭, from the remote keys or the buttons beside Play/Pause.
+  function prevEpisode() {
+    if (together) toast('Not while watching together');
+    else if (neighbors.prev) playEpisode(neighbors.prev);
+    else toast('This is the first episode');
+  }
+  function nextEpisode() {
+    if (together && together.syncplay) {
+      if (!link) { toast('Joining the group…'); return; }
+      const plan = link.advance(neighbors.next ? neighbors.next.ratingKey : null);
+      if (!plan || plan.kind === 'stop') toast('This is the last episode');
+    } else if (together) toast('Not while watching together');
+    else if (neighbors.next) playEpisode(neighbors.next);
+    else toast('This is the last episode');
+  }
+
   // Keep the quality and the track languages the user was watching with.
   function playEpisode(ep) {
     clearInterval(upnextTimer);
@@ -1670,7 +1722,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       const played = shuffleState.played.slice();
       const id = String(ep.ratingKey || '');
       if (id && played.indexOf(id) < 0) played.push(id);
-      opts.shuffle = { showKey: shuffleState.showKey, played };
+      opts.shuffle = { showKey: shuffleState.showKey, played, rewatch: shuffleState.rewatch };
     }
     router.replace(PlayerScreen(ep, opts));
   }
@@ -1770,8 +1822,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       switch (action) {
         case 'enter':
           if (seekTarget != null) commitSeek();
-          else if (osdCol === 0) togglePause();
-          else if (osdCol > 0) openOsdCol(osdCol);
+          else if (osdCol === ppCol) togglePause();
+          else if (osdCol >= 0) openOsdCol(osdCol);
           // The skip button takes OK while it's showing, like other players
           // (Play/Pause still pauses). A focused pill takes OK instead.
           else if (activeMarker && !paused) skipMarker();
@@ -1782,30 +1834,24 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         case 'play': if (paused) togglePause(); return true;
         case 'pause': if (!paused) togglePause(); return true;
         case 'left':
-          if (osdCol >= 0) { osdCol = Math.max(0, osdCol - 1); paintOsdFocus(); showOsd(true); return true; }
+          if (osdCol >= 0) { osdCol = stepOsd(-1); paintOsdFocus(); showOsd(true); return true; }
           seekBy(-1); return true;
         case 'right':
-          if (osdCol >= 0) { osdCol = Math.min(osdBtns.length - 1, osdCol + 1); paintOsdFocus(); showOsd(true); return true; }
+          if (osdCol >= 0) { osdCol = stepOsd(1); paintOsdFocus(); showOsd(true); return true; }
           seekBy(1); return true;
         case 'rw': seekBy(-1, true); return true;
         case 'ff': seekBy(1, true); return true;
-        case 'prev': if (link) toast('Not while watching together'); else if (neighbors.prev) playEpisode(neighbors.prev); else toast('This is the first episode'); return true;
-        case 'next':
-          if (link && together && together.syncplay) {
-            if (neighbors.next) link.advance(neighbors.next.ratingKey);
-            else toast('This is the last episode');
-          } else if (link) toast('Not while watching together');
-          else if (neighbors.next) playEpisode(neighbors.next);
-          else toast('This is the last episode');
-          return true;
+        case 'prev': prevEpisode(); return true;
+        case 'next': nextEpisode(); return true;
         case 'info': showOsd(); return true;
         case 'up':
           if (osdCol >= 0) { osdCol = -1; paintOsdFocus(); showOsd(); return true; }
           showOsd(); return true;
         case 'down':
           if (!part) return true;
-          if (osdCol < 0) { osdCol = 0; paintOsdFocus(); showOsd(true); return true; }
-          if (osdCol === 0) { openPanel(); return true; }
+          if (osdCol < 0) { osdCol = ppCol; paintOsdFocus(); showOsd(true); return true; }
+          if (osdCol === ppCol) { openPanel(); return true; }
+          if (osdBtns[osdCol] === prevBtn || osdBtns[osdCol] === nextBtn) return true;
           openOsdCol(osdCol); return true;
         // Green on remotes that have colour keys; CH ▲/▼ on the ones that don't.
         case 'green': case 'pageup': case 'pagedown': if (part) toggleSubtitles(); return true;

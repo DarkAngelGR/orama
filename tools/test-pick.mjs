@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pickRandom, unseen, watchStatus, orderByStatus } from '../app/js/util/pick.js';
+import { pickRandom, unseen, shufflePool, watchStatus, orderByStatus } from '../app/js/util/pick.js';
 
 test('pickRandom stays inside the list and is fixed when the roll is', () => {
   assert.equal(pickRandom([], () => 0), null);
@@ -18,6 +18,14 @@ test('unseen drops episodes already played in this shuffle', () => {
   assert.deepEqual(unseen(eps, [1, '3']).map(e => e.ratingKey), ['2']);
   assert.equal(unseen([], ['1']).length, 0);
   assert.equal(unseen(eps, []).length, 3);
+});
+
+test('shufflePool skips watched episodes unless the whole show is being rewatched', () => {
+  const eps = [{ ratingKey: '1', viewCount: 2 }, { ratingKey: '2' }, { ratingKey: '3', viewCount: 0 }, { ratingKey: '4', viewCount: 1 }];
+  assert.deepEqual(shufflePool(eps, [], false).map(e => e.ratingKey), ['2', '3']);
+  assert.deepEqual(shufflePool(eps, ['2'], false).map(e => e.ratingKey), ['3']);
+  assert.equal(shufflePool(eps, ['2', '3'], false).length, 0);
+  assert.deepEqual(shufflePool(eps, ['2'], true).map(e => e.ratingKey), ['1', '3', '4']);
 });
 
 test('watchlist status prefers the library, then an active download', () => {

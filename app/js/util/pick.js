@@ -20,6 +20,12 @@ export function unseen(items, played) {
   return (items || []).filter(it => it && it.ratingKey != null && it.ratingKey !== '' && !skip[String(it.ratingKey)]);
 }
 
+// What Shuffle may play next. Watched episodes only count when the whole show
+// was already watched as the shuffle started (`rewatch`).
+export function shufflePool(items, played, rewatch) {
+  return unseen(items, played).filter(it => rewatch || !it.viewCount);
+}
+
 // inLibrary wins. Only an active download with progress is "Downloading N%".
 export function watchStatus(inLibrary, download) {
   if (inLibrary) return { status: 'ready', label: 'Ready to watch' };
