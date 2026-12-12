@@ -27,7 +27,7 @@ import { ownsServer } from '../session.js';
 import { removeFromWatchlist } from '../plex/discover.js';
 import { notice, hideNotice } from '../ui/notice.js';
 import { enabled as kidsOn, allows as ratingAllows, read as kidsState, filterItems } from '../util/kids.js';
-import { pickRandom } from '../util/pick.js';
+import { pickRandom, shufflePool } from '../util/pick.js';
 import { subLang } from '../player/subprefs.js';
 import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
 import { newSubtitleStream, externalSubtitleKeys, subtitleDownloadUnconfirmed } from '../plex/subtitles.js';
@@ -166,11 +166,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     try {
       const eps = await session.server.episodes(key);
       if (!alive) return;
-      const pool = filterItems(eps, item.librarySectionID).filter(e => e && e.type === 'episode' && e.ratingKey);
-      const pick = pickRandom(pool);
+      const all = filterItems(eps, item.librarySectionID).filter(e => e && e.type === 'episode' && e.ratingKey);
+      const rewatch = all.every(e => e.viewCount);
+      const pick = pickRandom(shufflePool(all, [], rewatch));
       if (!pick) { notice('No episodes to shuffle'); return; }
       playItem(pick, Object.assign(playOpts(pick, 0), {
-        shuffle: { showKey: String(key), played: [String(pick.ratingKey)] },
+        shuffle: { showKey: String(key), played: [String(pick.ratingKey)], rewatch },
       }));
     } catch (e) {
       if (alive) notice('Couldn\'t shuffle (' + (e.message || e) + ')');
@@ -184,6 +185,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       host: !!(extra && extra.host),
       itemId: extra && extra.itemId,
       playlistItemId: extra && extra.playlistItemId,
+      queue: (extra && extra.queue) || null,
       startMs: extra && extra.startMs || 0,
     };
   }
@@ -228,7 +230,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           if (!alive) return;
           playItem(meta, {
             offset: play.startMs || 0,
-            together: syncOpts(id, { title, itemId: play.itemId, playlistItemId: play.playlistItemId, startMs: play.startMs || 0 }),
+            together: syncOpts(id, { title, itemId: play.itemId, playlistItemId: play.playlistItemId, queue: play.queue, startMs: play.startMs || 0 }),
           });
           return;
         }

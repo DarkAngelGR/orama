@@ -456,7 +456,7 @@ export function HomeScreen() {
         offset: play.startMs || 0,
         together: {
           syncplay: true, host: false, joined: true, groupId: group.groupId,
-          itemId: play.itemId, playlistItemId: play.playlistItemId, startMs: play.startMs || 0,
+          itemId: play.itemId, playlistItemId: play.playlistItemId, queue: play.queue || null, startMs: play.startMs || 0,
           room: { title: group.name || 'Watch together', users: [] },
         },
       });

@@ -227,7 +227,7 @@ export function waitForQueue(groupId, timeoutMs = 8000) {
       try { data = JSON.parse(e.data); } catch (err) { return; }
       const parsed = syncMessage(data);
       if (parsed && parsed.type === 'queue' && parsed.itemId) {
-        finish(null, { itemId: parsed.itemId, playlistItemId: parsed.playlistItemId, startMs: parsed.startMs });
+        finish(null, { itemId: parsed.itemId, playlistItemId: parsed.playlistItemId, startMs: parsed.startMs, queue: parsed });
       }
     };
     ws.onerror = () => { /* onclose follows */ };
@@ -254,7 +254,8 @@ export class SyncPlayLink {
     this.pingOffsetMs = null;
     this.anchor = null;
     this.lastCommandAt = 0;
-    this.queue = null;
+    // The join's queue snapshot, so ⏭ knows the group's next item before any update.
+    this.queue = this.opts.queue || null;
     this.nudging = false;
   }
 
@@ -394,11 +395,15 @@ export class SyncPlayLink {
   // Ask the group to move on. The PlayQueue update loads the item.
   advance(localNextId) {
     const plan = advancePlan(this.queue, localNextId);
+    // The item playing as the skip starts: if the group has already left it,
+    // Jellyfin refuses the request instead of skipping a second episode.
+    const current = this.playlistItemId;
     if (plan.kind === 'set') {
       api('/SyncPlay/SetPlaylistItem', { method: 'POST', body: { PlaylistItemId: plan.playlistItemId } }).catch(() => {});
     } else if (plan.kind === 'queue-next') {
       api('/SyncPlay/Queue', { method: 'POST', body: { ItemIds: [plan.itemId], Mode: 'QueueNext' } })
-        .then(() => api('/SyncPlay/NextItem', { method: 'POST' }))
+        // Jellyfin needs the item playing now to move past it.
+        .then(() => api('/SyncPlay/NextItem', { method: 'POST', body: { PlaylistItemId: current } }))
         .catch(() => {});
     }
     return plan;
