@@ -271,7 +271,8 @@ html.playing .ambience { display: none; }
 }
 .row-track {
   position: absolute; top: 22px; left: 96px;
-  will-change: transform; transition: transform 260ms var(--ease);
+  /* Even-speed curve: --ease front-loads the move (~50px/frame), which strobes as double images on the TV. */
+  will-change: transform; transition: transform 260ms cubic-bezier(0.25, 0.1, 0.25, 1);
 }
 
 .ring {
