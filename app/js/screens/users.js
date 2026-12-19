@@ -1,7 +1,9 @@
-// "Who's watching?": the Plex Home profiles on this account. Switching gives
-// that profile its own Continue Watching, watched state and restrictions.
-import { h, setText, toggleClass } from '../util/dom.js';
+// "Who's watching?": the Plex Home profiles on this account (or Jellyfin
+// public users). Switching gives that profile its own Continue Watching,
+// watched state and restrictions.
+import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
+import { MARK_SVG, mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import { session, useProfile, useServer, useJellyfin, isJellyfin } from '../session.js';
 import { homeUsers, switchHomeUser, getServers, connect } from '../plex/auth.js';
@@ -15,6 +17,8 @@ import { enabled as kidsOn, setOn as setKids } from '../util/kids.js';
 import { error, log } from '../util/log.js';
 
 const LOCK = '<svg viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="10.5" width="14" height="10" rx="2.5"/><path fill="none" stroke="currentColor" stroke-width="2.4" d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>';
+const CARD_STRIDE = 248;
+const CARDS_VISIBLE = 6;
 
 function initials(name) {
   return String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
@@ -25,10 +29,20 @@ function initials(name) {
 export function UsersScreen({ onDone } = {}) {
   const el = h('div', 'screen users');
   const ambience = useAmbience();
+  const crumb = mountCrumb(el);
+  const mark = h('div', 'users-mark', el);
+  mark.innerHTML = MARK_SVG;
   h('h1', 'users-title', el).textContent = 'Who\'s watching?';
-  const list = h('div', 'users-list', el);
+
+  const strip = h('div', 'users-strip', el);
+  const list = h('div', 'users-list', strip);
+  const ring = h('div', 'ring round users-ring', list);
   const codeEl = h('div', 'login-code users-code hidden', el);
   const note = h('div', 'users-note', el);
+  const foot = h('div', 'users-foot', el);
+  const footAccount = isJellyfin() ? 'Jellyfin' : ((session.user && session.user.title) || 'Plex');
+  const footServer = session.server && session.server.name;
+  setText(foot, [footAccount, footServer].filter(Boolean).join(' · '));
 
   let users = [];
   let index = 0;
@@ -40,11 +54,10 @@ export function UsersScreen({ onDone } = {}) {
   let unlocked = false;  // kids PIN already accepted on this screen
   let leaveKids = false; // a different profile was chosen after that PIN
 
-  // Cards are built once; moving only moves the highlight, so the pictures
-  // never reload (rebuilding them on every press made them flicker).
   let cards = [];
   function build() {
-    list.innerHTML = '';
+    while (list.lastChild && list.lastChild !== ring) list.removeChild(list.lastChild);
+    if (!ring.parentNode) list.appendChild(ring);
     cards = users.map(u => {
       const card = h('div', 'user', list);
       const face = h('div', 'user-face', card);
@@ -55,23 +68,40 @@ export function UsersScreen({ onDone } = {}) {
         img.src = u.thumb;
       }
       const name = h('div', 'user-name', card);
-      name.textContent = u.title;
-      if (u.protected) { const lock = h('span', 'user-lock', name); lock.innerHTML = LOCK; }
-      if (session.user && u.uuid === session.user.uuid) h('div', 'user-current', card).textContent = 'Watching now';
+      setText(name, u.title);
+      const sub = h('div', 'user-sub', card);
+      const isCur = session.user && u.uuid === session.user.uuid;
+      if (isCur) {
+        const cur = h('span', 'user-current', sub);
+        setText(cur, 'Watching now');
+        if (kidsOn()) {
+          const kc = h('span', 'user-kids', sub);
+          kc.style.marginLeft = '10px';
+          setText(kc, 'Kids');
+        }
+      } else if (u.protected) {
+        const lock = h('span', 'user-lock', sub);
+        lock.innerHTML = LOCK;
+        h('span', '', sub).textContent = 'PIN';
+      } else if (u.restricted) {
+        const kc = h('span', 'user-kids', sub);
+        setText(kc, 'Kids');
+      }
       return card;
     });
     render();
   }
 
-  const CARD = 288;        // .user width + margins
-  const CARDS_VISIBLE = 6; // cards that fit across the screen
   function render() {
     cards.forEach((card, i) => toggleClass(card, 'focus', i === index));
-    // More profiles than fit: the strip scrolls so the focused one stays on screen.
-    const scroll = cards.length > CARDS_VISIBLE;
-    toggleClass(list, 'scroll', scroll);
-    const first = scroll ? Math.max(0, Math.min(index - 2, cards.length - CARDS_VISIBLE)) : 0;
-    list.style.transform = scroll ? 'translateX(' + (-first * CARD) + 'px)' : '';
+    const n = cards.length;
+    const shown = Math.min(n, CARDS_VISIBLE);
+    list.style.left = Math.round((1920 - shown * CARD_STRIDE) / 2) + 'px';
+    const scroll = n > CARDS_VISIBLE;
+    const first = scroll ? Math.max(0, Math.min(index - 2, n - CARDS_VISIBLE)) : 0;
+    setTransform(list, scroll ? 'translateX(' + (-first * CARD_STRIDE) + 'px)' : '');
+    toggleClass(ring, 'on', mode === 'list' && n > 0);
+    if (n > 0) setTransform(ring, 'translateX(' + (index * CARD_STRIDE) + 'px)');
   }
 
   async function load() {
@@ -109,9 +139,10 @@ export function UsersScreen({ onDone } = {}) {
     mode = 'list';
     round++;
     clearTimeout(codeTimer);
-    toggleClass(list, 'hidden', false);
+    toggleClass(strip, 'hidden', false);
     toggleClass(codeEl, 'hidden', true);
     setText(codeEl, '');
+    render();
   }
 
   async function startCode(u) {
@@ -121,7 +152,7 @@ export function UsersScreen({ onDone } = {}) {
     try {
       const qc = await quickConnectStart(session.server.uri);
       if (!alive || gen !== round) return;
-      toggleClass(list, 'hidden', true);
+      toggleClass(strip, 'hidden', true);
       toggleClass(codeEl, 'hidden', false);
       setText(codeEl, qc.Code);
       setText(note, 'On a phone already signed in as ' + u.title + ', open Quick Connect and enter this code. OK for a password.');
@@ -159,7 +190,7 @@ export function UsersScreen({ onDone } = {}) {
     showList();
     router.push(PromptScreen({
       title: 'Password for ' + u.title,
-      hint: u.hasPassword ? '' : 'Leave empty if this user has none',   // the prompt adds the OK hint itself
+      hint: u.hasPassword ? '' : 'Leave empty if this user has none',
       secret: true,
       onDone: async pw => {
         if (!alive) return;
@@ -249,7 +280,6 @@ export function UsersScreen({ onDone } = {}) {
       const switched = await switchHomeUser(session.accountToken, u.uuid, pin);
       if (!alive) return;
       if (!switched || !switched.authToken) throw new Error('Plex didn\'t switch');
-      // Same server, but with this profile's own access token.
       const servers = await getServers(switched.authToken);
       if (!alive) return;
       const current = session.server && servers.find(s => s.clientIdentifier === session.server.id);
@@ -276,7 +306,8 @@ export function UsersScreen({ onDone } = {}) {
   return {
     el,
     name: 'users',
-    onShow() { ambience.restore(); },
+    crumb: 'Who\'s watching?',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
       if (mode === 'code') {
         if (action === 'enter' && users[index]) { askPassword(users[index]); return true; }

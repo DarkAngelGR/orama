@@ -11,16 +11,21 @@ import { error } from '../util/log.js';
 export function ConfirmScreen({ title, message, confirmLabel = 'Delete', confirmIcon = icons.trash, danger = true, run }) {
   const el = h('div', 'screen confirm');
   const ambience = useAmbience();
-  h('h1', 'settings-title confirm-title', el).textContent = title;
-  h('div', 'confirm-text', el).textContent = message;
-  const bar = h('div', 'confirm-buttons', el);
-  const status = h('div', 'confirm-status', el);
+  const wrap = h('div', 'modal-wrap', el);
+  const card = h('div', 'modal-card', wrap);
+  h('h2', 'modal-title', card).textContent = title;
+  const body = h('div', 'modal-body', card);
+  if (message) setText(body, message);
+  else toggleClass(body, 'hidden', true);
 
+  const bar = h('div', 'modal-actions', card);
   const cancel = h('div', 'btn', bar);
   h('span', '', cancel).textContent = 'Cancel';
-  const ok = h('div', 'btn' + (danger ? ' btn-danger' : ''), bar);
+  const ok = h('div', 'btn' + (danger ? ' danger' : ''), bar);
   if (confirmIcon) ok.innerHTML = confirmIcon;
   h('span', '', ok).textContent = confirmLabel;
+
+  const status = h('div', 'modal-status', card);
 
   let index = 0;     // 0 Cancel, 1 confirm
   let busy = false;

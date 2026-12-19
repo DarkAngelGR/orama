@@ -1,20 +1,55 @@
-
 /* Who's watching? */
-.users-title { position: absolute; left: 0; right: 0; top: 230px; text-align: center; font: 600 72px/1 var(--display); letter-spacing: -0.025em; }
-.users-list { position: absolute; left: 0; right: 0; top: 400px; display: flex; justify-content: center; }
-.users-list.scroll { left: 96px; right: auto; justify-content: flex-start; transition: transform 200ms var(--ease); will-change: transform; }
-.user { width: 240px; margin: 0 24px; text-align: center; }
-.user-face {
-  position: relative; width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; overflow: hidden;
-  background: var(--raised); display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 0 0 4px transparent; transition: transform 200ms var(--ease); will-change: transform;
+.users-mark { position: absolute; left: 936px; top: 120px; width: 48px; height: 48px; }
+.users-mark svg { width: 48px; height: 48px; display: block; }
+.users-title {
+  position: absolute; left: 0; right: 0; top: 200px; text-align: center;
+  font: 800 var(--fs-h1)/1.05 var(--font); letter-spacing: -0.02em; color: var(--text);
 }
-.user-face img { position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 250ms ease; }
-.user-initials { font: 600 64px var(--display); color: var(--dim); }
-.user.focus .user-face { box-shadow: 0 0 0 4px #fff; transform: scale(1.06); }
-.user-name { margin-top: 26px; font: 500 30px var(--body); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.user.focus .user-name { color: var(--cream); }
-.user-lock svg { width: 22px; height: 22px; margin-left: 10px; vertical-align: -2px; color: var(--dim); }
-.user-current { margin-top: 8px; font: 500 20px var(--body); color: var(--accent); }
-.users-note { position: absolute; left: 200px; right: 200px; top: 760px; text-align: center; font: 500 26px var(--body); color: var(--cream); }
+.users-strip {
+  position: absolute; left: 0; top: 368px; width: 1920px; height: 360px; overflow: hidden;
+}
+.users-list {
+  position: relative; height: 360px; white-space: nowrap;
+  transition: transform var(--t-track) var(--ease); will-change: transform;
+}
+.users-ring { top: 4px; left: 16px; width: 216px; height: 216px; }
+.user {
+  position: relative; display: inline-block; vertical-align: top;
+  width: 200px; margin: 12px 24px 0; text-align: center;
+}
+.user-face {
+  position: relative; width: 200px; height: 200px; border-radius: 50%; overflow: hidden;
+  background: var(--surface-2); display: flex; align-items: center; justify-content: center;
+}
+.user-face img {
+  position: absolute; z-index: 1; top: 0; left: 0; width: 100%; height: 100%;
+  object-fit: cover; opacity: 0; transition: opacity 250ms ease;
+}
+.user-initials { font: 700 64px var(--font); color: var(--text-2); }
+.user-name {
+  margin-top: 28px; font: 600 var(--fs-body)/36px var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.user.focus .user-name { color: var(--text); }
+.user-sub {
+  margin-top: 8px; height: 34px;
+  font: 600 var(--fs-label)/34px var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.user-current { color: var(--gold); }
+.user-lock svg { width: 22px; height: 22px; margin-right: 8px; vertical-align: -4px; color: var(--text-2); }
+.user-kids {
+  display: inline-block; height: 30px; line-height: 30px; padding: 0 12px;
+  border-radius: var(--r-chip); background: var(--surface-2); color: var(--text);
+  font: 700 var(--fs-label)/30px var(--font);
+}
+.users-note {
+  position: absolute; left: 200px; right: 200px; top: 760px; text-align: center;
+  font: 500 var(--fs-body)/1.4 var(--font); color: var(--text-2);
+}
+.users-foot {
+  position: absolute; left: 160px; right: 160px; top: 960px; text-align: center;
+  font: 500 var(--fs-label)/30px var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .users-code { position: absolute; left: 0; right: 0; top: 430px; height: auto; margin: 0; text-align: center; }

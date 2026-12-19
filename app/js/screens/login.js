@@ -1,35 +1,35 @@
 // Sign in with a plex.tv/link code (or by scanning the QR code with a phone),
 // then pick a server.
-import { h, setText } from '../util/dom.js';
+import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { createPin, checkPin, authAppUrl, getUser, getServers, connect } from '../plex/auth.js';
 import { signIn, useServer, session } from '../session.js';
 import * as router from '../router.js';
 import { error, log } from '../util/log.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { toggleClass } from '../util/dom.js';
+import { MARK_SVG, mountCrumb } from '../ui/rail.js';
 
 export function LoginScreen({ onDone }) {
   const el = h('div', 'screen login');
   const ambience = useAmbience({ topLeft: '27204a', topRight: '13121f', bottomLeft: '1a1830', bottomRight: '221a3d' });
-  const left = h('div', 'login-art', el);
-  const art = h('img', '', left);
-  art.src = 'img/logo-560.png';
-  const panel = h('div', 'login-panel', el);
-  h('h1', 'login-title', panel).textContent = 'Sign in to Plex';
-  const steps = h('ol', 'login-steps', panel);
+  const crumb = mountCrumb(el);
+
+  const left = h('div', 'login-left', el);
+  const mark = h('div', 'login-mark', left);
+  mark.innerHTML = MARK_SVG;
+  h('h1', 'login-title', left).textContent = 'Sign in to Plex';
+  const steps = h('ol', 'login-steps', left);
   h('li', '', steps).innerHTML = 'On your phone or computer, go to <b>plex.tv/link</b>';
-  h('li', '', steps).textContent = 'Enter this code:';
-  const code = h('div', 'login-code', panel);
-  const qrWrap = h('div', 'login-qr', panel);
-  const qrBox = h('div', 'login-qr-box', qrWrap);
-  h('div', 'login-qr-label', qrWrap).textContent = 'or scan to sign in';
-  const status = h('div', 'login-status', panel);
-  // Both actions are buttons, so whatever OK will do is always the focused one.
-  const actionsRow = h('div', 'login-other', panel);
+  h('li', '', steps).textContent = 'Enter this code or scan the QR code:';
+  const status = h('div', 'login-status', left);
+  const actionsRow = h('div', 'login-other', left);
   const fresh = h('div', 'btn focus', actionsRow);
   h('span', '', fresh).textContent = 'Get a new code';
   const other = h('div', 'btn', actionsRow);
   h('span', '', other).textContent = 'Use a Jellyfin server instead';
+
+  const card = h('div', 'login-card', el);
+  const code = h('div', 'login-code', card);
+  const qrBox = h('div', 'login-qr-box', card);
 
   let timer = 0;
   let alive = true;
@@ -53,7 +53,7 @@ export function LoginScreen({ onDone }) {
       const qr = qrcode(0, 'M');
       qr.addData(authAppUrl(pin.code));
       qr.make();
-      qrBox.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 0, scalable: true });
+      qrBox.innerHTML = qr.createSvgTag({ cellSize: 8, margin: 0, scalable: true });
       const expires = Date.now() + (pin.expiresIn || 900) * 1000 - 5000;
       const poll = async () => {
         if (!pinCurrent(gen)) return;
@@ -65,8 +65,6 @@ export function LoginScreen({ onDone }) {
         } catch (e) {
           error('pin poll failed', e);
         }
-        // OK asks for a fresh code while this poll is still in flight. Writing
-        // `timer` here would orphan that poll and let the old code sign in.
         if (!pinCurrent(gen)) return;
         timer = setTimeout(poll, 2000);
       };
@@ -107,7 +105,8 @@ export function LoginScreen({ onDone }) {
   return {
     el,
     name: 'login',
-    onShow() { ambience.restore(); },
+    crumb: 'Sign in',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
       if (action === 'left' || action === 'right' || action === 'up' || action === 'down') {
         if (action === 'left' || action === 'right') onOther = action === 'right';
@@ -133,33 +132,34 @@ export function LoginScreen({ onDone }) {
 export function ServerPicker({ servers, onDone }) {
   const el = h('div', 'screen picker');
   const ambience = useAmbience();
-  h('h1', 'picker-title', el).textContent = 'Choose a server';
-  // Clipped and scrolled with focus, with room for the focus ring at the edges.
-  const clip = h('div', 'picker-clip', el);
+  const crumb = mountCrumb(el);
+  h('h1', 'sub-title', el).textContent = 'Choose a server';
+  const clip = h('div', 'sub-clip', el);
   const list = h('div', 'picker-list', clip);
-  const status = h('div', 'login-status', el);
+  const status = h('div', 'sub-foot', el);
   const buttons = servers.map(s => {
-    const b = h('div', 'btn btn-wide', list);
-    h('span', '', b).textContent = s.name;
-    h('small', '', b).textContent = s.owned ? 'Your server' : 'Shared by ' + (s.sourceTitle || 'a friend');
+    const b = h('div', 'srow', list);
+    h('span', 'srow-label', b).textContent = s.name;
+    h('span', 'srow-value', b).textContent = s.owned ? 'Your server' : 'Shared by ' + (s.sourceTitle || 'a friend');
     return b;
   });
   let index = 0;
   let alive = true;
   let busy = false;
-  const SERVER_ROW = 128;    // .btn-wide height + margin
-  const SERVER_VISIBLE = 5;  // rows that fit in .picker-clip
+  const SERVER_ROW = 96;    // .srow height + margin
+  const SERVER_VISIBLE = 7; // rows that fit in .sub-clip
   const render = () => {
-    buttons.forEach((b, i) => b.classList.toggle('focus', i === index));
-    const first = Math.max(0, Math.min(index - 2, servers.length - SERVER_VISIBLE));
-    list.style.transform = 'translateY(' + (-first * SERVER_ROW) + 'px)';
+    buttons.forEach((b, i) => toggleClass(b, 'focus', i === index));
+    const first = Math.max(0, Math.min(index - (SERVER_VISIBLE - 2), servers.length - SERVER_VISIBLE));
+    setTransform(list, 'translateY(' + (-first * SERVER_ROW) + 'px)');
   };
   render();
 
   return {
     el,
     name: 'picker',
-    onShow() { ambience.restore(); },
+    crumb: 'Choose a server',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
       if (busy && action !== 'back') return true;
       if (action === 'up' || action === 'down') {

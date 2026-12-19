@@ -1,6 +1,6 @@
-// A one-field text entry (address, password). Focusing the input brings up
-// the TV keyboard (Samsung IME or the webOS virtual keyboard); Done or OK saves, Back cancels.
-import { h } from '../util/dom.js';
+// A one-field text or 4-digit PIN entry. Focusing the input brings up the TV
+// keyboard (Samsung IME or webOS virtual keyboard); Done or OK saves, Back cancels.
+import { h, setText, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import * as router from '../router.js';
 
@@ -10,21 +10,66 @@ const IME_CANCEL = 65385;
 export function PromptScreen({ title, hint = '', value = '', placeholder = '', secret = false, numeric = false, onDone, onCancel }) {
   const el = h('div', 'screen prompt');
   const ambience = useAmbience();
-  h('h1', 'settings-title', el).textContent = title;
-  const bar = h('div', 'search-bar prompt-bar', el);
-  const input = h('input', 'search-input prompt-input', bar);
-  input.type = secret ? 'password' : 'text';
-  if (numeric) { input.inputMode = 'numeric'; input.setAttribute('pattern', '[0-9]*'); }
-  input.value = value;
-  input.placeholder = placeholder;
+  const wrap = h('div', 'modal-wrap', el);
+  const card = h('div', 'modal-card', wrap);
+  h('h2', 'modal-title', card).textContent = title;
+
+  let input;
+  let ring = null;
+  let boxes = [];
+
+  if (numeric) {
+    const pinWrap = h('div', 'pin-wrap', card);
+    for (let i = 0; i < 4; i++) boxes.push(h('div', 'pin-box', pinWrap));
+    input = h('input', 'pin-input', pinWrap);
+    input.type = secret ? 'password' : 'text';
+    input.inputMode = 'numeric';
+    input.maxLength = 4;
+    input.setAttribute('pattern', '[0-9]*');
+    input.value = String(value || '').replace(/\D/g, '').slice(0, 4);
+  } else {
+    const field = h('div', 'prompt-field', card);
+    ring = h('div', 'ring prompt-ring on', field);
+    input = h('input', 'prompt-input', field);
+    input.type = secret ? 'password' : 'text';
+    input.value = value;
+    input.placeholder = placeholder;
+  }
+
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('autocapitalize', 'off');
-  const hintEl = h('div', 'prompt-hint', el);
-  // With the keyboard dismissed, OK opens it again rather than saving.
-  const paintHint = typing => { hintEl.textContent = (hint ? hint + '  ·  ' : '') + (typing ? 'OK to save' : 'OK to type') + ', Back to cancel'; };
+
+  const hintEl = h('div', 'prompt-hint', card);
+  const paintHint = typing => {
+    setText(hintEl, (hint ? hint + ' · ' : '') + (typing ? 'OK to save' : 'OK to type') + ', Back to cancel');
+  };
+
+  function paintBoxes(focused) {
+    if (!numeric) return;
+    const raw = String(input.value || '').replace(/\D/g, '').slice(0, 4);
+    if (input.value !== raw) input.value = raw;
+    const active = focused ? Math.min(3, raw.length) : -1;
+    boxes.forEach((b, i) => {
+      const ch = raw[i];
+      setText(b, ch ? (secret ? '•' : ch) : '');
+      toggleClass(b, 'cur', i === active);
+    });
+  }
+
   paintHint(true);
-  input.addEventListener('focus', () => paintHint(true));
-  input.addEventListener('blur', () => paintHint(false));
+  paintBoxes(true);
+
+  input.addEventListener('input', () => paintBoxes(document.activeElement === input));
+  input.addEventListener('focus', () => {
+    paintHint(true);
+    if (ring) toggleClass(ring, 'on', true);
+    paintBoxes(true);
+  });
+  input.addEventListener('blur', () => {
+    paintHint(false);
+    if (ring) toggleClass(ring, 'on', false);
+    paintBoxes(false);
+  });
 
   let done = false;
   let focusTimer = 0;
@@ -46,6 +91,7 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
     name: 'prompt',
     onShow() {
       ambience.restore();
+      input.focus();
       clearTimeout(focusTimer);
       focusTimer = setTimeout(() => input.focus(), 50);
     },

@@ -1,7 +1,8 @@
 // Sign in to a Jellyfin server: its address first, then a Quick Connect code
 // to approve in any signed-in Jellyfin app (or a user name and password).
-import { h, setText } from '../util/dom.js';
+import { h, setText, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
+import { MARK_SVG, mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import * as store from '../util/store.js';
 import { useJellyfin } from '../session.js';
@@ -15,16 +16,24 @@ import {
 export function JellyfinLoginScreen({ onDone }) {
   const el = h('div', 'screen login');
   const ambience = useAmbience({ topLeft: '1c2340', topRight: '13121f', bottomLeft: '161a33', bottomRight: '221a3d' });
-  const left = h('div', 'login-art', el);
-  const art = h('img', '', left);
-  art.src = 'img/logo-560.png';
-  const panel = h('div', 'login-panel', el);
-  const title = h('h1', 'login-title', panel);
+  const crumb = mountCrumb(el);
+
+  const left = h('div', 'login-left', el);
+  const mark = h('div', 'login-mark', left);
+  mark.innerHTML = MARK_SVG;
+  const title = h('h1', 'login-title', left);
   title.textContent = 'Sign in to Jellyfin';
-  const steps = h('ol', 'login-steps', panel);
-  const code = h('div', 'login-code', panel);
-  const status = h('div', 'login-status', panel);
-  const hint = h('div', 'login-qr-label jf-hint', panel);
+  const steps = h('ol', 'login-steps', left);
+  const status = h('div', 'login-status', left);
+  const actions = h('div', 'login-other', left);
+  const actionBtn = h('div', 'btn focus', actions);
+  const actionLabel = h('span', '', actionBtn);
+  setText(actionLabel, 'Enter server address');
+
+  const card = h('div', 'login-card hidden', el);
+  const code = h('div', 'login-code', card);
+  const cardNote = h('div', 'login-card-note', card);
+  setText(cardNote, 'Approve this code in your Jellyfin profile › Quick Connect.');
 
   let alive = true;
   let timer = 0;
@@ -33,12 +42,20 @@ export function JellyfinLoginScreen({ onDone }) {
   let mode = 'address';   // address | code | password | busy
   let round = 0;          // a new address or code retires the poll that was running
 
+  function syncCard() {
+    toggleClass(card, 'hidden', mode !== 'code');
+    if (mode === 'address') setText(actionLabel, 'Enter server address');
+    else if (mode === 'code') setText(actionLabel, 'Use user name and password');
+    else if (mode === 'password') setText(actionLabel, 'Sign in with password');
+    toggleClass(actionBtn, 'hidden', mode === 'busy');
+  }
+
   function askAddress(message) {
     mode = 'address';
     steps.innerHTML = '';
     setText(code, '');
     setText(status, message || '');
-    setText(hint, 'Press OK to enter your Jellyfin server\'s address');
+    syncCard();
     router.push(PromptScreen({
       title: 'Jellyfin server address',
       hint: 'e.g. 192.168.1.10:8096',
@@ -53,12 +70,17 @@ export function JellyfinLoginScreen({ onDone }) {
     mode = 'busy';
     base = normalizeAddress(input);
     setText(status, 'Connecting to ' + base.replace(/^https?:\/\//, '') + '…');
+    syncCard();
     try {
       info = await publicInfo(base);
       store.set('jfAddress', base.replace(/^http:\/\//, ''));
     } catch (e) {
       error('jellyfin connect failed', e);
-      if (alive && gen === round) { mode = 'address'; setText(status, 'No Jellyfin server answered at ' + base.replace(/^https?:\/\//, '') + '. Press OK to try another address.'); setText(hint, ''); }
+      if (alive && gen === round) {
+        mode = 'address';
+        setText(status, 'No Jellyfin server answered at ' + base.replace(/^https?:\/\//, '') + '.');
+        syncCard();
+      }
       return;
     }
     if (!alive || gen !== round) return;
@@ -71,7 +93,7 @@ export function JellyfinLoginScreen({ onDone }) {
       steps.innerHTML = '';
       setText(code, '');
       setText(status, 'Quick Connect is off on this server.');
-      setText(hint, 'Press OK to sign in with your user name and password');
+      syncCard();
     }
   }
 
@@ -87,7 +109,7 @@ export function JellyfinLoginScreen({ onDone }) {
       h('li', '', steps).textContent = 'Enter this code:';
       setText(code, qc.Code);
       setText(status, '');
-      setText(hint, 'Press OK to use a user name and password instead');
+      syncCard();
       const expires = Date.now() + 9 * 60 * 1000;
       const poll = async () => {
         if (!alive || gen !== round || mode !== 'code') return;
@@ -110,16 +132,16 @@ export function JellyfinLoginScreen({ onDone }) {
       if (!alive || gen !== round) return;
       mode = 'password';
       setText(status, 'Quick Connect didn\'t start (' + e.message + ').');
-      setText(hint, 'Press OK to sign in with your user name and password');
+      syncCard();
     }
   }
 
   function askPassword() {
     clearTimeout(timer);
-    // Back returns to what was on screen: a Quick Connect code needs its poll again.
     const was = mode;
-    const restore = () => { if (was === 'code') startCode(); else mode = 'password'; };
+    const restore = () => { if (was === 'code') startCode(); else { mode = 'password'; syncCard(); } };
     mode = 'busy';
+    syncCard();
     router.push(PromptScreen({
       title: 'Jellyfin user name',
       onCancel: restore,
@@ -138,7 +160,7 @@ export function JellyfinLoginScreen({ onDone }) {
               error('jellyfin sign-in failed', e);
               mode = 'password';
               setText(status, e.status === 401 ? 'Wrong user name or password.' : 'Couldn\'t sign in (' + e.message + ').');
-              setText(hint, 'Press OK to try again');
+              syncCard();
             }
           },
         }));
@@ -160,7 +182,8 @@ export function JellyfinLoginScreen({ onDone }) {
   return {
     el,
     name: 'login',
-    onShow() { ambience.restore(); },
+    crumb: 'Sign in',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
       if (action !== 'enter') return false;
       if (mode === 'address') askAddress();
