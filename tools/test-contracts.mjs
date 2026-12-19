@@ -186,6 +186,55 @@ test('Rail owns .rail-open, handles internal Libraries picker, and returns close
   screenEl.remove();
 });
 
+test('Top bar orders tabs Home · Libraries · Search · Watchlist · Settings · Server, shows active library name, status pill, and filters Watchlist/Server in Kids mode', async () => {
+  const { setOn: setKids } = await import('../app/js/util/kids.js');
+  const screenEl = makeEl('div');
+  rootDoc.body.appendChild(screenEl);
+  const activated = [];
+  const rail = Rail(screenEl, {
+    current: '1',
+    onActivate: n => activated.push(n),
+  });
+  rail.setSections([
+    { key: '1', title: 'Movies', type: 'movie' },
+    { key: '2', title: 'Shows', type: 'show' },
+  ]);
+
+  const tabLabels = () => rail.el.querySelectorAll('.topbar-tab-label').map(e => e.textContent);
+  assert.deepEqual(tabLabels(), ['Home', 'Movies', 'Search', 'Watchlist', 'Settings']);
+  const libsTab = rail.el.querySelectorAll('.topbar-tab')[1];
+  assert.equal(libsTab.classList.contains('cur'), true);
+  assert.equal(libsTab.querySelector('.topbar-tab-caret').textContent, '▾');
+
+  // Status pill shows when set and hides when cleared.
+  const statusEl = rail.el.querySelector('.topbar-status');
+  assert.equal(statusEl.classList.contains('hidden'), true);
+  rail.setStatus('Scanning Movies · 42%');
+  assert.equal(statusEl.classList.contains('hidden'), false);
+  assert.equal(rail.el.querySelector('.topbar-status-text').textContent, 'Scanning Movies · 42%');
+  rail.setStatus('');
+  assert.equal(statusEl.classList.contains('hidden'), true);
+
+  // Kids mode hides Watchlist and shows Kids chip in profile pill.
+  setKids(true);
+  assert.deepEqual(tabLabels(), ['Home', 'Movies', 'Search', 'Settings']);
+  assert.equal(rail.el.querySelector('.topbar-kids').classList.contains('hidden'), false);
+  setKids(false);
+  assert.deepEqual(tabLabels(), ['Home', 'Movies', 'Search', 'Watchlist', 'Settings']);
+  assert.equal(rail.el.querySelector('.topbar-kids').classList.contains('hidden'), true);
+
+  // Navigating to the end reaches Profile pill and activates { id: 'profile' }.
+  rail.openRail();
+  for (let i = 0; i < 6; i++) rail.onKey('right');
+  assert.equal(rail.el.querySelector('.topbar-profile').classList.contains('focus'), true);
+  rail.onKey('enter');
+  assert.equal(activated.length, 1);
+  assert.equal(activated[0].id, 'profile');
+
+  rail.destroy();
+  screenEl.remove();
+});
+
 test('LetterPicker supports 6-column navigation, # bucket, and picker-open state', () => {
   const parent = makeEl('div');
   rootDoc.body.appendChild(parent);

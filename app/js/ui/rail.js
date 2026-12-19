@@ -1,12 +1,11 @@
-// Left icon rail shared by Home, Library and Search. Closed it is 112px of
-// icons; Left from the first column opens it. Labels fade in over a gradient
-// (no blur). Right or Back closes it. OK navigates.
-import { h, setText, setTransform, toggleClass } from '../util/dom.js';
-import * as icons from './icons.js';
+// Top bar shared by Home, Library, Search, Watchlist, Settings and Server.
+// Up from the top content boundary opens it; Down or Back returns ownership
+// to the screen. Libraries opens a right-side Picker; Profile opens Who's watching.
+import { h, setText, toggleClass } from '../util/dom.js';
 import { Picker } from './picker.js';
 import { session, onOwned } from '../session.js';
 import * as mediadash from '../plex/mediadash.js';
-import { onChange as onKids } from '../util/kids.js';
+import { enabled as kidsOn, onChange as onKids } from '../util/kids.js';
 
 // Library rows share an id, so focus is kept by section key. Everything else by id.
 export function railItemKey(n) {
@@ -27,21 +26,21 @@ export function railFocusIndex(items, { open, current, keepKey }) {
 
 export const MARK_SVG = '<svg viewBox="0 0 44 44" aria-hidden="true"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg>';
 
-// Matches .rail-row height + margin in app.css. The list scrolls by this stride.
-const STRIDE = 82;
-const VIEW = 760;
+const DEST_IDS = { home: 1, search: 1, watchlist: 1, settings: 1, server: 1, profile: 1 };
+const IDLE_CLOCK_MS = 120000;
 
-function iconFor(section) {
-  if (section && section.type === 'show') return icons.tv;
-  return icons.film;
+function formatClock() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function initialsOf(name) {
+  return String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 }
 
 export function mountClock(parent) {
   const el = h('div', 'clock', parent);
-  const tick = () => {
-    const d = new Date();
-    setText(el, String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
-  };
+  const tick = () => setText(el, formatClock());
   tick();
   const id = setInterval(tick, 15000);
   return () => clearInterval(id);
@@ -62,17 +61,27 @@ export function mountCrumb(parent) {
 
 // current: 'home' | 'search' | 'settings' | 'watchlist' | 'server' | a library section key.
 export function Rail(parent, { current, onActivate }) {
-  const el = h('nav', 'rail', parent);
-  h('div', 'rail-bg', el);
+  const el = h('nav', 'rail topbar', parent);
+  h('div', 'topbar-shade', el);
   const mark = h('div', 'rail-mark', el);
   mark.innerHTML = MARK_SVG;
-  const clip = h('div', 'rail-clip', el);
-  const list = h('div', 'rail-list', clip);
-  const foot = h('div', 'rail-foot', el);
-  const av = h('div', 'rail-av', foot);
-  const who = h('div', 'rail-who', foot);
-  const name = h('div', 'rail-name', who);
-  const serverEl = h('div', 'rail-server', who);
+  const tabsEl = h('div', 'topbar-tabs', el);
+  const cluster = h('div', 'topbar-cluster', el);
+
+  const statusEl = h('div', 'topbar-status hidden', cluster);
+  h('i', 'topbar-spin', statusEl);
+  const statusTextEl = h('span', 'topbar-status-text', statusEl);
+
+  const profileEl = h('div', 'topbar-profile', cluster);
+  const avEl = h('div', 'topbar-av', profileEl);
+  const avInit = h('span', '', avEl);
+  let avImg = null;
+  let avSrc = '';
+  const profileNameEl = h('span', 'topbar-pname', profileEl);
+  const kidsChipEl = h('span', 'topbar-kids hidden', profileEl);
+  setText(kidsChipEl, 'Kids');
+
+  const clockEl = h('div', 'topbar-clock', cluster);
   const librariesPicker = new Picker(parent);
 
   let items = [];
@@ -81,75 +90,123 @@ export function Rail(parent, { current, onActivate }) {
   let open = false;
   let showServer = mediadash.shownNow();
   let visGen = 0;
+  let lastActiveAt = Date.now();
+
+  function tickClock() {
+    setText(clockEl, formatClock());
+    toggleClass(clockEl, 'idle', Date.now() - lastActiveAt >= IDLE_CLOCK_MS);
+  }
+  function noteActivity() {
+    lastActiveAt = Date.now();
+    toggleClass(clockEl, 'idle', false);
+  }
+  tickClock();
+  const clockTimer = setInterval(tickClock, 15000);
+  document.addEventListener('keydown', noteActivity, true);
 
   function paintWho() {
     const user = (session.user && (session.user.title || session.user.username)) || '';
-    const initials = String(user).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-    setText(av, initials || '');
-    setText(name, user);
-    setText(serverEl, session.server ? session.server.name : '');
+    const thumb = session.user && session.user.thumb;
+    setText(avInit, initialsOf(user));
+    if (thumb) {
+      if (!avImg) {
+        avImg = h('img', '', avEl);
+        avImg.onload = () => { avImg.style.opacity = 1; };
+      }
+      if (avSrc !== thumb) {
+        avSrc = thumb;
+        avImg.style.opacity = 0;
+        avImg.src = thumb;
+      }
+    } else if (avImg) {
+      avImg.remove();
+      avImg = null;
+      avSrc = '';
+    }
+    setText(profileNameEl, user || 'Profile');
+    toggleClass(kidsChipEl, 'hidden', !kidsOn());
+  }
+
+  function setStatus(text) {
+    const msg = text ? String(text) : '';
+    setText(statusTextEl, msg);
+    toggleClass(statusEl, 'hidden', !msg);
+  }
+
+  function currentSection() {
+    if (!current || DEST_IDS[current]) return null;
+    return sections.find(s => String(s.key) === String(current)) || null;
   }
 
   function isCurrent(n) {
+    if (!n) return false;
+    if (n.id === 'libraries') return !!(current && !DEST_IDS[current]);
     if (n.id === 'section') return String(n.section.key) === String(current);
     return n.id === current;
   }
 
-  function scroll() {
-    const focus = (open ? index : Math.max(0, items.findIndex(isCurrent))) * STRIDE;
-    const max = Math.max(0, items.length * STRIDE - VIEW);
-    const y = Math.round(Math.max(0, Math.min(max, focus - VIEW / 2 + STRIDE / 2)));
-    setTransform(list, 'translateY(' + (-y) + 'px)');
-  }
-
   function render() {
     items.forEach((n, i) => {
-      toggleClass(n.el, 'on', isCurrent(n));
+      toggleClass(n.el, 'cur', isCurrent(n));
       toggleClass(n.el, 'focus', open && !librariesPicker.isOpen && i === index);
     });
-    toggleClass(el, 'open', open);
     if (parent) toggleClass(parent, 'rail-open', open || librariesPicker.isOpen);
-    scroll();
   }
 
   function paint() {
     const keep = open && items[index] ? railItemKey(items[index]) : '';
-    list.innerHTML = '';
-    const tail = [{ id: 'watchlist', label: 'Watchlist', icon: icons.bookmark }];
-    if (showServer) tail.push({ id: 'server', label: 'Server', icon: icons.server });
-    tail.push({ id: 'search', label: 'Search', icon: icons.search }, { id: 'settings', label: 'Settings', icon: icons.gear });
-    items = [{ id: 'home', label: 'Home', icon: icons.home }]
-      .concat(sections.map(s => ({ id: 'section', label: s.title, icon: iconFor(s), section: s })))
-      .concat(tail);
-    index = railFocusIndex(items, { open, current, keepKey: keep });
-    items.forEach(n => {
-      n.el = h('div', 'rail-row', list);
-      const ic = h('div', 'rail-ic', n.el);
-      ic.innerHTML = n.icon;
-      if (n.id === 'server') paintDot(ic);
-      const lab = h('span', 'rail-label', n.el);
-      lab.textContent = n.label;
+    tabsEl.innerHTML = '';
+    const kids = kidsOn();
+    const sec = currentSection();
+    const navItems = [
+      { id: 'home', label: 'Home' },
+      { id: 'libraries', label: sec ? sec.title : 'Libraries', hasCaret: !!sec },
+      { id: 'search', label: 'Search' },
+    ];
+    if (!kids) navItems.push({ id: 'watchlist', label: 'Watchlist' });
+    navItems.push({ id: 'settings', label: 'Settings' });
+    if (showServer && !kids) navItems.push({ id: 'server', label: 'Server', hasDot: true });
+
+    navItems.forEach(n => {
+      n.el = h('div', 'topbar-tab', tabsEl);
+      const lab = h('span', 'topbar-tab-label', n.el);
+      setText(lab, n.label);
+      if (n.hasCaret) {
+        const caret = h('span', 'topbar-tab-caret', n.el);
+        setText(caret, '▾');
+      }
+      if (n.hasDot) paintDot(n.el);
     });
+
+    const profileItem = { id: 'profile', label: 'Profile', el: profileEl };
+    items = navItems.concat([profileItem]);
+
+    if (open && keep) {
+      const kept = items.findIndex(n => railItemKey(n) === keep);
+      if (kept >= 0) index = kept;
+      else index = Math.max(0, items.findIndex(isCurrent));
+    } else {
+      const curIdx = items.findIndex(isCurrent);
+      index = curIdx >= 0 ? curIdx : 0;
+    }
     render();
   }
 
-  function paintDot(ic) {
-    if (!ic) return;
+  function paintDot(tabEl) {
+    if (!tabEl) return;
     const mark = mediadash.levelMark();
-    const want = mark ? ('rail-dot' + (mark === 'bad' ? ' bad' : '')) : '';
-    const old = ic.querySelector('.rail-dot');
-    // Same mark already drawn: leave the node, so a poll doesn't repaint the dot.
+    const want = mark ? ('status-dot ' + (mark === 'bad' ? 'danger' : 'warn')) : '';
+    const old = tabEl.querySelector('.status-dot');
     if (old && old.className === want) return;
     if (old) old.remove();
-    if (want) h('i', want, ic);
+    if (want) h('i', want, tabEl);
   }
 
   function paintServer() {
     const on = mediadash.shownNow();
     if (on !== showServer) { showServer = on; paint(); return; }
-    const row = items.find(n => n.id === 'server');
-    const ic = row && row.el && row.el.querySelector('.rail-ic');
-    paintDot(ic);
+    const tab = items.find(n => n.id === 'server');
+    paintDot(tab && tab.el);
   }
 
   function syncServer() {
@@ -211,9 +268,10 @@ export function Rail(parent, { current, onActivate }) {
       return true;
     }
     if (!open) return false;
-    if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
-    if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }
-    if (action === 'right' || action === 'back') { closeRail(); return 'closed'; }
+    if (action === 'left') { index = Math.max(0, index - 1); render(); return true; }
+    if (action === 'right') { index = Math.min(items.length - 1, index + 1); render(); return true; }
+    if (action === 'up') { return true; }
+    if (action === 'down' || action === 'back') { closeRail(); return 'closed'; }
     if (action === 'enter') {
       const n = items[index];
       if (n && n.id === 'libraries') {
@@ -233,15 +291,17 @@ export function Rail(parent, { current, onActivate }) {
 
   paintWho();
   setSections([]);
-  const unKids = onKids(syncServer);
+  const unKids = onKids(() => { paintWho(); paint(); syncServer(); });
   const unMode = mediadash.onMode(syncServer);
   const unOwned = onOwned(syncServer);
 
   return {
-    el, setSections, openRail, closeRail, openLibrariesPicker, onKey,
+    el, setSections, setStatus, openRail, closeRail, openLibrariesPicker, onKey,
     isOpen: () => open || librariesPicker.isOpen,
     paintWho, paintServer, syncServer,
     destroy() {
+      clearInterval(clockTimer);
+      document.removeEventListener('keydown', noteActivity, true);
       if (librariesPicker.isOpen) librariesPicker.close();
       if (parent) toggleClass(parent, 'rail-open', false);
       unKids(); unMode(); unOwned(); visGen++;

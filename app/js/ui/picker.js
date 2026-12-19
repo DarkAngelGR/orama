@@ -3,7 +3,7 @@
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 
 const VISIBLE = 11; // rows that fit in .choice-list
-const ROW = 68;     // .choice-picker .tracks-opt height + margin
+const ROW = 76;     // .choice-picker .tracks-opt height + margin
 
 export class Picker {
   constructor(parent) {
@@ -45,7 +45,7 @@ export class Picker {
       toggleClass(this.parent, 'picker-open', true);
       // List rows behind the picker go fully idle (their details are styled
       // for the focused fill), and get their focus back when it closes.
-      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus'));
+      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus, .srow.focus, .scat.focus'));
       found.forEach(e => e.classList.remove('focus'));
       this.suspended = (this.suspended || []).concat(found);   // reopened while open: keep the first set
     }
@@ -165,7 +165,7 @@ export class LetterPicker {
     this.el.classList.remove('hidden');
     if (this.parent) {
       toggleClass(this.parent, 'picker-open', true);
-      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus'));
+      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus, .srow.focus, .scat.focus'));
       found.forEach(e => e.classList.remove('focus'));
       this.suspended = (this.suspended || []).concat(found);
     }

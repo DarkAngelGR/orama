@@ -1,51 +1,64 @@
 .chip {
-  border: 2px solid rgba(255, 255, 255, 0.45); border-radius: 6px; padding: 0 10px;
-  font-size: 22px; line-height: 32px; color: #fff;
+  display: inline-flex; align-items: center;
+  height: 36px; padding: 0 10px;
+  border: 2px solid rgba(255, 255, 255, 0.35); border-radius: var(--r-chip);
+  font: 700 var(--fs-label)/32px var(--font); color: var(--text);
 }
 
 .ring {
   position: absolute; top: 0; left: 0;
-  border: 4px solid #fff; border-radius: 18px;
+  border: var(--ring-w) solid var(--focus); border-radius: 20px;
+  box-shadow: inset 0 0 0 4px var(--moat), 0 0 0 2px var(--moat);
   opacity: 0; pointer-events: none;
   will-change: transform, opacity;
-  transition: transform 120ms var(--ease), opacity 120ms ease;
+  transition: transform var(--t-ring) var(--ease), opacity var(--t-ring) ease;
 }
 .ring.on { opacity: 1; }
+.ring.round { border-radius: 50%; }
 
 .btn {
   display: inline-flex; align-items: center; vertical-align: top;
-  height: 72px; padding: 0 34px; border-radius: 36px;
-  background: rgba(255, 255, 255, 0.14); color: var(--cream);
-  font: 700 26px var(--body); white-space: nowrap; margin-right: 18px;
+  height: 72px; padding: 0 32px; border-radius: var(--r-control);
+  background: var(--control); color: var(--text);
+  font: 600 var(--fs-body)/1 var(--font); white-space: nowrap; margin-right: 16px;
 }
-.btn svg { width: 28px; height: 28px; margin-right: 14px; }
-.btn.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
-.btn.icon { width: 72px; padding: 0; justify-content: center; font-size: 34px; letter-spacing: 0.08em; }
+.btn svg { width: 28px; height: 28px; margin-right: 12px; flex: none; }
+.btn .ic { display: inline-flex; align-items: center; margin-right: 12px; flex: none; }
+.btn.sm { height: 56px; padding: 0 24px; }
+.btn.focus { background: var(--focus); color: var(--on-focus); }
+.btn.icon { width: 72px; padding: 0; justify-content: center; font-size: 30px; letter-spacing: 0.08em; }
+.btn.icon svg { margin-right: 0; }
+.btn.primary { background: var(--control); color: var(--text); }
+.btn.primary .ic, .btn.primary svg { color: var(--gold); }
+.btn.primary.focus { background: var(--focus); color: var(--on-focus); }
+.btn.primary.focus .ic, .btn.primary.focus svg { color: var(--gold-deep); }
+.btn.danger { background: var(--control); color: var(--text); }
+.btn.danger.focus, .btn-danger.focus { background: var(--danger); color: #fff; }
 
 .opt {
   display: inline-flex; align-items: center; vertical-align: top;
-  height: 54px; padding: 0 24px; margin-right: 14px; border-radius: 27px;
-  background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.65); font: 600 22px var(--body);
+  height: 56px; padding: 0 24px; margin-right: 14px; border-radius: var(--r-control);
+  background: var(--control); color: var(--text-2); font: 600 var(--fs-label)/1 var(--font);
 }
 .opt svg { width: 22px; height: 22px; margin-right: 10px; flex: none; }
 .opt-name { margin-right: 10px; }
-.opt-value { color: #fff; font-weight: 700; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
-.opt.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
-.opt.focus .opt-value { color: var(--bg); }
+.opt-value { color: var(--text); font-weight: 700; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.opt.focus { background: var(--focus); color: var(--on-focus); }
+.opt.focus .opt-value { color: var(--on-focus); }
 
 .pill {
   display: inline-block; height: 48px; padding: 6px 18px 0; margin-right: 12px;
-  border-radius: 12px; background: none;
-  font: 700 28px/1.2 var(--body); color: rgba(255, 255, 255, 0.5);
+  border-radius: var(--r-control); background: none;
+  font: 700 28px/1.2 var(--font); color: var(--text-3);
 }
-.pill.current { color: #fff; box-shadow: inset 0 -4px 0 var(--accent); }
-/* Focus is a filled pill, so it shows on the current season too. */
-.pill.focus { color: var(--bg); background: #fff; box-shadow: 0 0 0 4px #fff; }
-.pill.current.focus { box-shadow: 0 0 0 4px #fff, inset 0 -4px 0 #8A6410; }
+.pill.current { color: var(--text); box-shadow: inset 0 -4px 0 var(--gold); }
+/* Focus is a filled pill, so it shows on the current item too. */
+.pill.focus { color: var(--on-focus); background: var(--focus); }
+.pill.current.focus { box-shadow: inset 0 -4px 0 var(--gold-deep); }
 
 .spinner {
   display: none; position: absolute; left: 912px; top: 492px; width: 96px; height: 96px;
-  border-radius: 50%; border: 6px solid rgba(244, 243, 255, 0.18); border-top-color: var(--accent);
+  border-radius: 50%; border: 6px solid rgba(244, 243, 255, 0.18); border-top-color: var(--gold);
   animation: spin 0.9s linear infinite; will-change: transform;
 }
 .spinner.on { display: block; }
@@ -53,21 +66,15 @@
 
 /* Short confirmations, e.g. "Subtitles off" */
 .toast {
-  position: absolute; top: 64px; left: 660px; width: 600px; text-align: center;
-  padding: 18px 28px; border-radius: 16px; background: rgba(7, 8, 10, 0.85); color: var(--cream);
-  font: 600 28px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  opacity: 0; transition: opacity 200ms ease; will-change: opacity;
+  position: absolute; top: 112px; left: 660px; width: 600px; text-align: center;
+  padding: 14px 28px; border-radius: 28px; background: var(--surface); color: var(--text);
+  font: 600 var(--fs-label)/28px var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  z-index: 30; opacity: 0; transition: opacity 160ms linear; will-change: opacity;
 }
 .toast.on { opacity: 1; }
 
 /* App-wide notice (e.g. "Orama 0.9.0 is available") */
 .notice { left: 460px; width: 1000px; z-index: 50; }
-
-/* Redesign shared component contracts (§4) */
-.btn.primary { background: var(--control); color: var(--text); }
-.btn.primary.focus { background: var(--focus); color: var(--on-focus); }
-.btn.danger { background: var(--control); color: var(--text); }
-.btn.danger.focus { background: var(--danger); color: #fff; box-shadow: none; }
 
 .badge {
   display: inline-block; height: 34px; padding: 0 12px; border-radius: var(--r-chip);
@@ -82,6 +89,11 @@
 .toggle.on { color: var(--text); }
 
 .key-hint { font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
+.key-cap {
+  display: inline-block; height: 28px; line-height: 28px; padding: 0 8px;
+  border-radius: 6px; background: var(--surface-2); color: var(--text);
+  font: 800 20px/28px var(--font); margin-right: 8px; vertical-align: 1px;
+}
 
 .status-dot {
   display: inline-block; width: 12px; height: 12px; border-radius: 50%;
@@ -100,7 +112,7 @@
 }
 
 .crumb {
-  position: absolute; left: var(--safe-x); top: 40px; z-index: 3; pointer-events: none;
+  position: absolute; left: var(--safe-x); top: 40px; z-index: 10; pointer-events: none;
   font: 600 var(--fs-label)/30px var(--font); color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1200px;
 }

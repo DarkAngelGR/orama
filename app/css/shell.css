@@ -1,67 +1,102 @@
-/* ---------- left rail ---------- */
-/* Width snaps open (a width animation is layout). Only the fade and labels
-   animate, and only opacity. */
+/* ---------- top bar (.rail.topbar) ---------- */
 
-.rail {
-  position: absolute; z-index: 4; left: 0; top: 0; width: 112px; height: 1080px;
-  padding: 64px 0 0 28px; overflow: hidden;
+.rail.topbar {
+  position: absolute; z-index: 10; left: 0; top: 0; width: 1920px; height: 96px;
 }
-.rail.open { width: 400px; }
-.rail-bg {
-  position: absolute; left: 0; top: 0; width: 400px; height: 1080px; opacity: 0;
-  background: linear-gradient(90deg, #07080a 0, #07080a 70%, rgba(7, 8, 10, 0));
-  transition: opacity 180ms ease; will-change: opacity; pointer-events: none;
+.topbar-shade {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 160px;
+  background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  pointer-events: none;
 }
-.rail.open .rail-bg { opacity: 1; }
-.rail-mark { position: relative; width: 44px; height: 44px; margin: 0 0 30px 6px; }
+.rail-mark {
+  position: absolute; left: var(--safe-x); top: 26px; width: 44px; height: 44px;
+}
 .rail-mark svg { width: 44px; height: 44px; display: block; }
 .rail-hat { position: absolute; left: 2px; top: -16px; width: 44px; height: 28px; pointer-events: none; }
 .rail-hat svg { width: 44px; height: 28px; }
-.rail-clip { height: 760px; overflow: hidden; }
-.rail-list { will-change: transform; transition: transform 200ms var(--ease); }
-.rail-row {
-  display: flex; align-items: center; height: 56px; margin-bottom: 26px;
-}
-.rail-ic {
-  position: relative; width: 56px; height: 56px; border-radius: 16px; flex: none;
-  display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.5);
-}
-.rail-ic svg { width: 30px; height: 30px; display: block; }
-.rail-dot {
-  position: absolute; right: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%;
-  background: var(--accent);
-}
-.rail-dot.bad { background: var(--danger); }
-.rail-row.on .rail-ic { background: rgba(255, 255, 255, 0.12); color: #fff; }
-.rail-row.on .rail-ic::after {
-  content: ''; position: absolute; left: 18px; bottom: -10px; width: 20px; height: 4px;
-  border-radius: 2px; background: var(--accent);   /* under the icon: the rail list clips its left edge */
-}
-.rail-row.focus .rail-ic { background: #fff; color: var(--bg); }
-.rail-label {
-  margin-left: 22px; font: 700 28px/1 var(--body); color: rgba(255, 255, 255, 0.6);
-  white-space: nowrap; opacity: 0;
-}
-.rail.open .rail-label { opacity: 1; }
-.rail-row.on .rail-label, .rail-row.focus .rail-label { color: #fff; }
-.rail-foot {
-  position: absolute; left: 28px; bottom: 60px; display: flex; align-items: center; gap: 18px;
-  opacity: 0; pointer-events: none;
-}
-.rail.open .rail-foot { opacity: 1; }
-.rail-av {
-  width: 56px; height: 56px; border-radius: 50%; background: rgba(255, 255, 255, 0.14);
-  font: 700 22px/56px var(--body); text-align: center; color: #fff; flex: none;
-}
-.rail-name { font: 700 24px/1.2 var(--body); color: #fff; }
-.rail-server { margin-top: 4px; font: 500 20px/1.2 var(--body); color: rgba(255, 255, 255, 0.55); }
 
+.topbar-tabs {
+  position: absolute; left: 160px; top: 20px; height: 56px; white-space: nowrap;
+}
+.topbar-tab {
+  display: inline-flex; align-items: center; vertical-align: top; position: relative;
+  height: 56px; padding: 0 24px; margin-right: 8px;
+  border-radius: var(--r-control);
+  font: 600 var(--fs-body)/56px var(--font); color: var(--text-2);
+  white-space: nowrap;
+}
+.topbar-tab-label {
+  display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
+}
+.topbar-tab-caret { margin-left: 6px; flex: none; }
+.topbar-tab .status-dot { margin-left: 10px; }
+.topbar-tab.cur { color: var(--text); }
+.topbar-tab.cur::after {
+  content: ''; position: absolute; left: 50%; margin-left: -12px; bottom: -10px;
+  width: 24px; height: 4px; border-radius: 2px; background: var(--gold);
+}
+.topbar-tab.focus { background: var(--focus); color: var(--on-focus); }
+.topbar-tab.cur.focus::after { background: var(--gold-deep); bottom: 6px; }
+
+.topbar-cluster {
+  position: absolute; right: var(--safe-x); top: 20px; height: 56px;
+  display: flex; align-items: center; white-space: nowrap;
+}
+.topbar-status {
+  display: inline-flex; align-items: center; height: 56px; padding: 0 20px; margin-right: 16px;
+  border-radius: 28px; background: var(--control);
+  font: 600 var(--fs-label)/56px var(--font); color: var(--text-2);
+  max-width: 260px; overflow: hidden;
+}
+.topbar-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-spin {
+  display: inline-block; width: 20px; height: 20px; border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.25); border-top-color: var(--text);
+  margin-right: 12px; flex: none; animation: spin 1s linear infinite; will-change: transform;
+}
+
+.topbar-profile {
+  display: inline-flex; align-items: center; height: 56px; padding: 8px 20px 8px 8px;
+  margin-right: 16px; border-radius: 28px; background: var(--control);
+  font: 600 var(--fs-label)/40px var(--font); color: var(--text);
+}
+.topbar-av {
+  position: relative; width: 40px; height: 40px; border-radius: 20px;
+  background: var(--surface-2); color: var(--text); text-align: center;
+  font: 800 var(--fs-micro)/40px var(--font); margin-right: 12px; overflow: hidden; flex: none;
+}
+.topbar-av img {
+  position: absolute; left: 0; top: 0; width: 40px; height: 40px; object-fit: cover;
+  opacity: 0; transition: opacity 200ms ease;
+}
+.topbar-pname { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-kids {
+  height: 28px; line-height: 28px; padding: 0 10px; margin-left: 10px;
+  border-radius: var(--r-chip); background: var(--surface-2); color: var(--text);
+  font: 700 var(--fs-label)/28px var(--font); flex: none;
+}
+.topbar-profile.focus { background: var(--focus); color: var(--on-focus); }
+.topbar-profile.focus .topbar-av { background: var(--on-focus); color: var(--focus); }
+.topbar-profile.focus .topbar-kids { background: rgba(11, 12, 14, 0.14); color: var(--on-focus); }
+
+.topbar-clock {
+  height: 56px; line-height: 56px;
+  font: 600 var(--fs-body)/56px var(--font); color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  transition: opacity 400ms linear; will-change: opacity;
+}
+.topbar-clock.idle { opacity: 0; }
+
+/* Standalone clock on pushed non-player screens (crumb + clock). */
 .clock {
-  position: absolute; z-index: 3; right: 72px; top: 56px;
-  font: 600 30px/1 var(--body); color: rgba(255, 255, 255, 0.85); font-variant-numeric: tabular-nums;
+  position: absolute; z-index: 10; right: var(--safe-x); top: 40px; pointer-events: none;
+  font: 600 var(--fs-body)/30px var(--font); color: var(--text-2); font-variant-numeric: tabular-nums;
 }
+/* Avoid duplicate legacy clock / kids badge while B migrates bar screens. */
+.screen.home > .clock, .screen.library > .clock, .screen.watchlist > .clock, .screen.search > .clock,
+.topbar ~ .clock, .topbar ~ .kids-badge { display: none; }
 
-/* ---------- top bar (kept for any leftover brand art) ---------- */
+/* ---------- leftover brand art / kids badge (non-topbar callers) ---------- */
 
 .brand { display: flex; align-items: center; flex-shrink: 0; }
 .brand-mark { width: 80px; height: 80px; display: block; }
@@ -69,10 +104,10 @@
 .brand-wordmark { width: 169px; height: 40px; display: block; }
 .brand-by {
   margin-top: 6px; padding-left: 2px;
-  font: 500 17px/1 var(--body); letter-spacing: 0.06em; color: rgba(255, 255, 255, 0.86);
+  font: 500 22px/1 var(--font); letter-spacing: 0.04em; color: var(--text-2);
 }
 
 .kids-badge {
-  height: 36px; padding: 0 14px; border-radius: 18px;
-  background: var(--accent); color: var(--bg); font: 700 18px/36px var(--body);
+  height: 36px; padding: 0 14px; border-radius: var(--r-chip);
+  background: var(--surface-2); color: var(--text); font: 700 var(--fs-label)/36px var(--font);
 }

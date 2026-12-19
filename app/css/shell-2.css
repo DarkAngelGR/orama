@@ -1,32 +1,75 @@
 .choice-picker {
-  position: absolute; z-index: 8; right: 0; top: 0; width: 760px; height: 1080px; padding: 110px 72px;
-  background: rgba(7, 8, 10, 0.96);
+  position: absolute; z-index: 20; right: 0; top: 0; width: 720px; height: 1080px;
+  padding: 96px 56px 64px;
+  background: rgba(25, 27, 31, 0.96);
+  will-change: transform;
 }
 /* Behind an open picker, the control that opened it goes back to its idle
    look, so only the picker row looks focused. */
-.picker-open .btn.focus, .picker-open .osd-pill.focus { background: rgba(255, 255, 255, 0.14); color: var(--cream); box-shadow: none; }
-.picker-open .opt.focus, .picker-open .lib-sort.focus { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.65); box-shadow: none; }
-.picker-open .opt.focus .opt-value, .picker-open .lib-sort.focus b, .picker-open .osd-pill.focus b { color: #fff; }
-.picker-open .lib-sort.on.focus { color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
-.picker-open .pill.focus { background: none; color: rgba(255, 255, 255, 0.5); box-shadow: none; }
-.picker-open .pill.current.focus { color: #fff; box-shadow: inset 0 -4px 0 var(--accent); }
+.picker-open .btn.focus, .picker-open .osd-pill.focus { background: var(--control); color: var(--text); box-shadow: none; }
+.picker-open .opt.focus, .picker-open .lib-sort.focus { background: var(--control); color: var(--text-2); box-shadow: none; }
+.picker-open .opt.focus .opt-value, .picker-open .lib-sort.focus b, .picker-open .osd-pill.focus b { color: var(--text); }
+.picker-open .lib-sort.on.focus { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
+.picker-open .pill.focus { background: none; color: var(--text-3); box-shadow: none; }
+.picker-open .pill.current.focus { color: var(--text); box-shadow: inset 0 -4px 0 var(--gold); }
+.picker-open .topbar-tab.focus { background: none; color: var(--text-2); }
+.picker-open .topbar-tab.cur.focus { color: var(--text); }
+.picker-open .topbar-tab.cur.focus::after { background: var(--gold); bottom: -10px; }
+.picker-open .topbar-profile.focus { background: var(--control); color: var(--text); }
+.picker-open .topbar-profile.focus .topbar-av { background: var(--surface-2); color: var(--text); }
+.picker-open .topbar-profile.focus .topbar-kids { background: var(--surface-2); color: var(--text); }
+.picker-open .srow.focus, .picker-open .setting.focus { background: var(--surface); color: var(--text); }
+.picker-open .srow.focus .v, .picker-open .srow.focus .srow-sub,
+.picker-open .setting.focus .setting-value, .picker-open .setting.focus .server-sub { color: var(--text-2); }
 .picker-open .ring.on, .picker-open .row.active .ring { opacity: 0; }
 .picker-open .tile.hot .tile-frame { transform: none; }
-/* The rail takes the keys: content keeps no focus look behind it. */
+
+/* The bar takes the keys: content keeps no focus look behind it. */
 .rail-open .ring.on, .rail-open .row.active .ring { opacity: 0; }
 .rail-open .tile.hot .tile-frame { transform: none; }
 .rail-open .tile-grid.hot .tile-cap, .rail-open .tile-grid.hot .tile-sub { opacity: 0; }
-.rail-open .btn.focus { background: rgba(255, 255, 255, 0.14); color: var(--cream); box-shadow: none; }
-.rail-open .lib-sort.focus { background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.65); box-shadow: none; }
-.rail-open .lib-sort.focus b { color: #fff; }
-.rail-open .lib-sort.on.focus { color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
-.search.in-input.rail-open .search-bar { box-shadow: none; }   /* must beat .search.in-input .search-bar, defined later */
-.choice-head { margin-bottom: 28px; font: 600 24px var(--body); color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; }
-.choice-list { height: 748px; overflow: hidden; }
-.choice-track { will-change: transform; transition: transform 200ms var(--ease); }
-.choice-picker .tracks-opt { height: 62px; line-height: 62px; padding: 0 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rail-open .btn.focus { background: var(--control); color: var(--text); box-shadow: none; }
+.rail-open .lib-sort.focus { background: var(--control); color: var(--text-2); box-shadow: none; }
+.rail-open .lib-sort.focus b { color: var(--text); }
+.rail-open .lib-sort.on.focus { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
+.rail-open .scat.focus { background: none; color: var(--text-2); }
+.rail-open .scat.cur.focus { background: var(--surface-2); color: var(--text); }
+.rail-open .scat.cur.focus::before { background: var(--gold); }
+.rail-open .srow.focus, .rail-open .setting.focus { background: var(--surface); color: var(--text); }
+.rail-open .srow.focus .v, .rail-open .srow.focus .srow-sub,
+.rail-open .setting.focus .setting-value, .rail-open .setting.focus .server-sub { color: var(--text-2); }
+.search.in-input.rail-open .search-bar { box-shadow: none; }
 
-.letter-picker { width: 720px; padding: 110px 72px; }
+.choice-head {
+  margin-bottom: 24px;
+  font: 700 var(--fs-micro)/28px var(--font); color: var(--text-2);
+  letter-spacing: 0.14em; text-transform: uppercase;
+}
+.choice-list { height: 836px; overflow: hidden; }
+.choice-track { will-change: transform; transition: transform var(--t-track) var(--ease); }
+
+.choice-picker .tracks-opt {
+  position: relative; height: 72px; line-height: 72px;
+  padding: 0 24px 0 56px; margin-bottom: 4px; border-radius: var(--r-control);
+  font: 600 var(--fs-body)/72px var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.choice-picker .tracks-opt.on { color: var(--text); }
+.choice-picker .tracks-opt.on::before {
+  content: '✓'; position: absolute; left: 20px; top: 0; color: var(--gold); font-weight: 800;
+}
+.choice-picker .tracks-opt.focus { background: var(--focus); color: var(--on-focus); }
+.choice-picker .tracks-opt.on.focus::before { color: var(--gold-deep); }
+.choice-picker .tracks-opt.two-line { height: 92px; padding: 12px 24px 12px 56px; line-height: 34px; }
+.choice-picker .tracks-opt.two-line::before { content: none; }
+.choice-picker .tracks-opt.two-line.on .tracks-opt-label::before {
+  content: '✓'; position: absolute; left: 20px; top: 12px; color: var(--gold); font-weight: 800;
+}
+.choice-picker .tracks-opt.two-line.on.focus .tracks-opt-label::before { color: var(--gold-deep); }
+.choice-picker .tracks-opt-detail { font: 500 var(--fs-label)/30px var(--font); color: var(--text-2); }
+.choice-picker .tracks-opt.focus .tracks-opt-detail { color: rgba(11, 12, 14, 0.72); }
+
+.letter-picker { width: 720px; padding: 96px 72px; }
 .letter-grid { width: 576px; overflow: hidden; }
 .letter-cell {
   float: left; width: 88px; height: 72px; margin: 0 8px 8px 0; border-radius: var(--r-control);
