@@ -75,8 +75,9 @@ if [ "$DEV" = 0 ] && command -v npx >/dev/null 2>&1; then
   if $ESB "$OUT/js/main.js" --bundle --splitting --format=esm --minify --keep-names --target="$ES_TARGET" \
        --chunk-names=c-[hash] --external:./dev/* --legal-comments=none --log-level=warning \
        --metafile="$ROOT/build/meta.json" --outdir="$OUT/js.min" \
-     && $ESB "$OUT/css/app.css" --minify --target="$ES_TARGET" --log-level=warning --outfile="$OUT/css/app.min.css"; then
+     && $ESB "$OUT/css/app.css" --bundle --external:*.woff2 --minify --target="$ES_TARGET" --log-level=warning --outfile="$OUT/css/app.min.css"; then
     rm -rf "$OUT/js" && mv "$OUT/js.min" "$OUT/js"
+    find "$OUT/css" -maxdepth 1 -type f -name '*.css' ! -name 'app.min.css' -delete
     mv "$OUT/css/app.min.css" "$OUT/css/app.css"
     BUNDLED=1
   else

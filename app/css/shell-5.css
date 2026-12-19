@@ -1,0 +1,30 @@
+/* ---------- Christmas (only while html.xmas, and the nodes exist) ---------- */
+.snow {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  pointer-events: none; overflow: hidden;
+}
+.snow i {
+  position: absolute; top: 0; border-radius: 50%; background: #fff;
+  will-change: transform; animation: snow-fall linear infinite;
+}
+@keyframes snow-fall {
+  from { transform: translate3d(0, -20px, 0); }
+  to { transform: translate3d(var(--dx), 1120px, 0); }
+}
+html.playing .snow, html.no-motion .snow { display: none; }
+html.fast .snow i { animation-play-state: paused; }
+.xmas-lights {
+  position: absolute; z-index: 6; left: 0; top: 0; width: 1920px; height: 22px;
+  pointer-events: none;
+}
+.xmas-lights i {
+  position: absolute; top: 6px; width: 10px; height: 10px; border-radius: 5px;
+  will-change: opacity; animation: xmas-twinkle 1.6s ease-in-out infinite;
+}
+@keyframes xmas-twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.28; }
+}
+html.no-motion .xmas-lights i { animation: none; }
+html.playing .xmas-lights { display: none; }
+html.fast .xmas-lights i { animation-play-state: paused; }

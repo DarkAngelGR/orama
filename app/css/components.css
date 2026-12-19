@@ -1,0 +1,64 @@
+.chip {
+  border: 2px solid rgba(255, 255, 255, 0.45); border-radius: 6px; padding: 0 10px;
+  font-size: 22px; line-height: 32px; color: #fff;
+}
+
+.ring {
+  position: absolute; top: 0; left: 0;
+  border: 4px solid #fff; border-radius: 18px;
+  opacity: 0; pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 120ms var(--ease), opacity 120ms ease;
+}
+.ring.on { opacity: 1; }
+
+.btn {
+  display: inline-flex; align-items: center; vertical-align: top;
+  height: 72px; padding: 0 34px; border-radius: 36px;
+  background: rgba(255, 255, 255, 0.14); color: var(--cream);
+  font: 700 26px var(--body); white-space: nowrap; margin-right: 18px;
+}
+.btn svg { width: 28px; height: 28px; margin-right: 14px; }
+.btn.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
+.btn.icon { width: 72px; padding: 0; justify-content: center; font-size: 34px; letter-spacing: 0.08em; }
+
+.opt {
+  display: inline-flex; align-items: center; vertical-align: top;
+  height: 54px; padding: 0 24px; margin-right: 14px; border-radius: 27px;
+  background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.65); font: 600 22px var(--body);
+}
+.opt svg { width: 22px; height: 22px; margin-right: 10px; flex: none; }
+.opt-name { margin-right: 10px; }
+.opt-value { color: #fff; font-weight: 700; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
+.opt.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
+.opt.focus .opt-value { color: var(--bg); }
+
+.pill {
+  display: inline-block; height: 48px; padding: 6px 18px 0; margin-right: 12px;
+  border-radius: 12px; background: none;
+  font: 700 28px/1.2 var(--body); color: rgba(255, 255, 255, 0.5);
+}
+.pill.current { color: #fff; box-shadow: inset 0 -4px 0 var(--accent); }
+/* Focus is a filled pill, so it shows on the current season too. */
+.pill.focus { color: var(--bg); background: #fff; box-shadow: 0 0 0 4px #fff; }
+.pill.current.focus { box-shadow: 0 0 0 4px #fff, inset 0 -4px 0 #8A6410; }
+
+.spinner {
+  display: none; position: absolute; left: 912px; top: 492px; width: 96px; height: 96px;
+  border-radius: 50%; border: 6px solid rgba(244, 243, 255, 0.18); border-top-color: var(--accent);
+  animation: spin 0.9s linear infinite; will-change: transform;
+}
+.spinner.on { display: block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Short confirmations, e.g. "Subtitles off" */
+.toast {
+  position: absolute; top: 64px; left: 660px; width: 600px; text-align: center;
+  padding: 18px 28px; border-radius: 16px; background: rgba(7, 8, 10, 0.85); color: var(--cream);
+  font: 600 28px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transition: opacity 200ms ease; will-change: opacity;
+}
+.toast.on { opacity: 1; }
+
+/* App-wide notice (e.g. "Orama 0.9.0 is available") */
+.notice { left: 460px; width: 1000px; z-index: 50; }

@@ -1,0 +1,21 @@
+/* ---------- search ---------- */
+
+.search-bar {
+  position: absolute; top: 64px; left: 176px; right: 72px; height: 96px; padding: 0 36px;
+  border-radius: 48px; background: rgba(244, 243, 255, 0.08);
+  display: flex; align-items: center;
+}
+.search.in-input .search-bar { box-shadow: 0 0 0 4px #fff; }
+/* A prompt has only its field, so it is always the focused control. */
+.prompt .search-bar { box-shadow: 0 0 0 4px #fff; }
+.search-icon svg { width: 40px; height: 40px; display: block; color: var(--dim); }
+.search-input {
+  flex: 1; margin-left: 22px; border: 0; outline: 0; background: transparent;
+  color: var(--cream); font: 500 38px var(--body);
+}
+.search-input::placeholder { color: rgba(244, 243, 255, 0.4); }
+.search-status { position: absolute; top: 196px; left: 176px; font: 500 26px var(--body); color: var(--dim); }
+.search-rows { position: absolute; top: 230px; left: 0; width: 1920px; bottom: 0; overflow: hidden; }
+.search .row { left: 112px; width: 1808px; }
+.search .row-clip { width: 1808px; overflow: hidden; }
+.search.rail-open .search-bar, .search.rail-open .search-rows, .search.rail-open .search-status { opacity: 0.35; }

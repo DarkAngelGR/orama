@@ -1,0 +1,76 @@
+/* Design tokens. Legacy tokens keep their values until integration.
+   --rd-bg holds the redesign #000000 until integration replaces --bg (#07080A). */
+
+:root {
+  /* legacy: remove in integration */
+  --bg: #07080A;
+  --raised: #1C1D21;
+  --accent: #F5C451;
+  --cream: #F2F2F4;
+  --dim: rgba(242, 242, 244, 0.62);
+  --faint: rgba(255, 255, 255, 0.08);
+  --display: 'Manrope', 'SamsungOneUI', sans-serif;
+  --body: 'Manrope', 'SamsungOneUI', sans-serif;
+
+  /* redesign tokens (§1) */
+  --rd-bg: #000000;
+  --surface: #191B1F;
+  --surface-2: #262A30;
+  --control: rgba(255, 255, 255, 0.14);
+  --line: rgba(255, 255, 255, 0.12);
+  --text: #F3F1EC;
+  --text-2: rgba(243, 241, 236, 0.74);
+  --text-3: rgba(243, 241, 236, 0.56);
+  --focus: #FFFFFF;
+  --on-focus: #0B0C0E;
+  --moat: rgba(0, 0, 0, 0.62);
+  --gold: #F5C451;
+  --gold-ink: #1A1406;
+  --gold-deep: #8A6410;
+  --ok: #6FD3B0;
+  --warn: #FFA94D;
+  --danger: #FF5C72;
+  --font: 'Manrope', 'SamsungOneUI', sans-serif;
+  --fs-display: 80px;
+  --fs-h1: 56px;
+  --fs-h2: 44px;
+  --fs-h3: 30px;
+  --fs-body-l: 28px;
+  --fs-body: 26px;
+  --fs-label: 22px;
+  --fs-micro: 20px;
+  --sp-1: 8px;
+  --sp-2: 12px;
+  --sp-3: 16px;
+  --sp-4: 24px;
+  --sp-5: 32px;
+  --sp-6: 48px;
+  --sp-7: 64px;
+  --sp-8: 96px;
+  --safe-x: 80px;
+  --bar-h: 96px;
+  --tile-gap: 32px;
+  --r-tile: 12px;
+  --r-control: 16px;
+  --r-chip: 10px;
+  --r-card: 20px;
+  --ring-w: 4px;
+  --ring-out: 8px;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-even: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --t-ring: 120ms;
+  --t-track: 240ms;
+  --t-track-fast: 100ms;
+  --t-sheet-in: 200ms;
+  --t-sheet-out: 160ms;
+  --t-screen: 180ms;
+  --t-art: 320ms;
+  --art-rest: 250ms;
+}
+
+/* Christmas replaces the gold accent. The focus ring stays white. */
+html.xmas {
+  --accent: #E5484D; /* legacy: remove in integration */
+  --gold: #E5484D;
+  --pine: #2F9E6B;
+}

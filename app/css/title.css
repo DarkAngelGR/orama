@@ -1,0 +1,16 @@
+.detail-art {
+  left: 0; top: 0; width: 1920px; height: 1080px;
+  transition: opacity 400ms ease; will-change: opacity;
+}
+.detail-art .hero-fade {
+  background: linear-gradient(90deg, #07080a 0, rgba(7, 8, 10, 0.9) 38%, rgba(7, 8, 10, 0.2) 70%),
+    linear-gradient(0deg, #07080a 0, rgba(7, 8, 10, 0.95) 40%, rgba(7, 8, 10, 0) 70%);
+}
+.detail.shifted .detail-art { opacity: 0.55; }
+/* Scrolled down: the title sliding off the top fades out instead of being cut by the screen edge. */
+.detail::after {
+  content: ''; position: absolute; left: 0; top: 0; width: 1920px; height: 200px; pointer-events: none;
+  background: linear-gradient(180deg, #07080a 35%, rgba(7, 8, 10, 0));
+  opacity: 0; transition: opacity 250ms ease;
+}
+.detail.shifted::after { opacity: 1; }

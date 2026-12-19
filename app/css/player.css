@@ -1,0 +1,189 @@
+/* ---------- player ---------- */
+
+.player { background: transparent; }
+.player-stage, .av-object { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; }
+
+.osd { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; opacity: 0; transition: opacity 250ms ease; will-change: opacity; }
+.osd-on .osd { opacity: 1; }
+html.fast .osd, html.no-motion .osd { transition: none; }
+.osd-top {
+  position: absolute; top: 0; left: 0; width: 1920px; height: 260px; padding: 56px 96px 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.62), transparent);
+}
+.osd-logo { display: none; max-width: 520px; max-height: 84px; object-fit: contain; object-position: left center; }
+.osd-title { max-width: 1100px; font: 800 48px/1.05 var(--display); letter-spacing: -0.03em; }
+.osd-sub { margin-top: 10px; max-width: 1100px; font: 500 26px var(--body); color: var(--dim); }
+.osd-when {
+  position: absolute; right: 96px; top: 68px; font: 600 28px/1 var(--body);
+  color: rgba(255, 255, 255, 0.85); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.osd-bottom {
+  position: absolute; bottom: 0; left: 0; width: 1920px; height: 480px;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.5) 46%, transparent);
+}
+/* 1728px matches OSD_BAR_W in player.js */
+.osd-bar { position: absolute; left: 96px; width: 1728px; bottom: 210px; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.22); }
+.osd-chapters { position: absolute; left: 0; top: 0; width: 1728px; height: 10px; }
+.osd-chap { position: absolute; left: 0; top: -6px; width: 3px; height: 22px; background: rgba(255, 255, 255, 0.75); }
+.osd-fill {
+  position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+  border-radius: 5px; background: var(--accent); transform-origin: 0 0; will-change: transform;
+}
+.osd-knob {
+  position: absolute; left: -13px; top: -8px; width: 26px; height: 26px; border-radius: 13px;
+  background: #fff; will-change: transform;
+}
+.osd-seek {
+  display: none; position: absolute; bottom: 40px; left: 13px;
+  transform: translateX(-50%); padding: 4px 12px; border-radius: 8px;
+  background: #fff; color: var(--bg); font: 700 24px var(--body); white-space: nowrap;
+}
+.seeking .osd-seek { display: block; }
+/* Preview picture of the seek target, above the time label */
+.osd-thumb {
+  display: none; position: absolute; left: 0; bottom: 300px; width: 320px; height: 180px;
+  border-radius: 10px; overflow: hidden; background: #000;
+  box-shadow: 0 0 0 3px #fff; will-change: transform;
+}
+.osd-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.osd-sprite { display: none; width: 100%; height: 100%; background-repeat: no-repeat; }
+.osd-thumb.sprite img { display: none; }
+.osd-thumb.sprite .osd-sprite { display: block; }
+.seeking .osd-thumb.has { display: block; }
+.osd-times {
+  position: absolute; left: 96px; width: 1728px; bottom: 164px;
+  display: flex; justify-content: space-between; align-items: baseline;
+  font: 600 24px/1 var(--body); color: rgba(255, 255, 255, 0.8);
+}
+.osd-now, .osd-left { flex: none; font-variant-numeric: tabular-nums; }
+.osd-info {
+  flex: 1; padding: 0 24px; text-align: center; color: rgba(255, 255, 255, 0.8);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.osd-actions {
+  position: absolute; left: 96px; right: 360px; bottom: 48px; height: 64px;
+  white-space: nowrap;
+}
+.osd-pp { height: 64px; margin-right: 14px; padding: 0 26px; font-size: 24px; }
+.osd-pp svg { width: 26px; height: 26px; }
+.osd-pill {
+  display: inline-flex; align-items: center; vertical-align: top; height: 64px; margin-right: 12px;
+  padding: 0 22px; border-radius: 32px; background: rgba(255, 255, 255, 0.14); color: #fff;
+  font: 600 22px/1 var(--body); white-space: nowrap;
+}
+.osd-pill b {
+  display: inline-block; max-width: 200px; margin-left: 10px; overflow: hidden;
+  text-overflow: ellipsis; font-weight: 700;
+}
+.osd-pill.focus { background: #fff; color: var(--bg); box-shadow: 0 0 0 4px #fff; }
+.osd-pill.focus b { color: var(--bg); }
+.osd-ep { width: 64px; padding: 0; justify-content: center; }
+.osd-ep svg { width: 26px; height: 26px; }
+.osd-ep + .osd-pp { margin-left: 2px; }
+.osd-actions.has-ep .osd-pill b { max-width: 110px; }
+
+.pause-big {
+  position: absolute; left: 880px; top: 380px; width: 160px; height: 160px; padding: 36px;
+  border-radius: 80px; background: rgba(7, 8, 10, 0.6); color: var(--cream);
+  opacity: 0; transition: opacity 200ms ease; will-change: opacity;
+}
+.pause-big svg { width: 88px; height: 88px; display: block; }
+.paused .pause-big { opacity: 1; }
+/* The time of day, top right while paused */
+.pause-clock {
+  position: absolute; z-index: 3; top: 52px; right: 96px; font: 600 64px/1 var(--display); letter-spacing: -0.02em;
+  color: var(--cream); text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6); font-variant-numeric: tabular-nums;
+  opacity: 0; transition: opacity 200ms ease; will-change: opacity;
+}
+.paused .pause-clock { opacity: 1; }
+/* The small OSD clock takes this corner while the controls are up. */
+.osd-on .pause-clock { opacity: 0; }
+.paused .together-chip { top: 140px; }
+.osd-on .together-chip { top: 124px; }
+
+.subs {
+  position: absolute; left: 160px; right: 160px; bottom: 90px;
+  text-align: center; white-space: pre-line;
+  font: 600 46px/1.25 var(--body); color: #fff;
+  text-shadow: 0 2px 6px #000, 0 0 3px #000, 0 0 3px #000;
+}
+.osd-on .subs { bottom: 500px; }
+/* Translated signs (anime) sit at the top, clear of the OSD title */
+.subs.subs-top, .osd-on .subs.subs-top { top: 70px; bottom: auto; }
+.osd-on .subs.subs-top { top: 290px; }
+/* Subtitle size / background (Settings), as classes on <html> */
+html.subs-s .subs { font-size: 38px; }
+html.subs-l .subs { font-size: 56px; }
+html.subs-xl .subs { font-size: 68px; }
+html.subs-c-lgrey .subs { color: #d9d9d9; }
+html.subs-c-grey .subs { color: #b0b0b0; }
+html.subs-c-yellow .subs { color: #ffe14d; }
+/* HDR video is much brighter: tone the text and controls down */
+.player.hdr .subs { opacity: 0.8; }
+.player.hdr.osd-on .osd { opacity: 0.85; }
+html.subs-bg .subs-text {
+  padding: 2px 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.72); text-shadow: none;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.subs-text:empty { display: none; }
+
+/* Skip intro / credits: takes OK while visible, and while the pill row is not focused. */
+.skip {
+  position: absolute; z-index: 4; right: 96px; bottom: 48px; height: 64px; padding: 0 28px; border-radius: 32px;
+  background: var(--accent); color: var(--bg); font: 700 24px/64px var(--body); white-space: nowrap;
+}
+/* A focused OSD button takes OK, so Skip steps back meanwhile. */
+.skip.idle { opacity: 0.45; }
+/* Paused, seeking, a picker or the sleep card: OK does something else, so Skip steps back too. */
+.player.paused .skip, .player.seeking .skip, .player.picker-open .skip, .player.guarded .skip { opacity: 0.45; }
+
+.tracks {
+  position: absolute; z-index: 6; right: 0; top: 0; width: 1320px; height: 1080px;
+  padding: 110px 72px; display: flex;
+  background: rgba(7, 8, 10, 0.94);
+}
+.tracks.tracks-4 { width: 1640px; }
+.tracks.tracks-5 { width: 1860px; padding-left: 36px; padding-right: 24px; }
+.tracks.tracks-5 .tracks-col { margin-right: 16px; }
+.tracks.tracks-6 { width: 1920px; padding-left: 24px; padding-right: 16px; }
+.tracks.tracks-6 .tracks-col { margin-right: 10px; }
+.tracks.tracks-6 .tracks-opt { padding-left: 12px; padding-right: 12px; font-size: 22px; }
+.tracks-col { flex: 1; margin-right: 32px; overflow: hidden; }
+.tracks-head { display: flex; align-items: center; margin-bottom: 24px; font: 600 24px var(--body); color: var(--dim); letter-spacing: 0.08em; text-transform: uppercase; }
+.tracks-head svg { width: 30px; height: 30px; margin-right: 12px; }
+.tracks-list { position: relative; height: 748px; overflow: hidden; }
+.tracks-list.more-down { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 90px), transparent); }
+.tracks-list.more-up { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 90px); }
+.tracks-list.more-up.more-down { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 90px, #000 calc(100% - 90px), transparent); }
+.tracks-track { position: absolute; left: 0; right: 0; top: 0; }
+.tracks-opt {
+  height: 62px; line-height: 30px;
+  padding: 16px 22px; margin-bottom: 6px; border-radius: 14px;
+  font: 500 25px var(--body); color: rgba(244, 243, 255, 0.75);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.tracks-opt.on { color: var(--cream); }
+.tracks-opt.on::before { content: '✓  '; color: var(--accent); }
+.tracks-opt.focus { background: var(--cream); color: var(--bg); }
+/* The ✓ of the current choice stays readable on the focused row. */
+.tracks-opt.on.focus::before, .tracks-opt.on.focus .tracks-opt-label::before { color: #8A6410; }
+/* A version: what it is on top, its codec, audio and size underneath. */
+.tracks-opt.two-line, .choice-picker .tracks-opt.two-line { padding: 4px 22px 0; line-height: 32px; }
+.tracks-opt.two-line::before { content: none; }
+.tracks-opt-label, .tracks-opt-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tracks-opt.on .tracks-opt-label::before { content: '✓  '; color: var(--accent); }
+.tracks-opt-detail { font-size: 19px; line-height: 24px; opacity: 0.7; }
+
+.upnext {
+  position: absolute; right: 96px; bottom: 120px; width: 660px; padding: 34px 40px;
+  border-radius: 22px; background: var(--raised); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.upnext-label { font: 700 22px var(--body); color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; }
+.upnext-title { margin: 12px 0; font: 600 40px/1.1 var(--display); letter-spacing: -0.015em; }
+.upnext-hint { font: 500 28px/1 var(--body); color: var(--dim); }
+.upnext .opt { display: flex; margin: 16px 0 0; }
+
+.player-error {
+  position: absolute; left: 360px; right: 360px; top: 470px; padding: 40px;
+  border-radius: 22px; background: var(--raised); text-align: center; font: 500 30px var(--body);
+}

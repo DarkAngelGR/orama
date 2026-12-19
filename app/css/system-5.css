@@ -1,0 +1,66 @@
+/* ---------- server (MediaDash) ---------- */
+
+.server-head { position: absolute; left: 160px; top: 156px; width: 1560px; }
+.server-eye {
+  height: 28px; font: 700 22px/28px var(--body); letter-spacing: 0.18em;
+  color: var(--accent); text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.server-title {
+  margin-top: 10px; font: 800 72px/1.05 var(--display); letter-spacing: -0.04em; color: var(--cream);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.server-title.bad { color: var(--danger); }
+.server-title.warn { color: var(--accent); }
+.server-meta {
+  margin-top: 16px; height: 32px; font: 600 24px/32px var(--body);
+  color: rgba(255, 255, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.server-meta.stale { color: rgba(255, 255, 255, 0.38); }
+.server-clip { position: absolute; left: 160px; top: 336px; width: 1560px; height: 720px; overflow: hidden; }
+.server-track { display: flex; flex-direction: column; will-change: transform; transition: transform 220ms var(--ease); }
+.server-clip .setting { margin-bottom: 12px; transition: opacity 140ms ease; }
+.server-clip .setting.busy { opacity: 0.45; }
+.server-clip .setting.server-tall { height: 112px; }
+.server-sec {
+  height: 40px; padding: 12px 36px 0; font: 700 18px/28px var(--body);
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent);
+}
+.server-sec.sub { height: 36px; padding-top: 8px; color: var(--dim); letter-spacing: 0.12em; }
+.server-copy { min-width: 0; flex: 1; }
+.server-line { display: flex; align-items: center; min-width: 0; flex: 1; }
+.server-copy .setting-label, .server-line .setting-label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.server-line .setting-label { flex: 1; }
+.server-sub {
+  margin-top: 6px; font: 500 20px/1.2 var(--body); color: var(--dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.setting.focus .server-sub { color: rgba(7, 8, 10, 0.65); }
+.server-clip .setting-value { flex: none; margin-left: 24px; max-width: 720px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.server-dot {
+  width: 14px; height: 14px; margin-right: 16px; border-radius: 50%; flex: none;
+  background: rgba(255, 255, 255, 0.4);
+}
+.server-dot.ok, .server-dot.idle, .server-dot.active { background: rgba(255, 255, 255, 0.88); }
+.server-dot.warn, .server-dot.updating { background: var(--accent); }
+.server-dot.error, .server-dot.down { background: var(--danger); }
+.setting.focus .server-dot { background: rgba(7, 8, 10, 0.45); }
+.setting.focus .server-dot.ok, .setting.focus .server-dot.idle, .setting.focus .server-dot.active { background: var(--bg); }
+.setting.focus .server-dot.warn, .setting.focus .server-dot.updating { background: #8A6410; }
+.setting.focus .server-dot.error, .setting.focus .server-dot.down { background: var(--danger); }
+.server-chip {
+  flex: none; height: 36px; margin-left: 24px; padding: 0 14px; border-radius: 18px;
+  font: 700 16px/36px var(--body); letter-spacing: 0.08em; text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.12); color: var(--cream);
+}
+.server-chip.bad { background: var(--danger); color: #fff; }
+.server-chip.warn { background: var(--accent); color: #1a1408; }
+.setting.focus .server-chip { background: rgba(7, 8, 10, 0.12); color: var(--bg); }
+.setting.focus .server-chip.bad { background: var(--danger); color: #fff; }
+.setting.focus .server-chip.warn { background: #8A6410; color: #fff; }
+.server-bar { height: 8px; margin-top: 14px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.server-fill { display: block; height: 8px; background: var(--accent); }
+.setting.focus .server-bar { background: rgba(7, 8, 10, 0.12); }
+.setting.focus .server-fill { background: var(--bg); }
