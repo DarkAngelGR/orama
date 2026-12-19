@@ -115,10 +115,11 @@ never take focus. Held keys never queue work (input.js unchanged).
 
 ## 3. Screens
 **Home** (B) — no hero buttons.
-- Start on the first Continue Watching tile, or the first available row if CW is absent. OK resumes
-  on fresh installs. The "OK on Continue Watching" setting stays; existing installs keep their prior
-  effective value (`cwOpens()` maps unset to page today, so the first redesign run writes `'page'`
-  when unset on an install that already has a session). The OK hint is generated from the tile's
+- Start on the first Continue Watching tile, or the first available row if CW is absent. Keep the
+  "OK on Continue Watching" setting. On the first redesign launch, before new sign-in or setup
+  writes, preserve an explicit saved choice. If the choice is unset and Orama data from a prior
+  launch exists, save Open the page, including for signed-out upgrades. With empty storage, default
+  to Resume. Record migration completion and save both choices explicitly when changed. The OK hint is generated from the tile's
   actual action, including Join, scheduled, request and download tiles **[Cx]**.
 - Hold OK (TileMenu) on eligible titles gains Play/Resume alongside its existing actions, including
   From the start and Remove from Continue Watching. Play key, cached hub order and gates unchanged.
@@ -133,8 +134,9 @@ never take focus. Held keys never queue work (input.js unchanged).
   (gold bar in the frame; "S3 · E4 · 18m left" in the caption's sub-line); other hubs `land`
   360×202 or `poster` 220×330 per hub type. Every tile has a caption **[Cx, settled]**: title
   `--fs-label`/600 `--text` 1 line + sub `--fs-label`/500 `--text-2` 1 line; caption + gap = 74
-  (10 + 64), then 68 from caption end to the next row's frames (heading 52 above them). The next
-  row's title + ≥120 px of its art peek above y=1080.
+  (10 + 64), then 68 from caption end to the next row's frames (heading 52 above them). Where
+  another row exists, show its heading and the art that fits above y=1080: 193 px below the next
+  frame's top after a wide row, 216 px after a landscape row, 88 px after a poster row.
 - All rows/gates unchanged: Watch Together (Plex + SyncPlay), Downloading, Requests, Coming up,
   Recently added, server hubs, Discover, For you (More like this / Not for me), Worth requesting.
   Update notice via `notice()`.
@@ -163,8 +165,9 @@ never take focus. Held keys never queue work (input.js unchanged).
 - Left column x=80, w=960: micro eyebrow (type · collection, or "Show · S1 E3") y=120 · logo max
   640×140 or display title ≤2 lines (box 164..324) · meta y=340 (+ IMDb/RT/TMDB chips) · credits
   `--fs-label` y=388 (director · 3 cast) · body-l summary 3 lines y=436 · resume bar 8 px + "48m
-  left" y=566 · actions y=626, 72 high: **Play/Resume · From the start · Trailer · ⋯** (max 4 [Cl];
-  From the start only for an in-progress target, else in ⋯). ⋯ keeps every existing action: Mark
+  left" y=566 · actions y=626, 72 high: **Play/Resume · From the start · Trailer · ⋯** (at most four
+  header actions [Cl]; when the resolved target is in progress, offer From the start in the header,
+  or in ⋯ if the header is full — movies and resolved episodes, including on show/season pages). ⋯ keeps every existing action: Mark
   (un)watched, Mark season, Go to show, Watch together, More info, Delete (owner, not kids, via Confirm).
 - **How it plays on this TV** card [Ag, settled]: x=1184, y=280, 656×520, `--surface`, `--r-card`,
   padding 32. Micro title, then 4 rows 72 high: Version · Quality · Audio · Subtitles, for every
@@ -174,7 +177,9 @@ never take focus. Held keys never queue work (input.js unchanged).
   (Bazarr)… when configured); remembered version/audio/subtitles unchanged.
 - Card footer [Cx]: derived from `playbackMode()` and known inputs only: "Expected: Direct play"
   (`--ok`) or "Expected: Conversion needed" (`--warn`), else "Checking…" (`--text-2`) while inputs
-  are incomplete. Force direct play, when set, is named. A conversion reason is shown only when those
+  are incomplete. When Force direct play is on, explain that it favors the original file despite compatibility
+  checks. If a quality cap or Dolby Vision without a fallback still requires conversion, show that
+  reason when confirmed by the inputs. A conversion reason is shown only when those
   inputs support it. Direct Stream and conversion details belong to the player. Never gold.
 - D-pad [Cx]: Left/Right across actions; Right from the last action → first actionable card row;
   Up/Down in card; Left → the invoking action. Down from actions or the last actionable row → first
@@ -194,7 +199,9 @@ Trailer · ⋯**; card shows the same four rows for the resolved episode.
   288×162 (+ 5 px gold progress) · "5 · The Lantern" h3 1 line · meta `--fs-label` "48m · ★ 8.9 ·
   12m left" or ✓ · summary 2 lines `--fs-label` `--text-2` (fixed height). Focus = ring around the
   card; ring moves vertically.
-- D-pad [Cx]: Down from actions or the last actionable card row → Episodes. Up/Down in seasons moves
+- D-pad [Cx]: Right from the last action enters the first actionable card row. Left from the card
+  restores the invoking action. Down from actions or the last actionable card row enters the first
+  available body zone (Episodes, Cast, then Extras), skipping absent zones. Up/Down in seasons moves
   focus; the list follows after 200 ms rest. Right → that season's remembered episode (first
   unwatched by default); Left → the selected season. Up from the first season/episode → header
   opener. Down past the last episode → Cast → Extras (as `detail.js` has them). OK on episode =
@@ -350,7 +357,8 @@ ring *placement* (each area's screen file).
   paintServer,syncServer,destroy}`. Rail owns its internal Libraries `Picker` and `.rail-open`,
   keeps `isOpen()` true while its picker is open, returns `'closed'` from `onKey` only when content
   regains ownership, and calls `onActivate({id:'section', section})`. A mounts Rail in `settings.js`
-  and `server.js`; B removes Rail from `browse.js` (crumb instead).
+  and `server.js` and populates both Libraries pickers from the active server via `setSections`.
+  B removes Rail from `browse.js` (crumb instead).
 - `nav.activateRail(n)` gets the single-destination / reselect / lazy-resolve rules (§2); callers
   don't change.
 - Crumbs: `router.push`/`pushAsync` capture the initiating screen's `crumb` string as `screen.from`;
@@ -411,3 +419,5 @@ on the integration branch before merge and checks the images plus focus assertio
 | Ag 4 (non-blocking) | Applied | §3 Detail; body rows follow `detail.js` (no "More like this"); long season list scrolls |
 | Ag 5 (non-blocking) | Applied | Library 216×324 + `captionH` (clip from x=70, not 72, for the 10 px ring allowance); Search field ring; Timing gate + empty pills; Server gating/offline rows |
 | Mock | Updated | neutral badges ≥22 px, neutral Skip, Search field ring, library 216×324 grid, 28 px letters, "Expected: Conversion needed", "Direct Play" chip |
+
+Final confirm: Antigravity APPROVE FINAL; Codex's six final replacements (signoff-codex-final.md) applied verbatim — all three signed off.
