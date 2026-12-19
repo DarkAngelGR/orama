@@ -13,27 +13,35 @@ import * as downloads from '../plex/downloads.js';
 import * as requests from '../plex/requests.js';
 import { warn, log, error } from '../util/log.js';
 import * as router from '../router.js';
-import { openItem } from '../nav.js';
+import { openItem, playItem } from '../nav.js';
 import { enabled as kidsOn } from '../util/kids.js';
+import { apertureImage } from '../ui/images.js';
+import { mountCrumb, mountClock } from '../ui/rail.js';
+import { showLogo } from '../ui/logo.js';
 
 export function CatalogScreen(initial) {
   const el = h('div', 'screen detail catalog');
   const ambience = useAmbience();
-  const art = new HeroArt(el, 'hero-art detail-art');
-  const body = h('div', 'detail-body', el);
-  const badge = h('div', 'catalog-badge', body);
-  badge.textContent = 'Not on your server';
-  const title = h('h1', 'detail-title', body);
-  const sub = h('div', 'detail-sub', body);
-  const meta = h('div', 'detail-meta', body);
-  const tags = h('div', 'detail-tags', body);
-  const summary = h('p', 'detail-summary', body);
-  const buttonsEl = h('div', 'detail-buttons', body);
-  const note = h('div', 'catalog-note', body);
-  // Live download progress once Sonarr/Radarr have it (via watchlist-sync).
-  const dl = h('div', 'catalog-dl', body);
+  const art = new HeroArt(el, { mode: 'aperture' });
+  const crumb = mountCrumb(el);
+  const stopClock = mountClock(el);
+  const body = h('div', 'title-head catalog-head', el);
+  const badge = h('div', 'catalog-eyebrow', body);
+  badge.textContent = initial.type === 'show' ? 'Series' : 'Film';
+  const name = h('div', 'catalog-name', body);
+  const logo = h('img', 'catalog-logo', name);
+  const title = h('h1', 'catalog-title', name);
+  const meta = h('div', 'catalog-meta', body);
+  const tags = h('div', 'catalog-tags', body);
+  const summary = h('p', 'catalog-summary', body);
+  const buttonsEl = h('div', 'catalog-actions', body);
+  const note = h('div', 'catalog-feedback', body);
+  const card = h('aside', 'catalog-card', el);
+  h('h2', '', card).textContent = 'Availability';
+  const availability = h('div', 'catalog-availability', card);
+  const dl = h('div', 'catalog-dl', card);
   const dlText = h('div', 'catalog-dl-text', dl);
-  const dlBar = h('div', 'catalog-dl-bar', dl);
+  const dlBar = h('div', 'bar catalog-dl-bar', dl);
   const dlFill = h('i', '', dlBar);
   let wasDownloading = false;
 
@@ -43,6 +51,10 @@ export function CatalogScreen(initial) {
   let buttons = [];
   let buttonIndex = 0;
   let alive = true;
+  let visible = false;
+  let trailer = null;
+  let trailerOwner = null;
+  let loadGen = 0;
   let checked = null;
   let canSearch = false;
   let unsubRequests;
@@ -52,15 +64,14 @@ export function CatalogScreen(initial) {
 
   function renderInfo() {
     setText(title, item.title);
-    setText(sub, item.tagline || (item.type === 'show' ? 'TV series' : ''));
+    if (visible) art.set(apertureImage(session.server, item.art));
+    showLogo(logo, title, item, path => item.Image && session.server ? session.server.image(path, 640, 140, { format: 'png' }) : '');
     setText(meta, metaLine(item));
     const genres = (item.Genre || []).slice(0, 3).map(g => g.tag);
     const people = (item.Director || []).slice(0, 1).map(d => 'Directed by ' + d.tag)
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(tags, genres.concat(people).join('   ·   '));
     setText(summary, item.summary || '');
-    // Plex resizes catalog art like its own (the transcoder takes outside URLs).
-    art.set(item.art ? session.server.image(item.art, 1920, 1080) : '');
     ambience.set(null);
   }
 
@@ -71,14 +82,14 @@ export function CatalogScreen(initial) {
 
   function renderButtons() {
     // Buttons can appear late (Trailer, availability): stay on the same button, not index.
-    const keep = buttons[buttonIndex] && buttons[buttonIndex].el.textContent;
+    const keep = buttons[buttonIndex] && buttons[buttonIndex].key;
     buttonsEl.innerHTML = '';
     buttons = [];
-    const add = (icon, label, run) => {
+    const add = (icon, label, run, key = 'acquire') => {
       const b = h('div', 'btn', buttonsEl);
       b.innerHTML = icon;
       h('span', '', b).textContent = label;
-      buttons.push({ el: b, run });
+      buttons.push({ el: b, run, key });
     };
     const record = arr && requests.tracked(item);
     const playable = playableItem(record);
@@ -92,7 +103,7 @@ export function CatalogScreen(initial) {
           add(icons.download, 'Request', () => requestIt(false));
         }
         if (item.missingFiles && canSearch && (!active || active.estimated) && !downloads.unavailable(item.type)) {
-          add(icons.download, 'Search again', () => requestIt(true));
+          add(icons.download, 'Search again', () => requestIt(true), 'search-again');
         }
         if (!buttons.length) add(icons.check, item.arrStatus === 'have' ? 'Waiting for library'
           : item.arrStatus === 'none' ? 'Check again' : 'Requested', load);
@@ -102,8 +113,9 @@ export function CatalogScreen(initial) {
     }
     else if (!locked && listed) add(icons.check, 'On your Watchlist  ·  Remove', remove);
     else if (!locked) add(icons.download, 'Add to Watchlist', addIt);
-    add(icons.info, 'More info', openInfo);
-    const kept = keep ? buttons.findIndex(b => b.el.textContent === keep) : -1;
+    if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }), 'trailer');
+    add(icons.info, 'More info', openInfo, 'info');
+    const kept = keep ? buttons.findIndex(b => b.key === keep) : -1;
     if (kept >= 0) buttonIndex = kept;
     buttonIndex = Math.min(buttonIndex, buttons.length - 1);
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', i === buttonIndex));
@@ -122,6 +134,7 @@ export function CatalogScreen(initial) {
       await discover.addToWatchlist(id);
       if (!alive) return;
       listed = true;
+      showDownload();
       log('watchlist add', item.title);
       setText(note, 'Added to your Watchlist.');
       await nudge();
@@ -188,6 +201,7 @@ export function CatalogScreen(initial) {
       await discover.removeFromWatchlist(id);
       if (!alive) return;
       listed = false;
+      showDownload();
       // watchlist-sync never deletes on removal (see its README).
       setText(note, 'Removed from your Watchlist. Anything already sent to Sonarr/Radarr stays there.');
     } catch (e) {
@@ -199,13 +213,29 @@ export function CatalogScreen(initial) {
     }
   }
 
+  async function loadTrailer(playable) {
+    const key = playable && !kidsOn() ? playable.ratingKey : null;
+    if (key === trailerOwner) return;
+    trailerOwner = key;
+    trailer = null;
+    if (!key || !session.server || !session.server.extras) return;
+    try {
+      const extras = await session.server.extras(key);
+      if (!alive || playable.ratingKey !== trailerOwner) return;
+      trailer = extras.find(it => it.subtype === 'trailer' || Number(it.extraType) === 1) || null;
+      renderButtons();
+    } catch (e) { /* Extras aren't available for every title. */ }
+  }
+
   async function load() {
+    const gen = ++loadGen;
     if (arr) {
       const [result, capabilities] = await Promise.all([
-        requests.inspectRequest(item, { fresh: true }),
+        requests.inspectRequest(item, { fresh: true }).catch(e => { warn('availability failed', e.message); return null; }),
         watchlist.info().catch(() => null),
       ]);
-      if (!alive) return;
+      if (!alive || gen !== loadGen) return;
+      if (!result) { setText(availability, 'Availability unavailable'); return; }
       checked = result;
       canSearch = !!(capabilities && capabilities.search_again);
       if (result.source) { item = Object.assign({}, item, result.source); renderInfo(); }
@@ -219,7 +249,7 @@ export function CatalogScreen(initial) {
       discover.item(id).catch(e => { warn('catalog item failed', e.message); return null; }),
       discover.onWatchlist(id).catch(e => { warn('watchlist state failed', e.message); return false; }),
     ]);
-    if (!alive) return;
+    if (!alive || gen !== loadGen) return;
     if (full) { item = Object.assign({}, initial, full); renderInfo(); showDownload(); }
     listed = state;
     renderButtons();
@@ -231,7 +261,13 @@ export function CatalogScreen(initial) {
     const d = downloads.find(item) || (record && record.state && record.state.queue);
     if (arr) {
       const playable = playableItem(record);
-      setText(badge, playable ? 'In your library' : 'Library availability');
+      const label = playable ? 'Ready'
+        : d && d.status === 'downloading' ? downloads.describe(d)
+        : record || item.arrStatus === 'requested' ? 'Requested'
+        : !checked ? 'Checking…'
+        : checked.availability.status === 'unknown' ? 'Availability unconfirmed' : 'Not available';
+      setText(availability, label);
+      loadTrailer(playable);
       renderButtons();
       if (record || d || checked) {
         const status = record ? requests.describeRequest(record, d)
@@ -240,7 +276,7 @@ export function CatalogScreen(initial) {
           : item.arrStatus === 'have' ? 'Importing · waiting for your library'
           : item.arrStatus === 'requested' ? 'Waiting for files'
           : !checked.source || checked.availability.status === 'unknown' ? 'Library availability unconfirmed' : '';
-        setText(dlText, status);
+        setText(dlText, status === label || label === 'Availability unconfirmed' ? '' : status);
         toggleClass(dl, 'on', !!status);
         const progress = d && ['downloading', 'paused', 'stalled'].includes(d.status) ? (d.progress || 0) / 100 : 0;
         toggleClass(dlBar, 'on', progress > 0);
@@ -249,9 +285,10 @@ export function CatalogScreen(initial) {
       }
       return;
     }
+    setText(availability, d ? downloads.describe(d) : listed ? 'On Watchlist' : listed == null ? 'Checking…' : 'Not available');
     if (d) {
       wasDownloading = true;
-      setText(dlText, downloads.describe(d));
+      setText(dlText, '');
       const p = d.status === 'downloading' || d.status === 'paused' || d.status === 'stalled' ? (d.progress || 0) / 100 : 0;
       toggleClass(dlBar, 'on', p > 0);
       setTransform(dlFill, 'scaleX(' + Math.max(0.01, p).toFixed(3) + ')');
@@ -278,11 +315,18 @@ export function CatalogScreen(initial) {
   return {
     el,
     name: 'catalog',
-    onShow() {
-      ambience.set(null);
+    get crumb() { return item.title; },
+    onShow(screen) {
+      visible = true;
+      crumb.set(screen.from);
+      renderInfo();
       if (arr && !unsubRequests) unsubRequests = requests.subscribeRequests(showDownload, item);
     },
-    onHide() { if (unsubRequests) { unsubRequests(); unsubRequests = null; } },
+    onHide() {
+      visible = false;
+      art.clear();
+      if (unsubRequests) { unsubRequests(); unsubRequests = null; }
+    },
     onKey(action) {
       if (action === 'left') { buttonIndex = Math.max(0, buttonIndex - 1); renderButtons(); return true; }
       if (action === 'right') { buttonIndex = Math.min(buttons.length - 1, buttonIndex + 1); renderButtons(); return true; }
@@ -291,6 +335,6 @@ export function CatalogScreen(initial) {
       if (action === 'up' || action === 'down') return true;
       return false;
     },
-    destroy() { alive = false; unsubDownloads(); if (unsubRequests) unsubRequests(); },
+    destroy() { alive = false; art.clear(); stopClock(); unsubDownloads(); if (unsubRequests) unsubRequests(); },
   };
 }

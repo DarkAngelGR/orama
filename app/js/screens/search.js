@@ -1,32 +1,36 @@
 // Search across the server. Focusing the input brings up the TV keyboard
 // (Samsung IME or the webOS virtual keyboard); results update as you type.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
-import { Rail } from '../ui/rail.js';
+import { Rail, mountClock } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail } from '../nav.js';
 import { Row } from '../ui/row.js';
 import { session, isJellyfin } from '../session.js';
-import { openItem, playItem, openCatalog } from '../nav.js';
+import { openItem, playItem, openCatalog, openPerson } from '../nav.js';
 import * as discover from '../plex/discover.js';
 import * as watchlist from '../plex/watchlist.js';
 import { parse as parseSmart, label as smartLabel, matches as smartMatches } from '../util/smart.js';
 import { error, warn } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { enabled as kidsOn, filterHubs, filterItems } from '../util/kids.js';
+import { enabled as kidsOn, filterHubs } from '../util/kids.js';
 import { Picker } from '../ui/picker.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import { notice } from '../ui/notice.js';
+import * as store from '../util/store.js';
+import { toPlex } from '../plex/jellyfin.js';
 
 const CATALOG_MAX = 20;
 const IME_DONE = 65376;
 const IME_CANCEL = 65385;
 
-const ROW_INSET = 64; // row sits at x=112, so the focused poster lands at 176
+const EXAMPLES = ['Unwatched movies', '80s horror', 'Best sci-fi shows'];
+const EMPTY_KEY = 'searchHistory';
 
 export function SearchScreen() {
   const el = h('div', 'screen search');
   const rail = Rail(el, { current: 'search', onActivate: activateRail });
+  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
   const ambience = useAmbience();
   const bar = h('div', 'search-bar', el);
   const icon = h('div', 'search-icon', bar);
@@ -35,7 +39,10 @@ export function SearchScreen() {
   input.type = 'text';
   input.placeholder = 'Search movies and shows, on your server and beyond';
   input.setAttribute('autocomplete', 'off');
+  const ring = h('div', 'ring', bar);
+  const chips = h('div', 'search-chips', el);
   const status = h('div', 'search-status', el);
+  const choices = h('div', 'search-choices', el);
   const clip = h('div', 'search-rows', el);
   const picker = new Picker(el);
   const track = h('div', 'rows-track', clip);
@@ -43,58 +50,164 @@ export function SearchScreen() {
   let rows = [];
   let rowIndex = -1; // -1 = input
   let timer = 0;
-  let focusTimer = 0;
+  let suggestions = [];
+  let suggestion = -1;
+  let retry = false;
   let query = '';
   let generation = 0;
 
-  async function run(q) {
+  function paintChoices() {
+    choices.textContent = '';
+    suggestions = [];
+    suggestion = -1;
+    const add = (title, items) => {
+      const row = h('div', 'search-choice-row', choices);
+      if (title) h('h2', '', row).textContent = title;
+      items.forEach(item => {
+        item.el = h('div', 'btn search-choice', row);
+        item.el.textContent = item.label;
+        suggestions.push(item);
+      });
+    };
+    if (retry) {
+      add('', [{ label: 'Retry', run: () => run(query) }]);
+    } else if (!query) {
+      const entry = label => ({ label, run: () => { input.value = label; run(label, true); } });
+      add('Try', EXAMPLES.map(entry));
+      const recent = store.get(EMPTY_KEY, {})[profile()] || [];
+      if (recent.length) add('Recent searches', recent.map(entry));
+    }
+  }
+
+  function profile() {
+    return (session.server && session.server.id || '') + ':' + (session.user && session.user.uuid || '') + ':' + (kidsOn() ? 'kids' : 'adult');
+  }
+
+  function remember(q) {
+    const history = store.get(EMPTY_KEY, {});
+    const key = profile();
+    history[key] = [q].concat((history[key] || []).filter(it => it !== q)).slice(0, 4);
+    store.set(EMPTY_KEY, history);
+  }
+
+  async function run(q, save) {
+    clearTimeout(timer);
+    const changed = query !== q;
     query = q;
     const gen = ++generation;
-    if (q.length < 2) { setRows([]); setText(status, ''); return; }
+    if (q.length >= 2 && save) remember(q);
+    retry = false;
+    paintChoices();
+    chips.textContent = '';
+    if (changed || q.length < 2) setRows([]);
+    if (q.length < 2) { setText(status, ''); return; }
     setText(status, 'Searching…');
-    // Plex's catalog is searched alongside your server; its row joins below
-    // your results when it arrives, so typing stays as quick as before.
-    // On Jellyfin, which has no catalog, Sonarr/Radarr's (through watchlist-sync).
-    // Not for a filter like "80s horror": that describes your library, not a title to get.
+
     const filterOnly = genreList && (p => p && !p.personGuess)(parseSmart(q, genreList));
-    const catalog = filterOnly ? Promise.resolve([])
+    const catalog = kidsOn() || filterOnly ? Promise.resolve([])
       : (isJellyfin() ? arrSearch(q) : discover.search(q)).catch(e => { warn('catalog search failed', e.message); return []; });
-    // "80s horror", "unwatched comedies": a filtered row on top, when the
-    // words describe titles rather than name one.
     const smart = smartRow(q).catch(e => { warn('smart search failed', e.message); return null; });
-    let hubs = [];
-    try {
-      hubs = await session.server.search(q);
+    const people = peopleRow(q).catch(e => { warn('people search failed', e.message); return null; });
+    let groups = [];
+    let sm = null;
+    let person = null;
+    let elsewhere = null;
+    let failed = false;
+    const publish = () => {
       if (gen !== generation) return;
-      if (kidsOn()) hubs = filterHubs(hubs);
+      const hubs = [sm].concat(groups, [person, elsewhere]).filter(Boolean);
       setRows(hubs);
+      if (sm && !chips.children.length) {
+        sm.chips.forEach(label => h('span', 'search-chip', chips).textContent = label);
+      }
+      if (hubs.length) setText(status, '');
+    };
+    const smartDone = smart.then(result => { sm = result; publish(); });
+    const peopleDone = people.then(result => { person = result; publish(); });
+    try {
+      const hubs = await session.server.search(q);
+      if (gen !== generation) return;
+      groups = titleRows(kidsOn() ? filterHubs(hubs) : hubs);
+      publish();
     } catch (e) {
       error('search failed', e);
-      if (gen === generation) setText(status, 'Search failed');
+      failed = true;
     }
-    const sm = await smart;
+    await smartDone;
     if (gen !== generation) return;
-    if (sm) {
-      const before = hubs.length;
-      hubs = [sm].concat(hubs);
-      if (kidsOn()) hubs = filterHubs(hubs);
-      const at = rowIndex;
-      const tile = at >= 0 && rows[at] ? rows[at].index : 0;
-      const added = hubs.length > before;
-      setRows(hubs);
-      if (at >= 0 && added) {
-        rowIndex = Math.min(rows.length - 1, at + 1);
-        if (rows[rowIndex] && tile) rows[rowIndex].focusIndex(tile);   // same title, not the first tile
-        render();
-      }   // stay on the same row
-    }
-    let elsewhere = await notOwned(await catalog, hubs);
+    const candidates = await notOwned(await catalog, sm ? [sm].concat(groups) : groups);
     if (gen !== generation) return;
-    if (kidsOn()) elsewhere = filterItems(elsewhere);
-    if (elsewhere.length) {
-      addRow({ title: 'Not on your server', Metadata: elsewhere.slice(0, CATALOG_MAX), onSelect: openCatalog });
+    if (candidates.length && !kidsOn()) {
+      elsewhere = {
+        hubIdentifier: 'catalog', title: 'Not on your server',
+        Metadata: candidates.slice(0, CATALOG_MAX).map(item => Object.assign({}, item, {
+          tileBadge: item.UserState && item.UserState.watchlistedAt ? 'On Watchlist'
+            : item.arrStatus === 'requested' ? 'Requested'
+            : item.arr || watchlist.baseUrl() ? 'Request' : '',
+        })),
+        onSelect: openCatalog,
+      };
+      publish();
+      if (!isJellyfin()) {
+        discover.listWatchlist().then(list => {
+          if (gen !== generation) return;
+          const listed = new Set(list.map(item => item.ratingKey));
+          elsewhere.Metadata = elsewhere.Metadata.map(item => listed.has(item.ratingKey)
+            ? { ...item, tileBadge: 'On Watchlist' } : item);
+          publish();
+        }, () => {});
+      }
     }
-    setText(status, hubs.length || elsewhere.length ? '' : 'Nothing found for “' + q + '”');
+    await peopleDone;
+    if (gen !== generation) return;
+    if (failed) {
+      retry = true;
+      paintChoices();
+      setText(status, 'Search failed');
+      render();
+    } else if (!rows.length) setText(status, 'Nothing found for “' + q + '”');
+  }
+
+  function titleRows(hubs) {
+    const rank = { movie: 1, show: 2, episode: 3 };
+    const list = hubs.filter(hub => hub.Metadata && hub.Metadata.length).slice()
+      .sort((a, b) => (rank[a.type] || 0) - (rank[b.type] || 0));
+    if (isJellyfin() && list.length) {
+      const top = list.slice(0, 3).map(hub => hub.Metadata[0]);
+      list.unshift({ hubIdentifier: 'top', title: 'Top hits', Metadata: top });
+    }
+    return list;
+  }
+
+  async function peopleRow(q) {
+    if (kidsOn()) return null;
+    const server = session.server;
+    let people;
+    if (isJellyfin()) {
+      const result = await server.req('/Persons', { params: { searchTerm: q, limit: 20, userId: server.userId } });
+      people = (result.Items || []).map(raw => {
+        const item = toPlex(raw);
+        return item && { ...item, filter: 'person=' + encodeURIComponent(item.ratingKey) };
+      }).filter(Boolean);
+    } else {
+      const result = await server.get('/hubs/search', { query: q, limit: 20 });
+      const seen = new Set();
+      people = [];
+      (result.Hub || []).forEach(hub => {
+        if (!['actor', 'director', 'person'].includes(hub.type)) return;
+        (hub.Directory || hub.Metadata || []).forEach(entry => {
+          const id = entry.id || entry.ratingKey;
+          const title = entry.tag || entry.title;
+          if (!id || !title || seen.has(id)) return;
+          seen.add(id);
+          people.push({
+            ratingKey: id, type: 'person', title, thumb: entry.thumb,
+            filter: entry.filter || (hub.type === 'director' ? 'director=' : 'actor=') + encodeURIComponent(id),
+          });
+        });
+      });
+    }
+    return people.length ? { hubIdentifier: 'people', title: 'People', type: 'person', Metadata: people, onSelect: openPerson } : null;
   }
 
   let genreList = null;
@@ -122,7 +235,10 @@ export function SearchScreen() {
     else items.sort((a, b) => rating(b) - rating(a));
     items = items.slice(0, 60);
     if (!items.length) return null;
-    return { title: smartLabel(f, person && person.name), type: 'mixed', hubIdentifier: 'smart', Metadata: items };
+    const label = smartLabel(f, person && person.name);
+    const split = label.indexOf(': ');
+    const applied = split === -1 ? [label] : [label.slice(0, split)].concat(label.slice(split + 2).split(' · '));
+    return { title: label, chips: applied, type: 'mixed', hubIdentifier: 'smart', Metadata: items };
   }
 
   // Movies and shows from Radarr/Sonarr, alternating, minus what's downloaded.
@@ -166,39 +282,43 @@ export function SearchScreen() {
     return rest;
   }
 
-  function makeRow(hub, y) {
-    const row = new Row({
-      title: hub.title, kind: hub.type === 'episode' ? 'episode' : 'poster',
-      caption: true, inset: ROW_INSET, items: hub.Metadata, onSelect: hub.onSelect || (item => openItem(item)),
-    });
-    setTransform(row.el, 'translateY(' + y + 'px)');
-    row.y = y;
-    track.appendChild(row.el);
-    return row;
-  }
-
   function setRows(hubs) {
-    track.innerHTML = '';
+    const focused = rows[rowIndex];
+    const previous = new Map(rows.map(row => [row.hubId, row]));
     let y = 0;
     rows = hubs.map(hub => {
-      const row = makeRow(hub, y);
+      const id = hub.hubIdentifier || hub.title;
+      let row = previous.get(id);
+      previous.delete(id);
+      if (row) {
+        const item = row.current();
+        row.setItems(hub.Metadata, item && item.ratingKey);
+      } else {
+        const kind = hub.type === 'episode' ? 'episode' : hub.type === 'person' ? 'person' : 'poster';
+        row = new Row({
+          title: hub.title, kind, search: true, caption: true, items: hub.Metadata,
+          onSelect: hub.onSelect || openItem,
+        });
+        row.hubId = id;
+        track.appendChild(row.el);
+      }
+      setTransform(row.el, 'translateY(' + y + 'px)');
+      row.y = y;
       y += row.height;
       return row;
     });
-    if (rowIndex >= rows.length) rowIndex = rows.length - 1;
-    render();
-  }
-
-  // Append without rebuilding the rows above, so focus doesn't jump.
-  function addRow(hub) {
-    const last = rows[rows.length - 1];
-    rows.push(makeRow(hub, last ? last.y + last.height : 0));
+    previous.forEach(row => row.el.remove());
+    const kept = focused ? rows.findIndex(row => row.hubId === focused.hubId) : -1;
+    rowIndex = kept >= 0 ? kept : Math.min(rowIndex, rows.length - 1);
     render();
   }
 
   function render() {
     rows.forEach((r, i) => r.setActive(i === rowIndex));
-    el.classList.toggle('in-input', rowIndex < 0);
+    suggestions.forEach((choice, i) => toggleClass(choice.el, 'focus', i === suggestion));
+    toggleClass(ring, 'on', rowIndex < 0 && suggestion < 0);
+    toggleClass(choices, 'search-retry', retry);
+    toggleClass(clip, 'search-with-retry', retry);
     const y = rowIndex > 0 ? rows[rowIndex].y : 0;
     setTransform(track, 'translateY(' + (-y) + 'px)');
   }
@@ -217,26 +337,24 @@ export function SearchScreen() {
     });
   }
 
-  function focusInput() {
-    clearTimeout(focusTimer);
-    rowIndex = -1;
-    render();
-    input.focus();
+  function finishEditing() {
+    input.blur();
+    clearTimeout(timer);
+    run(input.value.trim(), true);
   }
 
   input.addEventListener('input', () => {
     clearTimeout(timer);
+    generation++;
     timer = setTimeout(() => run(input.value.trim()), 350);
   });
   input.addEventListener('keydown', e => {
-    if (e.keyCode === IME_DONE || e.keyCode === 13) {
-      input.blur();
-      run(input.value.trim());
-      if (rows.length) { rowIndex = 0; render(); }
-    } else if (e.keyCode === IME_CANCEL) {
-      input.blur();
-    }
+    if (e.keyCode === IME_DONE && !e.defaultPrevented) finishEditing();
+    else if (e.keyCode === IME_CANCEL && !e.defaultPrevented) input.blur();
   });
+
+  paintChoices();
+  render();
 
   // The library's genres, for smart search, fetched while you type.
   if (session.server && session.server.genreNames) session.server.genreNames().then(g => { genreList = g; }, () => {});
@@ -250,16 +368,14 @@ export function SearchScreen() {
   return {
     el,
     name: 'search',
+    crumb: 'Search',
     onShow() {
       ambience.restore();
       rail.paintWho();
       rail.syncServer();
       dress(el);
-      clearTimeout(focusTimer);
-      // After this screen is covered, the timer must not pull focus back.
-      if (rowIndex < 0) focusTimer = setTimeout(focusInput, 50);
     },
-    onHide() { clearTimeout(focusTimer); input.blur(); },
+    onHide() { input.blur(); },
     wantsHold() {
       return rowIndex >= 0 && !picker.isOpen && !rail.isOpen() && libraryItem(rows[rowIndex] && rows[rowIndex].current());
     },
@@ -271,29 +387,48 @@ export function SearchScreen() {
         return handled !== false;
       }
       if (action === 'hold') { openResultMenu(); return true; }
+      if (document.activeElement === input) {
+        if (action === 'back') input.blur();
+        else if (action === 'enter' || action === 'down') finishEditing();
+        return true;
+      }
+      if (suggestion >= 0) {
+        if (action === 'back') return false;
+        if (action === 'up') suggestion = -1;
+        else if (action === 'left') suggestion = Math.max(0, suggestion - 1);
+        else if (action === 'right') suggestion = Math.min(suggestions.length - 1, suggestion + 1);
+        else if (action === 'down' && rows.length) { suggestion = -1; rowIndex = 0; }
+        else if (action === 'down') suggestion = Math.min(suggestions.length - 1, suggestion + 1);
+        else if (action === 'enter') suggestions[suggestion].run();
+        render();
+        return true;
+      }
       if (rowIndex < 0) {
-        if (action === 'left') { clearTimeout(focusTimer); input.blur(); openRail(); return true; }
-        if (action === 'down' && rows.length) { clearTimeout(focusTimer); input.blur(); rowIndex = 0; render(); return true; }
-        if (action === 'enter') { input.focus(); return true; }
-        if (action === 'back') { input.blur(); return false; }
+        if (action === 'up') openRail();
+        else if (action === 'down' || action === 'right') {
+          if (rows.length) rowIndex = 0;
+          else if (suggestions.length) suggestion = 0;
+          render();
+        } else if (action === 'enter') input.focus();
+        else if (action === 'back') return false;
         return true;
       }
       const row = rows[rowIndex];
       switch (action) {
-        case 'left': if (!row.move(-1)) openRail(); return true;
+        case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;
-        case 'up': if (rowIndex === 0) focusInput(); else { rowIndex--; render(); } return true;
+        case 'up': rowIndex--; render(); return true;
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': {
           const it = row.current();
-          if (it) { if (it.catalog) openCatalog(it); else playItem(it); } // nothing to play yet
+          if (it && (it.catalog || it.arr)) openCatalog(it);
+          else if (libraryItem(it)) playItem(it);
           return true;
         }
-        case 'back': focusInput(); return true;
       }
       return false;
     },
-    destroy() { clearTimeout(focusTimer); clearTimeout(timer); generation++; rail.destroy(); },
+    destroy() { clearTimeout(timer); generation++; stopClock(); rail.destroy(); },
   };
 }

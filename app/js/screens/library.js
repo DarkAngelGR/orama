@@ -8,9 +8,8 @@ import { Rail, mountClock } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail } from '../nav.js';
 import * as store from '../util/store.js';
-import { Grid } from '../ui/grid.js';
-import { KINDS } from '../ui/tile.js';
-import { Picker } from '../ui/picker.js';
+import { Grid, GRID_LAYOUT } from '../ui/grid.js';
+import { Picker, LetterPicker } from '../ui/picker.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
@@ -20,17 +19,11 @@ import * as router from '../router.js';
 import { pickRandom } from '../util/pick.js';
 import { error } from '../util/log.js';
 import { lettersIfCurrent } from '../util/shape.js';
+import { focusLine } from '../ui/tile.js';
 import { notice } from '../ui/notice.js';
 import { plexLetterParams, jellyfinListingParams, hasActiveFilters, filterBits } from '../plex/filters.js';
 
 const PAGE = 140;
-// Same geometry as the Grid below (.grid left 80 + .grid-track left/top 16/12).
-const GRID_TOP = 168;
-const GRID_H = 880;
-const GRID_COLS = 7;
-const GRID_GAP_X = 28;
-const GRID_GAP_Y = 18;
-const GRID_CAP = 58; // title + year under the focused poster only; the slot stays fixed
 const SORTS = [
   { id: 'titleSort', label: 'A–Z' },
   { id: 'addedAt:desc', label: 'Recently added' },
@@ -55,8 +48,9 @@ function saveView(section, view) {
   const all = store.get('libView', {}) || {};
   const key = viewKey(section);
   delete all[key];
-  if (view.sort !== SORTS[0].id || view.unwatched || hasActiveFilters(view)) {
+  if (view.sort !== SORTS[0].id || view.unwatched || view.layout === 'landscape' || hasActiveFilters(view)) {
     const stored = { sort: view.sort, unwatched: !!view.unwatched };
+    if (view.layout === 'landscape') stored.layout = view.layout;
     FILTER_KEYS.forEach(k => { if (view[k]) stored[k] = view[k]; });
     all[key] = stored;
   }
@@ -67,60 +61,84 @@ function saveView(section, view) {
 
 export function LibraryScreen(section) {
   const el = h('div', 'screen library');
-  const stopClock = mountClock(el);
   const rail = Rail(el, { current: String(section.key), onActivate: activateRail });
+  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
   h('h1', 'lib-title', head).textContent = section.title;
   const count = h('div', 'lib-count', head);
-  const sortEl = h('div', 'lib-sort', head);
-  const filterEl = h('div', 'lib-sort lib-filter', head);
-  const moreEl = h('div', 'lib-sort lib-more', head);
+  const controls = h('div', 'lib-controls', head);
+  const sortEl = h('div', 'btn lib-sort', controls);
+  const showEl = h('div', 'btn lib-show', controls);
+  const viewEl = h('div', 'btn lib-view', controls);
+  const filterEl = h('div', 'btn lib-filter', controls);
+  const jumpEl = h('div', 'btn lib-jump hidden', controls);
+  jumpEl.textContent = 'Jump';
+  const header = [sortEl, showEl, viewEl, filterEl, jumpEl];
   const picker = new Picker(el);
-  if (kidsOn()) {
-    const badge = h('div', 'kids-badge', head);
-    badge.textContent = 'Kids';
-  }
+  const letterPicker = new LetterPicker(el);
   const focusInfo = h('div', 'lib-focus', el);
+  const retryButton = h('div', 'btn grid-retry hidden', el);
+  retryButton.textContent = 'Retry';
   const lettersEl = h('div', 'lib-letters', el);
   let letterNodes = [];
 
   const saved = savedView(section);
   let sortIndex = Math.max(0, SORTS.findIndex(s => s.id === saved.sort));
   let unwatched = !!saved.unwatched;
+  let layout = saved.layout === 'landscape' ? 'landscape' : 'poster';
   const filters = {};
   FILTER_KEYS.forEach(k => { if (saved[k]) filters[k] = saved[k]; });
-  let onSort = false;        // focus on the Sort / Show / Filter buttons instead of the grid
-  let headIndex = 0;         // 0 = Sort, 1 = Show, 2 = Filter
+  let onSort = false;        // header controls own focus
+  let headIndex = 0;
   let filterLists = null;
   let pages = new Map();     // page -> 'loading' | true
   let items = [];
   let letters = [];          // [{ title: 'A', start: 0 }]
   let generation = 0;
+  let indexedTotal = 0;
 
   const type = section.type === 'show' ? 2 : 1;
 
   // The Grid calls back while it's being built (before `grid` is assigned);
   // those early calls are skipped, and reload() below loads the first page.
   let grid = null;
-  grid = new Grid({
-    cols: GRID_COLS, gapX: GRID_GAP_X, gapY: GRID_GAP_Y, captionH: GRID_CAP,
-    top: GRID_TOP, height: GRID_H, total: 0,
-    getItem: i => items[i],
-    onFocus: item => {
-      if (!grid) return;
-      markLetter();
-      if (item) ambience.set(item.UltraBlurColors);
-      if (item && pagesFailedHint) { pagesFailedHint = false; status(''); }   // the page came after all
-    },
-    onSelect: item => openItem(item),
-    waitForItems: true,
-    onNeed: (start, end, explicit) => {
-      if (!grid) return;
-      for (let p = Math.floor(start / PAGE); p <= Math.floor(end / PAGE); p++) loadPage(p, explicit);
-    },
-  });
-  el.appendChild(grid.el);
+  function makeGrid(index = 0) {
+    const old = grid;
+    let building = true;
+    grid = new Grid({
+      ...GRID_LAYOUT,
+      cols: layout === 'landscape' ? 4 : 7,
+      kind: layout === 'landscape' ? 'grid-land' : 'grid',
+      gapX: layout === 'landscape' ? 40 : GRID_LAYOUT.gapX,
+      getItem: i => items[i],
+      onFocus: item => {
+        markLetter();
+        if (item) {
+          ambience.set(item.UltraBlurColors);
+          paintItem(item);
+        }
+      },
+      onSelect: item => openItem(item),
+      waitForItems: true,
+      onNeed: (start, end, explicit) => {
+        if (building) return;
+        for (let p = Math.floor(start / PAGE); p <= Math.floor(end / PAGE); p++) loadPage(p, explicit);
+      },
+    });
+    if (old) old.el.replaceWith(grid.el);
+    else el.appendChild(grid.el);
+    grid.index = index;
+    grid.setTotal(old ? old.total : 0);
+    grid.setActive(!onSort);
+    building = false;
+  }
+  makeGrid();
+
+  function paintItem(item = grid.current()) {
+    if (!item) return;
+    status(focusLine(item, kidsOn()));
+  }
 
   // Static poster boxes in the grid's slots until the first page arrives.
   // Painted under the grid so the focus ring still sits on the first cell.
@@ -129,13 +147,11 @@ export function LibraryScreen(section) {
     grid.loading = true;
     toggleClass(grid.el, 'empty', false);
     if (placeholders) return;
-    const size = KINDS.grid;
-    const stepX = size.w + GRID_GAP_X;
-    const stepY = size.h + GRID_CAP + GRID_GAP_Y;
-    const rows = Math.ceil((GRID_H - 12) / stepY);
+    const { size, stepX, stepY } = grid;
+    const rows = Math.ceil((GRID_LAYOUT.height - 10) / stepY);
     const ph = h('div', 'lib-ph');
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < GRID_COLS; c++) {
+      for (let c = 0; c < grid.cols; c++) {
         const box = h('div', 'lib-ph-tile', ph);
         box.style.width = size.w + 'px';
         box.style.height = size.h + 'px';
@@ -171,9 +187,11 @@ export function LibraryScreen(section) {
 
   // A failed load is retried with OK from the grid, so the hint says how from the header.
   let retryMsg = '';
-  let pagesFailedHint = false;
   function paintRetry() {
-    if (retryMsg) status(retryMsg + (onSort ? ' Press Down, then OK, to try again.' : ' Press OK to try again.'));
+    toggleClass(retryButton, 'hidden', !retryMsg);
+    toggleClass(retryButton, 'focus', !!retryMsg && !onSort);
+    grid.setActive(!onSort && !retryMsg);
+    if (retryMsg) status(retryMsg);
   }
 
   // explicit: a key press asked for this page (focus is waiting on it), so it
@@ -204,6 +222,7 @@ export function LibraryScreen(section) {
       if (p === 0) {
         hidePlaceholders();
         retryMsg = '';   // recovered: no retry hint
+        paintRetry();
         if (page.length) status('');
       }
       if (p === 0 && !page.length) {
@@ -217,7 +236,10 @@ export function LibraryScreen(section) {
       } else {
         grid.refresh();
       }
-      if (p === 0 && page[0]) grid.onFocus(grid.current());
+      if (p === 0) {
+        paintLetters();
+        if (page[0]) grid.onFocus(grid.current());
+      }
     } catch (e) {
       error('library page failed', section.title, p, e);
       if (gen !== generation) return;   // the new view's pages are not this request's
@@ -242,7 +264,6 @@ export function LibraryScreen(section) {
         paintRetry();
       } else if (grid.pending != null && Math.floor(grid.pending / PAGE) === p) {
         // Focus waits on a title of this page: say why it isn't moving.
-        pagesFailedHint = true;
         status('Couldn\'t load more titles (' + why + '). Press again to try again.');
       }
     }
@@ -267,6 +288,7 @@ export function LibraryScreen(section) {
     hidePlaceholders();
     retryMsg = '';
     status('');
+    paintRetry();
     grid.setTotal(items.length);
     setText(count, String(items.length) + (kidsDone ? '' : '+'));
     if (first) grid.onFocus(grid.current());
@@ -296,7 +318,7 @@ export function LibraryScreen(section) {
       const first = !grid.total;
       hidePlaceholders();
       retryMsg = '';
-      if (items.length) status('');
+      if (items.length) paintItem();
       if (kidsDone && !items.length) {
         if (!onSort) setSortFocus(true);   // an empty grid shows no focus: the header takes it
         status(emptyStatus());
@@ -333,7 +355,6 @@ export function LibraryScreen(section) {
         paintRetry();
       } else {
         // The kept titles stay; Down at the end of them tries again.
-        pagesFailedHint = true;
         status('Couldn\'t load more titles (' + why + '). Press Down at the end to try again.');
       }
     } finally {
@@ -348,6 +369,7 @@ export function LibraryScreen(section) {
     // Drop the previous index immediately. A reply for the old sort can still
     // be in flight, and applying it would jump by the wrong titles.
     letters = [];
+    indexedTotal = 0;
     paintLetters();
     if (SORTS[sortIndex].id !== 'titleSort') return;
     // Kids Mode packs only the allowed titles, so server letter offsets would land wrong.
@@ -360,18 +382,33 @@ export function LibraryScreen(section) {
         : plexLetterParams({ type, unwatched, filters, kids });
       const mc = await session.server.get('/library/sections/' + section.key + '/firstCharacter', params);
       const next = lettersIfCurrent(gen, generation, mc && mc.Directory);
-      if (next) letters = next;
+      if (next) {
+        const buckets = mc.Directory || [];
+        indexedTotal = buckets.reduce((total, bucket) => total + (Number(bucket.size) || 0), 0);
+        letters = next.filter((l, i) => l.title && Number(buckets[i].size) > 0)
+          .map(l => ({ title: /^[a-z]$/i.test(l.title) ? l.title.toUpperCase() : '#', start: l.start }));
+        const unique = new Set(letters.map(l => l.title));
+        if (unique.size !== letters.length || (letters.length && letters[0].start !== 0)) letters = [];
+      }
       if (gen === generation) paintLetters();
     } catch (e) { /* letter jump just won't work */ }
   }
 
+  function hasLetterIndex() {
+    return letters.length > 0 && grid.total > 0 && indexedTotal === grid.total;
+  }
+
   function paintLetters() {
     lettersEl.textContent = '';
-    letterNodes = letters.map(l => {
+    const valid = hasLetterIndex();
+    letterNodes = (valid ? letters : []).map(l => {
       const s = h('span', '', lettersEl);
       s.textContent = l.title;
       return s;
     });
+    toggleClass(jumpEl, 'hidden', !valid);
+    if (!valid && letterPicker.isOpen) letterPicker.close();
+    if (!valid && headIndex === 4) { headIndex = 3; setSortFocus(onSort); }
     markLetter();
   }
 
@@ -383,15 +420,18 @@ export function LibraryScreen(section) {
     letterNodes.forEach((n, k) => toggleClass(n, 'on', k === li));
   }
 
-  function paintPill(el, name, value) {
-    el.textContent = '';
-    h('span', '', el).textContent = name;
-    if (value) h('b', '', el).textContent = value;
+  function paintControls() {
+    setText(sortEl, 'Sort: ' + SORTS[sortIndex].label);
+    setText(showEl, 'Show: ' + (unwatched ? 'Unwatched' : 'All'));
+    setText(viewEl, 'View: ' + (layout === 'landscape' ? 'Landscape' : 'Poster'));
+    const bits = filterBits(filters);
+    setText(filterEl, bits.length ? 'Filter: ' + bits.join(' · ') : 'Filter');
   }
 
   function reload() {
     generation++;
     retryMsg = '';
+    paintRetry();
     failures = 0;
     clearTimeout(retryTimer);
     clearPageRetries();
@@ -403,10 +443,7 @@ export function LibraryScreen(section) {
     kidsBusy = false;
     kidsWant = 0;
     kidsRetrying = false;
-    paintPill(sortEl, 'Sort', SORTS[sortIndex].label);
-    paintPill(filterEl, 'Unwatched', '');
-    toggleClass(filterEl, 'on', unwatched);
-    paintPill(moreEl, 'Filter', filterBits(filters).join(' · '));
+    paintControls();
     setText(count, '');
     grid.total = 0;
     grid.index = 0;
@@ -417,21 +454,17 @@ export function LibraryScreen(section) {
   }
   reload();
   if (session.server && session.server.sections) {
-    const railGen = generation;
-    session.server.sections().then(list => { if (railGen === generation) rail.setSections(list || []); }, () => {});
+    session.server.sections().then(list => rail.setSections(list || []), () => {});
   }
 
   function currentView() {
-    return Object.assign({ sort: SORTS[sortIndex].id, unwatched }, filters);
+    return Object.assign({ sort: SORTS[sortIndex].id, unwatched, layout }, filters);
   }
 
   function setSortFocus(on) {
     onSort = on;
-    toggleClass(sortEl, 'focus', on && headIndex === 0);
-    toggleClass(filterEl, 'focus', on && headIndex === 1);
-    toggleClass(moreEl, 'focus', on && headIndex === 2);
-    toggleClass(grid.ring, 'on', !on);
-    grid.setActive(!on);
+    if (on) grid.pending = null;
+    header.forEach((button, i) => toggleClass(button, 'focus', on && i === headIndex));
     paintRetry();
   }
 
@@ -446,10 +479,50 @@ export function LibraryScreen(section) {
     reload();
   }
 
-  function toggleUnwatched() {
-    unwatched = !unwatched;
-    saveView(section, currentView());
-    reload();
+  function openSort() {
+    picker.open('Sort', SORTS.map((sort, i) => ({ label: sort.label, value: i, on: i === sortIndex })), value => {
+      if (value !== sortIndex) cycleSort(value - sortIndex);
+    });
+  }
+
+  function openShow() {
+    picker.open('Show', [
+      { label: 'All', value: false, on: !unwatched },
+      { label: 'Unwatched', value: true, on: unwatched },
+    ], value => {
+      if (value === unwatched) return;
+      unwatched = value;
+      saveView(section, currentView());
+      reload();
+    });
+  }
+
+  function openView() {
+    picker.open('View', ['poster', 'landscape'].map(value => ({
+      label: value === 'poster' ? 'Poster' : 'Landscape', value, on: layout === value,
+    })), value => {
+      if (value === layout) return;
+      const index = grid.index;
+      const pending = grid.pending;
+      const loading = grid.loading;
+      layout = value;
+      saveView(section, currentView());
+      hidePlaceholders();
+      makeGrid(index);
+      if (loading) showPlaceholders();
+      if (pending != null) grid.focusIndex(pending);
+      paintRetry();
+      paintControls();
+    });
+  }
+
+  function openJump() {
+    if (!hasLetterIndex()) return;
+    const current = letters.find((l, i) => grid.index >= l.start && (!letters[i + 1] || grid.index < letters[i + 1].start));
+    letterPicker.open(letters, current, choice => {
+      setSortFocus(false);
+      grid.focusIndex(choice.start);
+    });
   }
 
   function rememberFilters() {
@@ -563,9 +636,9 @@ export function LibraryScreen(section) {
       const loadedEmpty = !items.length && (kidsOn() ? kidsDone : pages.get(0) === true);
       if (retryMsg) paintRetry();
       else if (loadedEmpty) status(emptyStatus());   // keep saying why the grid is empty
-      else setText(focusInfo, '');
+      else paintItem();
       // Focus moved on while loading: opening now would show two focused things.
-      if (!onSort || headIndex !== 2 || rail.isOpen() || picker.isOpen) return;
+      if (!onSort || headIndex !== 3 || rail.isOpen() || picker.isOpen) return;
     }
     const lists = filterLists || {};
     const mark = title => title ? ' · ' + title : '';
@@ -583,7 +656,7 @@ export function LibraryScreen(section) {
       opts.push({ label: 'Content rating' + mark(filters.contentRatingTitle), value: 'contentRating' });
     }
     if (hasActiveFilters(filters)) opts.push({ label: 'Clear filters', value: 'clear' });
-    if (items.length) setText(focusInfo, '');
+    if (items.length) paintItem();
     picker.open('Filter', opts, value => {
       if (value === 'collections') { openCollections(); return; }
       if (value === 'playlists') { openPlaylists(); return; }
@@ -614,7 +687,7 @@ export function LibraryScreen(section) {
   }
 
   function jump(dir) {
-    if (letters.length) {
+    if (hasLetterIndex()) {
       const i = grid.index;
       let li = letters.findIndex((l, k) => i >= l.start && (k === letters.length - 1 || i < letters[k + 1].start));
       li = Math.max(0, Math.min(letters.length - 1, li + dir));
@@ -628,13 +701,15 @@ export function LibraryScreen(section) {
   return {
     el,
     name: 'library',
+    crumb: section.title,
     onShow() { ambience.restore(); rail.paintWho(); rail.syncServer(); dress(el); },
     destroy() { generation++; clearTimeout(retryTimer); clearPageRetries(); stopClock(); rail.destroy(); },
     wantsHold() {
-      return !onSort && !picker.isOpen && !rail.isOpen() && libraryItem(grid.current());
+      return !onSort && !picker.isOpen && !letterPicker.isOpen && !rail.isOpen() && libraryItem(grid.current());
     },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
+      if (letterPicker.isOpen) return letterPicker.onKey(action);
       if (rail.isOpen()) {
         const handled = rail.onKey(action);
         toggleClass(el, 'rail-open', rail.isOpen());
@@ -644,24 +719,21 @@ export function LibraryScreen(section) {
       if (onSort) {
         switch (action) {
           case 'enter':
-            if (headIndex === 0) cycleSort(1);
-            else if (headIndex === 1) toggleUnwatched();
-            else openFilters();
+            [openSort, openShow, openView, openFilters, openJump][headIndex]();
             return true;
           case 'left':
-            if (headIndex === 0) openRail();
-            else { headIndex -= 1; setSortFocus(true); }
-            return true;
-          case 'right': headIndex = Math.min(2, headIndex + 1); setSortFocus(true); return true;
+            headIndex = Math.max(0, headIndex - 1); setSortFocus(true); return true;
+          case 'right':
+            headIndex = Math.min(hasLetterIndex() ? 4 : 3, headIndex + 1); setSortFocus(true); return true;
           case 'yellow': cycleSort(1); return true;
           // An empty grid has nothing to focus: stay on the header.
-          case 'down': case 'back': if (items.length || retryMsg) setSortFocus(false); return action === 'down' || !!items.length || !!retryMsg;
-          case 'up': return true;
+          case 'down': if (items.length || retryMsg) setSortFocus(false); return true;
+          case 'up': openRail(); return true;
         }
         return false;
       }
       switch (action) {
-        case 'left': if (!grid.move(-1, 0)) openRail(); return true;
+        case 'left': grid.move(-1, 0); return true;
         case 'right': grid.move(1, 0); return true;
         case 'up':
           if (grid.index < grid.cols) setSortFocus(true);
@@ -681,9 +753,6 @@ export function LibraryScreen(section) {
           grid.select(); return true;
         case 'play': case 'playpause': if (grid.current()) playItem(grid.current()); return true;
         case 'yellow': cycleSort(1); return true;
-        case 'back':
-          if (grid.index > grid.cols * 2) { grid.focusIndex(0); return true; }
-          return false;
       }
       return false;
     },

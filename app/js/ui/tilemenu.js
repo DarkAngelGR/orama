@@ -2,7 +2,7 @@
 // the ones that need its own navigation (Open on Home may resume).
 
 export function libraryItem(it) {
-  return !!(it && it.ratingKey && !it.download && !it.catalog &&
+  return !!(it && it.ratingKey && !it.download && !it.catalog && !it.arr && !it.request && !it.upcoming && !it.together && !it.syncplay && it.type !== 'person' &&
     (it.jellyfin === true || /^\d+$/.test(String(it.ratingKey))));
 }
 
@@ -26,11 +26,14 @@ export function seasonTarget(item) {
 }
 
 // kids: no Remove from Continue Watching. Nothing here deletes a file.
-export function menuActions(item, { continueRow = false, kids = false } = {}) {
+export function menuActions(item, { continueRow = false, kids = false, playback = false } = {}) {
   if (!item || !item.ratingKey) return [];
   const opts = [];
   const playable = item.type === 'movie' || item.type === 'episode';
-  if (playable && (item.viewOffset || item.viewCount)) opts.push({ label: 'Play from start', value: 'restart' });
+  if (playback && (playable || ['show', 'season', 'clip'].includes(item.type))) {
+    opts.push({ label: item.viewOffset ? 'Resume' : 'Play', value: 'play' });
+  }
+  if (playable && (item.viewOffset || item.viewCount)) opts.push({ label: 'From the start', value: 'restart' });
   if (item.type === 'episode' && item.grandparentRatingKey) opts.push({ label: 'Go to show', value: 'show' });
   if (item.type === 'episode' && item.parentRatingKey) opts.push({ label: 'Go to season', value: 'season' });
   const watched = isWatched(item);
@@ -98,6 +101,10 @@ export async function runMenuAction(item, value, hooks) {
   if (value === 'open') {
     if (h.select) h.select(item);
     else if (open) open(item);
+    return 'nav';
+  }
+  if (value === 'play') {
+    if (h.play) h.play(item);
     return 'nav';
   }
   if (value === 'restart') {
