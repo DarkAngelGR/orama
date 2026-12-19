@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orama: Open Stage (Claude)</title>
+<!--
+  ORAMA REDESIGN, TEAM ROUND, PROPOSAL MOCKUP: "Open Stage" (Claude)
+  See team/proposal-claude.md. Static 1920x1080 stage, scaled to fit the window.
+  Keys: 1 Home · 2 Library · 3 Detail (show) · 4 Search · 5 Player · 6 Settings · 7 Profiles
+        M opens/closes the menu panel (Home, Library, Search) · O opens/closes player options.
+  Art is drawn with CSS gradients (no images), so it stands in for real key art.
+  Fonts: the app's own Manrope files if this repo is next to it, else a system sans.
+-->
+<style>
+@font-face { font-family: 'Manrope'; font-weight: 500; src: url(../../../app/fonts/manrope-latin-500-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Manrope'; font-weight: 600; src: url(../../../app/fonts/manrope-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Manrope'; font-weight: 700; src: url(../../../app/fonts/manrope-latin-700-normal.woff2) format('woff2'); }
+@font-face { font-family: 'Manrope'; font-weight: 800; src: url(../../../app/fonts/manrope-latin-800-normal.woff2) format('woff2'); }
+
+/* ---------- tokens (proposal § Design tokens) ---------- */
+:root {
+  --bg: #000;
+  --surface: #16181B;
+  --surface-2: #22252A;
+  --control: rgba(255, 255, 255, 0.14);
+  --line: rgba(255, 255, 255, 0.10);
+  --text: #F3F1EC;
+  --text-2: rgba(243, 241, 236, 0.72);
+  --text-3: rgba(243, 241, 236, 0.50);
+  --focus: #FFFFFF;
+  --on-focus: #0B0C0E;
+  --gold: #F5C451;
+  --gold-ink: #1A1406;
+  --gold-deep: #8A6410;
+  --ok: #6FD3B0;
+  --warn: #FFA94D;
+  --danger: #FF5C72;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --font: 'Manrope', 'SamsungOneUI', 'Segoe UI', system-ui, sans-serif;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0d0d0f; color: var(--text); font-family: var(--font); font-weight: 500; -webkit-font-smoothing: antialiased; }
+svg { display: block; }
+
+/* ---------- mockup chrome (outside the TV) ---------- */
+#chrome { position: fixed; left: 0; top: 0; right: 0; height: 44px; display: flex; align-items: center; padding: 0 16px; font: 600 13px var(--font); color: #9a9a9f; background: #0d0d0f; border-bottom: 1px solid #222; z-index: 9; white-space: nowrap; overflow: hidden; }
+#chrome b { color: var(--text); margin-right: 14px; }
+#chrome span { padding: 5px 9px; border-radius: 6px; margin-right: 4px; cursor: pointer; }
+#chrome span.on { background: var(--text); color: #000; }
+#chrome i { margin-left: auto; font-style: normal; }
+#tv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); transform-origin: 0 0; }
+
+/* ---------- screens ---------- */
+.scr { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; display: none; }
+.scr.on { display: block; animation: enter 220ms var(--ease); }
+@keyframes enter { from { opacity: 0; transform: translate3d(0, 20px, 0); } }
+.abs { position: absolute; }
+
+/* ---------- stand-in art ---------- */
+.art { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.a-salt { background:
+  radial-gradient(circle at 70% 44%, #ffe3b0 0, #f6b06e 3%, rgba(246,176,110,0) 12%),
+  linear-gradient(168deg, transparent 58%, #4a2633 58.2%, #26141c 75%, #120a0f 100%),
+  linear-gradient(196deg, transparent 54%, #6b3540 54.2%, #3a1d27 70%),
+  linear-gradient(180deg, #1b1430 0%, #45284e 28%, #a54f59 46%, #e8935f 55%, #f0b37a 58%, #2a1820 100%); }
+.a-sea { background:
+  radial-gradient(circle at 74% 26%, #f2ecd2 0, #e6dcb4 2.6%, rgba(230,220,180,.22) 3.2%, rgba(230,220,180,0) 12%),
+  linear-gradient(180deg, transparent 57%, rgba(240,230,190,.14) 57%, transparent 64%),
+  linear-gradient(180deg, #0b1226 0%, #1d3350 36%, #47677a 56%, #3e5f70 57%, #1a2a3c 72%, #070b14 100%); }
+.a-forest { background:
+  linear-gradient(115deg, transparent 40%, rgba(214,236,190,.16) 46%, transparent 52%),
+  linear-gradient(0deg, #08120c 0%, #173222 30%, #2f5a3c 55%, #7fa37a 78%, #c4d8a6 100%); }
+.a-neon { background:
+  radial-gradient(ellipse at 22% 70%, rgba(255,60,150,.55) 0, rgba(255,60,150,0) 34%),
+  radial-gradient(ellipse at 78% 40%, rgba(40,220,230,.45) 0, rgba(40,220,230,0) 32%),
+  linear-gradient(90deg, transparent 47%, rgba(255,255,255,.05) 47%, rgba(255,255,255,.05) 53%, transparent 53%),
+  linear-gradient(180deg, #120a24 0%, #24123a 50%, #0a0612 100%); }
+.a-snow { background:
+  radial-gradient(circle at 30% 30%, #ffffff 0, rgba(255,255,255,0) 30%),
+  linear-gradient(160deg, transparent 55%, #8aa0b8 55.2%, #5d7189 80%),
+  linear-gradient(180deg, #dfe8f1 0%, #b6c7d8 60%, #8297ad 100%); }
+.a-amber { background:
+  radial-gradient(ellipse at 60% 40%, rgba(255,190,110,.8) 0, rgba(255,190,110,0) 40%),
+  linear-gradient(180deg, #2a160a 0%, #5c3216 50%, #1b0d06 100%); }
+.a-teal { background:
+  radial-gradient(circle at 35% 60%, #9fe3d6 0, rgba(159,227,214,0) 28%),
+  linear-gradient(200deg, #0c3a40 0%, #135e60 50%, #06191c 100%); }
+.a-rose { background:
+  radial-gradient(ellipse at 50% 100%, #f2a0a8 0, rgba(242,160,168,0) 50%),
+  linear-gradient(180deg, #2c1424 0%, #6a2c44 60%, #2c0e1a 100%); }
+.a-ink { background: linear-gradient(135deg, #2b2f3a 0%, #151820 60%, #0b0c10 100%); }
+.a-sand { background:
+  linear-gradient(28deg, #55353e 34%, transparent 34%),
+  linear-gradient(153deg, #c9875d 50%, #9e4b44 50%, #9e4b44 67%, #713b40 67%); }
+
+/* Full-bleed art reads through one static scrim: left and bottom. */
+.scrim { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  background: linear-gradient(90deg, #000 0, rgba(0,0,0,.86) 26%, rgba(0,0,0,0) 62%),
+              linear-gradient(0deg, #000 0, rgba(0,0,0,.9) 36%, rgba(0,0,0,0) 62%); }
+/* Ambience only (Library, Settings): the 2x2 WebGL colour wash, imitated. */
+.ambi { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  background: radial-gradient(ellipse at 0 0, #2a1f2c 0, rgba(42,31,44,0) 60%),
+              radial-gradient(ellipse at 100% 0, #1c2230 0, rgba(28,34,48,0) 55%),
+              radial-gradient(ellipse at 100% 100%, #0e1614 0, rgba(14,22,20,0) 60%), #050506; }
+
+/* ---------- shell: spine, spine panel, cluster ---------- */
+.spine { position: absolute; left: 0; top: 0; width: 104px; height: 1080px; z-index: 4; }
+.spine .mk { position: absolute; left: 30px; top: 48px; width: 44px; height: 44px; }
+.sp-it { position: absolute; left: 24px; width: 56px; height: 56px; border-radius: 16px; color: rgba(243,241,236,.5); display: flex; align-items: center; justify-content: center; }
+.sp-it svg { width: 30px; height: 30px; }
+.sp-it.cur { color: #fff; }
+.sp-it.cur::before { content: ''; position: absolute; left: -24px; top: 16px; width: 4px; height: 24px; border-radius: 0 3px 3px 0; background: var(--gold); }
+.sp-dot { position: absolute; right: 6px; top: 6px; width: 12px; height: 12px; border-radius: 6px; background: var(--warn); }
+.spanel { position: absolute; left: 0; top: 0; width: 440px; height: 1080px; z-index: 5; background: var(--surface);
+  transform: translate3d(-440px, 0, 0); transition: transform 200ms var(--ease); box-shadow: 40px 0 80px rgba(0,0,0,.5); }
+.menu-open .spanel { transform: none; }
+.spanel .mk { position: absolute; left: 30px; top: 48px; width: 44px; height: 44px; }
+.spanel .wm { position: absolute; left: 92px; top: 54px; font: 800 32px/32px var(--font); letter-spacing: -0.02em; }
+.pn-it { position: absolute; left: 16px; width: 408px; height: 64px; border-radius: 16px; display: flex; align-items: center; padding-left: 20px; font: 700 26px var(--font); color: var(--text-2); }
+.pn-it svg { width: 28px; height: 28px; margin-right: 22px; }
+.pn-it.cur { color: var(--text); }
+.pn-it.cur::after { content: ''; position: absolute; left: 0; top: 20px; width: 4px; height: 24px; border-radius: 0 3px 3px 0; background: var(--gold); }
+.pn-it.f { background: var(--focus); color: var(--on-focus); }
+.pn-foot { position: absolute; left: 36px; bottom: 56px; display: flex; align-items: center; }
+.pn-foot .av { width: 56px; height: 56px; font-size: 22px; line-height: 56px; margin-right: 18px; }
+.pn-foot b { display: block; font: 700 24px var(--font); }
+.pn-foot small { display: block; margin-top: 4px; font: 600 20px var(--font); color: var(--text-3); }
+.menu-open .ring { opacity: 0; }
+.menu-open .t.hot .fr { transform: none; }
+.menu-open .btn.f { background: var(--control); color: var(--text); }
+
+.cluster { position: absolute; right: 64px; top: 44px; height: 52px; display: flex; align-items: center; opacity: .82; z-index: 3; }
+.cluster .clock { font: 600 30px/1 var(--font); font-variant-numeric: tabular-nums; margin-left: 22px; }
+.av { width: 48px; height: 48px; border-radius: 50%; background: linear-gradient(135deg, #c77d4f, #7a3f5e); text-align: center; font: 700 19px/48px var(--font); color: #fff; }
+.spill { display: flex; align-items: center; height: 44px; padding: 0 18px 0 14px; border-radius: 22px; background: rgba(255,255,255,.10); font: 600 20px var(--font); margin-right: 22px; }
+.spill i { width: 18px; height: 18px; margin-right: 10px; border-radius: 50%; border: 3px solid rgba(245,196,81,.25); border-top-color: var(--gold); }
+
+/* ---------- slate ---------- */
+.eyebrow { display: flex; align-items: center; height: 28px; font: 700 20px/28px var(--font); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); white-space: nowrap; }
+.eyebrow svg { width: 22px; height: 22px; margin-right: 10px; }
+.display { font: 800 88px/0.95 var(--font); letter-spacing: -0.035em; }
+.meta { display: flex; align-items: center; height: 36px; font: 600 26px/36px var(--font); color: var(--text-2); white-space: nowrap; }
+.meta > * { margin-right: 14px; }
+.chip { border: 2px solid rgba(243,241,236,.45); border-radius: 10px; padding: 0 10px; font: 700 20px/30px var(--font); color: var(--text); }
+.star { color: var(--gold); }
+.sum { font: 500 28px/1.45 var(--font); color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.progress { display: flex; align-items: center; height: 24px; font: 600 22px var(--font); color: var(--text-2); }
+.progress .pb { width: 360px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.22); margin-right: 18px; overflow: hidden; }
+.progress .pb i { display: block; height: 100%; background: var(--gold); }
+
+/* ---------- controls ---------- */
+.btn { display: inline-flex; align-items: center; vertical-align: top; height: 72px; padding: 0 32px; margin-right: 16px; border-radius: 16px; background: var(--control); color: var(--text); font: 700 26px var(--font); white-space: nowrap; }
+.btn svg { width: 28px; height: 28px; margin-right: 14px; }
+.btn.primary svg { color: var(--gold); }
+.btn.f { background: var(--focus); color: var(--on-focus); }
+.btn.primary.f svg { color: var(--gold-deep); }
+.btn.icon { width: 72px; padding: 0; justify-content: center; }
+.btn.icon svg { margin: 0; }
+.opt { display: inline-flex; align-items: center; vertical-align: top; height: 56px; padding: 0 22px; margin-right: 12px; border-radius: 16px; background: rgba(255,255,255,.08); color: var(--text-3); font: 600 22px var(--font); white-space: nowrap; }
+.opt svg { width: 22px; height: 22px; margin-right: 10px; }
+.opt b { margin-left: 10px; color: var(--text); font-weight: 700; }
+.ctl { display: inline-flex; align-items: center; height: 56px; padding: 0 24px; margin-left: 14px; border-radius: 16px; background: rgba(255,255,255,.08); font: 600 22px var(--font); color: var(--text-3); white-space: nowrap; }
+.ctl b { margin-left: 8px; color: var(--text); }
+.ctl.on { box-shadow: inset 0 -4px 0 var(--gold); }
+.tabs { white-space: nowrap; }
+.tab { display: inline-block; height: 48px; padding: 0 18px; margin-right: 8px; border-radius: 12px; font: 700 28px/48px var(--font); color: var(--text-3); }
+.tab.cur { color: var(--text); box-shadow: inset 0 -4px 0 var(--gold); }
+.tab.f { background: var(--focus); color: var(--on-focus); }
+
+/* ---------- tiles, rows, ring ---------- */
+.rt { position: absolute; left: 160px; height: 52px; font: 700 30px/52px var(--font); color: var(--text); }
+.t { position: absolute; }
+.fr { position: relative; border-radius: 12px; overflow: hidden; background-color: var(--surface-2); transform-origin: left center; }
+.t.grid .fr { transform-origin: center center; }
+.t.hot .fr { transform: scale(1.05); }
+.nm { position: absolute; left: 18px; right: 18px; bottom: 18px; font: 800 26px/1 var(--font); letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255,255,255,.9); text-shadow: 0 2px 10px rgba(0,0,0,.5); }
+.poster .nm { font-size: 22px; letter-spacing: 0.04em; line-height: 1.05; }
+.note { position: absolute; left: 0; right: 0; bottom: 0; padding: 44px 18px 22px; background: linear-gradient(0deg, rgba(0,0,0,.82), rgba(0,0,0,0)); font: 600 22px var(--font); color: var(--text); white-space: nowrap; }
+.bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255,255,255,.22); }
+.bar i { display: block; height: 100%; background: var(--gold); }
+.badge { position: absolute; top: 10px; right: 10px; min-width: 36px; height: 36px; padding: 0 10px; border-radius: 18px; background: var(--gold); color: var(--gold-ink); font: 800 20px/36px var(--font); text-align: center; }
+.badge.done { width: 32px; min-width: 32px; height: 32px; padding: 0; line-height: 32px; font-size: 18px; }
+.badge.req { background: rgba(11,12,14,.86); color: var(--text); font-weight: 700; box-shadow: inset 0 0 0 2px rgba(243,241,236,.35); }
+.cap { margin-top: 14px; font: 700 22px/1.25 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { margin-top: 4px; font: 600 20px/1.25 var(--font); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ring { position: absolute; border: 4px solid var(--focus); box-shadow: 0 0 0 4px rgba(0,0,0,.55); border-radius: 20px; pointer-events: none; transition: opacity 120ms; }
+
+/* ---------- library ---------- */
+.lib-head { position: absolute; left: 160px; top: 56px; right: 64px; height: 64px; display: flex; align-items: center; }
+.h1 { font: 800 64px/1 var(--font); letter-spacing: -0.03em; }
+.count { margin-left: 18px; margin-right: 18px; font: 600 28px var(--font); color: var(--text-3); }
+.letters { position: absolute; left: 1866px; top: 236px; width: 30px; text-align: center; font: 700 20px/30px var(--font); color: var(--text-3); }
+.letters .on { color: var(--gold); }
+.hints { position: absolute; font: 600 22px var(--font); color: var(--text-3); white-space: nowrap; }
+.key { display: inline-block; width: 20px; height: 20px; border-radius: 5px; vertical-align: -3px; margin: 0 10px 0 28px; }
+.key.y { background: #F5C518; } .key.g { background: #2EB872; } .key.first { margin-left: 0; }
+
+/* ---------- search ---------- */
+.field { position: absolute; left: 160px; top: 64px; width: 1696px; height: 96px; border-radius: 16px; background: var(--surface); display: flex; align-items: center; padding: 0 36px; font: 600 38px var(--font); }
+.field svg { width: 40px; height: 40px; color: var(--text-3); margin-right: 22px; }
+.caret { display: inline-block; width: 3px; height: 44px; background: var(--gold); margin-left: 4px; vertical-align: -8px; }
+.status { font: 600 24px var(--font); color: var(--text-3); }
+.status b { color: var(--text); }
+
+/* ---------- player ---------- */
+.osd-top { position: absolute; left: 0; top: 0; width: 1920px; height: 240px; background: linear-gradient(180deg, rgba(0,0,0,.66), rgba(0,0,0,0)); }
+.osd-bot { position: absolute; left: 0; bottom: 0; width: 1920px; height: 400px; background: linear-gradient(0deg, rgba(0,0,0,.92) 0, rgba(0,0,0,.55) 48%, rgba(0,0,0,0)); }
+.h2 { font: 700 44px/1.1 var(--font); letter-spacing: -0.02em; }
+.mode { display: inline-block; height: 36px; padding: 0 16px; border-radius: 10px; font: 700 20px/36px var(--font); margin-right: 16px; }
+.mode.direct { background: var(--ok); color: #06211A; }
+.track { position: absolute; left: 96px; top: 884px; width: 1728px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.22); }
+.track .fill { position: absolute; left: 0; top: 0; height: 8px; border-radius: 4px; background: var(--gold); }
+.track .notch { position: absolute; top: -6px; width: 3px; height: 20px; background: rgba(255,255,255,.75); }
+.track .knob { position: absolute; top: -9px; width: 26px; height: 26px; border-radius: 13px; background: #fff; margin-left: -13px; }
+.times { position: absolute; left: 96px; top: 908px; width: 1728px; display: flex; justify-content: space-between; font: 600 24px var(--font); color: rgba(255,255,255,.82); font-variant-numeric: tabular-nums; }
+.times span:nth-child(2) { color: var(--text-3); }
+.pp { display: inline-flex; align-items: center; vertical-align: top; height: 64px; padding: 0 22px; margin-right: 12px; border-radius: 16px; background: var(--control); font: 600 22px var(--font); white-space: nowrap; }
+.pp b { margin-left: 10px; font-weight: 700; }
+.pp svg { width: 26px; height: 26px; }
+.pp.sq { width: 64px; padding: 0; justify-content: center; }
+.pp.f { background: var(--focus); color: var(--on-focus); }
+.skip { position: absolute; right: 96px; top: 960px; height: 64px; padding: 0 28px; border-radius: 16px; background: var(--gold); color: var(--gold-ink); font: 700 24px/64px var(--font); }
+.subs { position: absolute; left: 160px; right: 160px; top: 600px; text-align: center; font: 600 46px/1.25 var(--font); color: #fff; text-shadow: 0 2px 6px #000, 0 0 3px #000; }
+.sheet { position: absolute; right: 0; top: 0; width: 760px; height: 1080px; padding: 96px 64px 0; background: rgba(22,24,27,.96); z-index: 6;
+  transform: translate3d(760px, 0, 0); transition: transform 200ms var(--ease); }
+.opts-open .sheet { transform: none; }
+.opts-open .pp.f { background: var(--control); color: var(--text); }
+.sheet .stabs { height: 52px; white-space: nowrap; margin: 28px 0 28px -12px; }
+.sheet .stabs span { display: inline-block; height: 48px; padding: 0 12px; font: 700 22px/48px var(--font); color: var(--text-3); }
+.sheet .stabs span.cur { color: var(--text); box-shadow: inset 0 -4px 0 var(--gold); }
+.row-opt { height: 64px; margin-bottom: 6px; padding: 0 22px 0 58px; border-radius: 14px; font: 600 25px/64px var(--font); color: var(--text-2); position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-opt.on { color: var(--text); }
+.row-opt.on::before { content: '✓'; position: absolute; left: 22px; color: var(--gold); font-weight: 800; }
+.row-opt small { color: var(--text-3); font-size: 21px; margin-left: 10px; }
+.row-opt.f { background: var(--focus); color: var(--on-focus); }
+.row-opt.f small { color: rgba(11,12,14,.6); }
+.row-opt.sep { margin-top: 18px; }
+
+/* ---------- settings ---------- */
+.cat { position: absolute; left: 160px; width: 440px; height: 84px; border-radius: 16px; padding: 0 28px; font: 600 26px/84px var(--font); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat.sel { background: var(--surface-2); color: var(--text); }
+.cat.sel::before { content: ''; position: absolute; left: 0; top: 24px; width: 5px; height: 36px; border-radius: 0 3px 3px 0; background: var(--gold); }
+.set { position: absolute; left: 640px; width: 1120px; height: 96px; border-radius: 16px; padding: 0 36px; background: var(--surface); display: flex; justify-content: space-between; align-items: center; font: 600 28px var(--font); }
+.set span:last-child { color: var(--text-2); font-weight: 600; }
+.set.f { background: var(--focus); color: var(--on-focus); }
+.set.f span:last-child { color: rgba(11,12,14,.65); }
+.set .tog { display: inline-block; height: 36px; padding: 0 14px; border-radius: 10px; font: 700 20px/36px var(--font); background: rgba(255,255,255,.1); color: var(--text); }
+.set.f .tog { background: rgba(11,12,14,.1); color: var(--on-focus); }
+.help { position: absolute; left: 640px; top: 880px; width: 1120px; padding: 22px 36px; border-radius: 16px; box-shadow: inset 0 0 0 2px var(--line); font: 500 24px/1.45 var(--font); color: var(--text-2); }
+.help b { display: block; margin-bottom: 4px; font: 700 20px/28px var(--font); letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-3); }
+
+/* ---------- profiles ---------- */
+.user { position: absolute; top: 400px; width: 240px; text-align: center; }
+.face { position: relative; width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; font: 700 64px/200px var(--font); color: rgba(255,255,255,.9); }
+.user.f .face { transform: scale(1.06); box-shadow: 0 0 0 6px #000, 0 0 0 10px var(--focus); }
+.uname { margin-top: 30px; font: 600 30px var(--font); color: var(--text-3); }
+.user.f .uname { color: var(--text); }
+.ucur { margin-top: 8px; font: 700 20px var(--font); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
+.ukids { display: inline-block; margin-top: 10px; height: 32px; padding: 0 12px; border-radius: 10px; background: var(--gold); color: var(--gold-ink); font: 800 18px/32px var(--font); letter-spacing: .06em; }
+.uname svg { display: inline-block; width: 24px; height: 24px; vertical-align: -3px; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div id="chrome"><b>Orama · Open Stage</b>
+  <span data-k="1">1 Home</span><span data-k="2">2 Library</span><span data-k="3">3 Detail</span><span data-k="4">4 Search</span><span data-k="5">5 Player</span><span data-k="6">6 Settings</span><span data-k="7">7 Profiles</span>
+  <i>M menu (1·2·4) · O options (5)</i></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="mark" viewBox="0 0 44 44"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7.5 9 7.5v9.5h-6v-6H9v6H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 21h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4-6 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="18" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="7.5" cy="7.5" r="1.3" fill="currentColor"/><circle cx="7.5" cy="16.5" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="3.1 2.8"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2" fill="currentColor"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 5v14L8.5 12z" fill="currentColor"/><rect x="5" y="5" width="2.6" height="14" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 5v14l10.5-7z" fill="currentColor"/><rect x="16.4" y="5" width="2.6" height="14" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M4.5 4v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h4l10 10h4M3 17h4l10-10h4M18 4l3 3-3 3M18 14l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.2" fill="currentColor"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><circle cx="19" cy="12" r="2.2" fill="currentColor"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M17 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-subs" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 12.5h4M13 12.5h4M7 15.5h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+</svg>
+
+<div id="tv">
+
+<!-- 1 HOME -->
+<section class="scr home" data-k="1">
+  <div class="art a-salt"></div><div class="scrim"></div>
+  <div class="spine-slot" data-cur="home"></div>
+  <div class="cluster"><div class="spill"><i></i>Scanning Movies · 12 new</div><div class="av">AN</div><div class="clock">21:47</div></div>
+  <div class="abs" style="left:160px;top:140px;width:940px">
+    <div class="eyebrow"><svg viewBox="0 0 44 44"><use href="#mark"/></svg>Continue watching</div>
+    <div class="display" style="margin-top:14px">The Salt Road</div>
+    <div class="meta" style="margin-top:18px"><span>2024</span><span>2h 11m</span><span class="chip">PG-13</span><span class="chip">4K</span><span class="chip">HDR</span><span><span class="star">★</span> 8.1</span></div>
+    <div class="sum" style="margin-top:16px;width:860px;height:82px">A cartographer crosses the last unmapped desert to return a dead man's compass, and finds the road remembers everyone who walked it.</div>
+    <div class="progress" style="margin-top:22px"><span class="pb"><i style="width:63%"></i></span>48m left</div>
+    <div style="margin-top:26px">
+      <span class="btn primary"><svg><use href="#i-play"/></svg>Resume</span><span class="btn"><svg><use href="#i-restart"/></svg>From the start</span><span class="btn icon"><svg><use href="#i-more"/></svg></span>
+    </div>
+  </div>
+
+  <div class="rt" style="top:596px">Continue Watching</div>
+  <div class="ring" style="left:152px;top:639px;width:436px;height:252px"></div>
+  <div class="t hot" style="left:160px;top:652px"><div class="fr a-salt" style="width:400px;height:225px"><div class="note">1h 12m left</div><div class="bar"><i style="width:63%"></i></div></div></div>
+  <div class="t" style="left:612px;top:652px"><div class="fr a-sea" style="width:400px;height:225px"><div class="nm" style="bottom:66px">Harbour Lights</div><div class="note">S2 · E5 · 31m left</div><div class="bar"><i style="width:32%"></i></div></div></div>
+  <div class="t" style="left:1064px;top:652px"><div class="fr a-neon" style="width:400px;height:225px"><div class="nm" style="bottom:66px">Last Shift</div><div class="note">S1 · E3 · 18m left</div><div class="bar"><i style="width:71%"></i></div></div></div>
+  <div class="t" style="left:1516px;top:652px"><div class="fr a-forest" style="width:400px;height:225px"><div class="nm" style="bottom:66px">Under Green</div><div class="note">52m left</div><div class="bar"><i style="width:22%"></i></div></div></div>
+
+  <div class="rt" style="top:916px">Recently added in Movies</div>
+  <div class="t" style="left:160px;top:972px"><div class="fr a-snow" style="width:360px;height:202px"><div class="nm" style="color:#1d2a38;text-shadow:none">White Hours</div></div></div>
+  <div class="t" style="left:560px;top:972px"><div class="fr a-amber" style="width:360px;height:202px"><div class="nm">Kiln</div></div></div>
+  <div class="t" style="left:960px;top:972px"><div class="fr a-teal" style="width:360px;height:202px"><div class="nm">Shallows</div></div></div>
+  <div class="t" style="left:1360px;top:972px"><div class="fr a-rose" style="width:360px;height:202px"><div class="nm">Late Bloom</div></div></div>
+  <div class="t" style="left:1760px;top:972px"><div class="fr a-sand" style="width:360px;height:202px"></div></div>
+</section>
+
+<!-- 2 LIBRARY -->
+<section class="scr library" data-k="2">
+  <div class="ambi"></div>
+  <div class="spine-slot" data-cur="movies"></div>
+  <div class="lib-head"><span class="h1">Movies</span><span class="count">1,284</span>
+    <span class="ctl">Sort<b>Recently added</b></span><span class="ctl on">Filter<b>Unwatched</b></span><span class="ctl">Collections, playlists…</span></div>
+  <div class="abs meta" style="left:160px;top:150px;color:var(--text)"><span style="font-weight:800">The Salt Road</span><span style="color:var(--text-2)">2024 · 2h 11m · Drama</span><span class="chip">4K</span><span style="color:var(--text-2)"><span class="star">★</span> 8.1</span></div>
+  <div class="grid-slot"></div>
+  <div class="letters">#<br>A<br>B<br>C<br>D<br>E<br>F<br>G<br>H<br>I<br>J<br>K<br>L<br>M<br>N<br>O<br>P<br>Q<br>R<br><span class="on">S</span><br>T<br>U<br>V<br>W<br>X<br>Y<br>Z</div>
+  <div class="hints" style="right:120px;top:166px"><span class="key y first"></span>Jump to letter<span class="key g"></span>Surprise me</div>
+</section>
+
+<!-- 3 DETAIL (show) -->
+<section class="scr detail" data-k="3">
+  <div class="art a-sea"></div><div class="scrim"></div>
+  <div class="cluster"><div class="clock">21:47</div></div>
+  <div class="abs" style="left:160px;top:112px;width:1200px">
+    <div class="eyebrow">TV series · 3 seasons · Drama</div>
+    <div class="display" style="margin-top:14px;font-size:96px">Harbour Lights</div>
+    <div class="meta" style="margin-top:18px"><span>2021–2024</span><span class="chip">TV-14</span><span class="chip">4K</span><span class="chip">Dolby Vision</span><span class="chip">Atmos</span><span><span class="star">★</span> 8.4</span><span>IMDb 8.2 · RT 94%</span></div>
+    <div class="sum" style="margin-top:16px;width:900px;height:82px">The keeper of the last manned lighthouse on the coast starts receiving signals from ships that sank forty years ago.</div>
+    <div class="progress" style="margin-top:20px"><span class="pb"><i style="width:34%"></i></span>S2 · E5 · 31m left</div>
+  </div>
+  <div class="abs" style="left:160px;top:478px;white-space:nowrap">
+    <span class="btn primary f"><svg><use href="#i-play"/></svg>Resume S2 E5</span><span class="btn"><svg><use href="#i-shuffle"/></svg>Shuffle</span><span class="btn"><svg><use href="#i-film"/></svg>Trailer</span><span class="btn icon"><svg><use href="#i-more"/></svg></span>
+  </div>
+  <div class="abs" style="left:160px;top:570px;white-space:nowrap">
+    <span class="opt"><svg><use href="#i-audio"/></svg>Audio<b>English · Atmos 7.1</b></span><span class="opt"><svg><use href="#i-subs"/></svg>Subtitles<b>English (SDH)</b></span>
+  </div>
+  <div class="abs tabs" style="left:142px;top:656px"><span class="tab">Season 1</span><span class="tab cur">Season 2</span><span class="tab">Season 3</span><span class="tab">Top rated</span></div>
+  <div class="ep-slot"></div>
+</section>
+
+<!-- 4 SEARCH -->
+<section class="scr search" data-k="4">
+  <div class="ambi"></div>
+  <div class="spine-slot" data-cur="search"></div>
+  <div class="field"><svg><use href="#i-search"/></svg>80s horror<span class="caret"></span></div>
+  <div class="abs status" style="left:160px;top:188px"><b>24 matches</b> for 80s horror · horror films from 1980–1989 in your library</div>
+  <div class="rt" style="top:236px">Top hits</div>
+  <div class="srch-slot"></div>
+  <div class="rt" style="top:770px">Not on your server</div>
+  <div class="srch2-slot"></div>
+</section>
+
+<!-- 5 PLAYER -->
+<section class="scr player" data-k="5">
+  <div class="art a-neon"></div>
+  <div class="subs">— You said the lights would come back on by midnight.</div>
+  <div class="osd-top"></div><div class="osd-bot"></div>
+  <div class="abs" style="left:96px;top:56px"><div class="h2">Last Shift</div><div style="margin-top:8px;font:600 26px var(--font);color:var(--text-2)">S1 · E3 · Fault Lines</div></div>
+  <div class="abs" style="right:96px;top:60px;text-align:right"><div style="font:600 30px var(--font)">21:47</div><div style="margin-top:8px;font:600 22px var(--font);color:var(--text-3)">Ends 22:31</div></div>
+  <div class="abs" style="left:96px;top:824px;font:600 22px/36px var(--font);color:var(--text-2);white-space:nowrap"><span class="mode direct">Direct play</span>4K · Dolby Vision · HEVC · TrueHD Atmos 7.1</div>
+  <div class="track"><div class="fill" style="width:38%"></div><div class="notch" style="left:22%"></div><div class="notch" style="left:48%"></div><div class="notch" style="left:71%"></div><div class="knob" style="left:38%"></div></div>
+  <div class="times"><span>17:22</span><span>Chapter 3 · The Breaker Room</span><span>−28:41</span></div>
+  <div class="abs" style="left:96px;top:960px;white-space:nowrap">
+    <span class="pp sq"><svg><use href="#i-prev"/></svg></span><span class="pp sq f"><svg><use href="#i-pause"/></svg></span><span class="pp sq" style="margin-right:28px"><svg><use href="#i-next"/></svg></span><span class="pp">Audio<b>English 5.1</b></span><span class="pp">Subtitles<b>English</b></span><span class="pp">Quality<b>Original</b></span><span class="pp">Chapters</span><span class="pp sq"><svg><use href="#i-more"/></svg></span>
+  </div>
+  <div class="skip">Skip intro</div>
+  <div class="sheet">
+    <div class="h2">Options</div>
+    <div class="stabs"><span>Audio</span><span class="cur">Subtitles</span><span>Quality</span><span>Chapters</span><span>Episodes</span><span>Sleep</span></div>
+    <div class="row-opt">Off</div>
+    <div class="row-opt on">English<small>SRT</small></div>
+    <div class="row-opt f">English (SDH)<small>PGS · converts</small></div>
+    <div class="row-opt">Español<small>SRT</small></div>
+    <div class="row-opt">Japanese<small>ASS · signs</small></div>
+    <div class="row-opt">Français<small>SRT</small></div>
+    <div class="row-opt sep">Timing<small>0.0 s</small></div>
+    <div class="row-opt">Search subtitles…</div>
+    <div class="hints" style="left:64px;bottom:64px">◀ ▶ switch tab · Back closes</div>
+  </div>
+</section>
+
+<!-- 6 SETTINGS -->
+<section class="scr settings" data-k="6">
+  <div class="ambi"></div>
+  <div class="cluster"><div class="av">AN</div><div class="clock">21:47</div></div>
+  <div class="abs h1" style="left:160px;top:96px">Settings</div>
+  <div class="cat" style="top:220px">Account</div>
+  <div class="cat sel" style="top:316px">Playback</div>
+  <div class="cat" style="top:412px">Subtitles</div>
+  <div class="cat" style="top:508px">Home &amp; recommendations</div>
+  <div class="cat" style="top:604px">Appearance</div>
+  <div class="cat" style="top:700px">Downloads &amp; updates</div>
+  <div class="cat" style="top:796px">Advanced</div>
+  <div class="set" style="top:220px"><span>Default quality</span><span>Original</span></div>
+  <div class="set" style="top:328px"><span>Audio formats</span><span>Passthrough · Atmos, DTS</span></div>
+  <div class="set f" style="top:436px"><span>Force direct play</span><span class="tog">Off</span></div>
+  <div class="set" style="top:544px"><span>Audio language</span><span>English</span></div>
+  <div class="set" style="top:652px"><span>OK on Continue Watching</span><span>Keep watching</span></div>
+  <div class="help"><b>Force direct play</b>Off: Orama converts only what this TV can't play, and the player says so. On: it never converts, so a title the TV can't decode shows an error instead.</div>
+  <div class="abs" style="left:160px;bottom:56px;font:600 20px var(--font);color:var(--text-3)">Orama 1.4.2 · Plex · Living Room</div>
+</section>
+
+<!-- 7 PROFILES -->
+<section class="scr profiles" data-k="7">
+  <div class="ambi"></div>
+  <div class="abs" style="left:900px;top:96px;width:120px;height:120px"><svg style="width:76px;height:76px;margin:0 auto"><use href="#mark"/></svg></div>
+  <div class="abs h1" style="left:0;width:1920px;top:250px;text-align:center">Who's watching?</div>
+  <div class="user f" style="left:400px"><div class="face" style="background:linear-gradient(135deg,#c77d4f,#7a3f5e)">AN</div><div class="uname">Anna</div><div class="ucur">Current</div></div>
+  <div class="user" style="left:688px"><div class="face" style="background:linear-gradient(135deg,#3f6f8a,#1f3446)">NI</div><div class="uname">Nick<svg><use href="#i-lock"/></svg></div></div>
+  <div class="user" style="left:976px"><div class="face" style="background:linear-gradient(135deg,#5f8a4f,#2b4524)">MA</div><div class="uname">Maria</div></div>
+  <div class="user" style="left:1264px"><div class="face" style="background:linear-gradient(135deg,#F5C451,#d98a3a);color:#1A1406">LE</div><div class="uname">Leo</div><div class="ukids">KIDS</div></div>
+  <div class="abs" style="left:0;width:1920px;top:820px;text-align:center"><span class="btn">Sign out</span><span class="btn" style="margin-right:0">Switch server</span></div>
+</section>
+
+</div>
+
+<script>
+// Repeated markup (spine, panel, grid, rows) is generated so the HTML above stays readable.
+var ICON = { home: 'i-home', movies: 'i-film', tv: 'i-tv', kids: 'i-film', watchlist: 'i-book', server: 'i-server', search: 'i-search', settings: 'i-gear' };
+var NAV = [['home', 'Home'], ['movies', 'Movies'], ['tv', 'TV Shows'], ['kids', 'Kids'], ['watchlist', 'Watchlist'], ['server', 'Server'], ['search', 'Search'], ['settings', 'Settings']];
+function svg(id) { return '<svg><use href="#' + id + '"/></svg>'; }
+document.querySelectorAll('.spine-slot').forEach(function (slot) {
+  var cur = slot.getAttribute('data-cur');
+  var s = '<nav class="spine"><svg class="mk"><use href="#mark"/></svg>';
+  NAV.forEach(function (n, i) {
+    s += '<div class="sp-it' + (n[0] === cur ? ' cur' : '') + '" style="top:' + (150 + i * 80) + 'px">' + svg(ICON[n[0]]) + (n[0] === 'server' ? '<i class="sp-dot"></i>' : '') + '</div>';
+  });
+  s += '</nav><div class="spanel"><svg class="mk"><use href="#mark"/></svg><div class="wm">Orama</div>';
+  NAV.forEach(function (n, i) {
+    s += '<div class="pn-it' + (n[0] === cur ? ' cur f' : '') + '" style="top:' + (146 + i * 76) + 'px">' + svg(ICON[n[0]]) + n[1] + '</div>';
+  });
+  s += '<div class="pn-foot"><div class="av">AN</div><div><b>Anna</b><small>Living Room · switch</small></div></div></div>';
+  slot.outerHTML = s;
+});
+
+var ARTS = ['a-salt', 'a-sea', 'a-forest', 'a-neon', 'a-snow', 'a-amber', 'a-teal', 'a-rose', 'a-sand', 'a-ink'];
+var NAMES = ['The Salt Road', 'Kiln', 'Shallows', 'White Hours', 'Under Green', 'Late Bloom', 'Dust Choir', 'Paper Moon Hotel', 'Night Ferry', 'Long Division', 'Signal Hill', 'Copperhead', 'The Quiet Year', 'Orchard', 'Saltwater', 'North of Here', 'Foxglove', 'Afterglow', 'Low Tide', 'Ember', 'Glasshouse'];
+function poster(x, y, w, h, i, extra, cls) {
+  return '<div class="t ' + (cls || '') + '" style="left:' + x + 'px;top:' + y + 'px"><div class="fr ' + ARTS[i % ARTS.length] + '" style="width:' + w + 'px;height:' + h + 'px">' +
+    '<div class="nm">' + NAMES[i % NAMES.length] + '</div>' + (extra || '') + '</div></div>';
+}
+// Library: 7 x 3 posters, stride 240 x 364, focus on row 1 column 1 (The Salt Road).
+var g = '';
+var badges = { 1: '<div class="badge">3</div>', 4: '<div class="badge done">✓</div>', 9: '<div class="bar"><i style="width:40%"></i></div>', 12: '<div class="badge">8</div>' };
+for (var r = 0; r < 3; r++) for (var c = 0; c < 7; c++) {
+  var i = r * 7 + c;
+  g += poster(176 + c * 240, 236 + r * 364, 216, 324, i, badges[i], 'grid poster' + (i === 0 ? ' hot' : ''));
+}
+g += '<div class="ring" style="left:162px;top:220px;width:243px;height:357px"></div>';
+document.querySelector('.grid-slot').outerHTML = g;
+
+// Detail: episode row with captions under the stills.
+var eps = [['4 · Low Water', '51m · ✓ Watched', 100], ['5 · The Lantern', '48m · 31m left', 34], ['6 · Dead Reckoning', '50m', 0], ['7 · Fog Bell', '47m', 0], ['8 · Ashore', '55m', 0]];
+var e = '';
+eps.forEach(function (ep, k) {
+  e += '<div class="t" style="left:' + (160 + k * 424) + 'px;top:736px"><div class="fr ' + ['a-teal', 'a-sea', 'a-ink', 'a-snow', 'a-amber'][k] + '" style="width:384px;height:216px">' +
+    (ep[2] ? '<div class="bar"><i style="width:' + ep[2] + '%"></i></div>' : '') + '</div>' +
+    '<div class="cap" style="width:384px;' + (k === 1 ? '' : 'color:var(--text-2)') + '">' + ep[0] + '</div><div class="sub" style="width:384px">' + ep[1] + '</div></div>';
+});
+document.querySelector('.ep-slot').outerHTML = e;
+
+// Search: captioned posters, focus on the first hit.
+var s1 = '', years = [1982, 1987, 1984, 1981, 1986, 1989, 1983];
+for (var k = 0; k < 7; k++) {
+  s1 += '<div class="t' + (k === 0 ? ' hot' : '') + '" style="left:' + (160 + k * 264) + 'px;top:292px"><div class="fr ' + ARTS[(k + 3) % ARTS.length] + '" style="width:220px;height:330px"><div class="nm" style="font-size:22px">' + NAMES[k + 6] + '</div></div>' +
+    '<div class="cap" style="width:220px">' + NAMES[k + 6] + '</div><div class="sub" style="width:220px">' + years[k] + (k === 2 ? ' · ✓' : '') + '</div></div>';
+}
+s1 += '<div class="ring" style="left:152px;top:276px;width:247px;height:363px"></div>';
+document.querySelector('.srch-slot').outerHTML = s1;
+var s2 = '';
+for (var m = 0; m < 7; m++) {
+  s2 += poster(160 + m * 264, 826, 220, 330, m + 13, '<div class="badge req">' + (m === 1 ? 'On Watchlist' : 'Request') + '</div>', 'poster');
+}
+document.querySelector('.srch2-slot').outerHTML = s2;
+
+// Keys and scaling.
+var tv = document.getElementById('tv');
+function fit() {
+  var sc = Math.min(window.innerWidth / 1920, (window.innerHeight - 44) / 1080);
+  tv.style.transform = 'translate(' + Math.round((window.innerWidth - 1920 * sc) / 2) + 'px,' + (44 + Math.round((window.innerHeight - 44 - 1080 * sc) / 2)) + 'px) scale(' + sc + ')';
+}
+function go(k) {
+  document.querySelectorAll('.scr').forEach(function (el) { el.classList.toggle('on', el.getAttribute('data-k') === String(k)); });
+  document.querySelectorAll('#chrome span').forEach(function (el) { el.classList.toggle('on', el.getAttribute('data-k') === String(k)); });
+}
+document.addEventListener('keydown', function (ev) {
+  if (ev.key >= '1' && ev.key <= '7') go(ev.key);
+  var on = document.querySelector('.scr.on');
+  if ((ev.key === 'm' || ev.key === 'M') && on.querySelector('.spanel')) on.classList.toggle('menu-open');
+  if ((ev.key === 'o' || ev.key === 'O') && on.classList.contains('player')) on.classList.toggle('opts-open');
+});
+document.querySelectorAll('#chrome span').forEach(function (el) { el.onclick = function () { go(el.getAttribute('data-k')); }; });
+window.addEventListener('resize', fit);
+fit();
+go(/^#[1-7]/.test(location.hash) ? location.hash[1] : 1);
+if (/o$/.test(location.hash)) document.querySelector('.scr.on').classList.add('opts-open');
+if (/m$/.test(location.hash)) document.querySelector('.scr.on').classList.add('menu-open');
+</script>
+</body>
+</html>

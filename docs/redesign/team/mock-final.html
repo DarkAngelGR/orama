@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orama SPEC mock</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap">
+<!--
+  Mockup of team/SPEC.md. 1920x1080 stage scaled to the window.
+  Keys: 1 Home · 2 Library · 3 Detail movie · 4 Detail show (episodes) · 5 Search · 6 Player + options · 7 Settings
+  Arrows move focus on every screen, OK = Enter, Back = Escape/Backspace, O toggles the player drawer, H hides the legend.
+  Chromium 68 rules hold here too: no flex gap, no inset, no ?. / ??.
+-->
+<style>
+:root {
+  --bg:#000000; --surface:#191B1F; --surface-2:#262A30;
+  --control:rgba(255,255,255,.14); --line:rgba(255,255,255,.12);
+  --text:#F3F1EC; --text-2:rgba(243,241,236,.74); --text-3:rgba(243,241,236,.56);
+  --focus:#FFFFFF; --on-focus:#0B0C0E; --moat:rgba(0,0,0,.62);
+  --gold:#F5C451; --gold-ink:#1A1406; --gold-deep:#8A6410;
+  --ok:#6FD3B0; --warn:#FFA94D; --danger:#FF5C72;
+  --font:'Manrope','SamsungOneUI',sans-serif;
+  --fs-display:80px; --fs-h1:56px; --fs-h2:44px; --fs-h3:30px;
+  --fs-body-l:28px; --fs-body:26px; --fs-label:22px; --fs-micro:20px;
+  --r-tile:12px; --r-control:16px; --r-chip:10px; --r-card:20px;
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-even:cubic-bezier(.25,.1,.25,1);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:100%; height:100%; overflow:hidden; background:#000; }
+#stage { position:absolute; left:0; top:0; width:1920px; height:1080px; transform-origin:0 0; overflow:hidden;
+  background:var(--bg); color:var(--text); font-family:var(--font); -webkit-font-smoothing:antialiased; }
+.screen { position:absolute; left:0; top:0; width:1920px; height:1080px; display:none; overflow:hidden; }
+.screen.on { display:block; }
+.abs { position:absolute; }
+.micro { font-size:var(--fs-micro); line-height:28px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--text-2); }
+.h1 { font-size:var(--fs-h1); line-height:1.05; font-weight:800; letter-spacing:-.02em; }
+.h2 { font-size:var(--fs-h2); line-height:1.1; font-weight:700; }
+.h3 { font-size:var(--fs-h3); line-height:40px; font-weight:700; }
+.label { font-size:var(--fs-label); line-height:30px; font-weight:600; }
+.dim { color:var(--text-2); }
+.one { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.num { font-variant-numeric:tabular-nums; }
+
+/* ---------- focus ---------- */
+.ring { position:absolute; border:4px solid var(--focus); border-radius:20px; pointer-events:none; z-index:20; display:none;
+  box-shadow:inset 0 0 0 4px var(--moat), 0 0 0 2px var(--moat); }
+.ring.round { border-radius:50%; }
+.ring.slide { transition:transform 120ms var(--ease); }
+.f.focus { background:var(--focus) !important; color:var(--on-focus) !important; }
+.f.focus .dim, .f.focus .v { color:rgba(11,12,14,.72) !important; }
+
+/* ---------- top bar ---------- */
+.topbar { position:absolute; left:0; top:0; width:1920px; height:96px; z-index:10; }
+.topbar .shade { position:absolute; left:0; top:0; width:1920px; height:160px; background:linear-gradient(rgba(0,0,0,.72), rgba(0,0,0,0)); }
+.mark { position:absolute; left:80px; top:26px; width:44px; height:44px; }
+.tabs { position:absolute; left:160px; top:20px; height:56px; white-space:nowrap; }
+.tab { display:inline-block; vertical-align:top; position:relative; height:56px; line-height:56px; padding:0 24px; margin-right:8px;
+  border-radius:var(--r-control); font-size:var(--fs-body); font-weight:600; color:var(--text-2); }
+.tab.cur { color:var(--text); }
+.tab.cur:after { content:''; position:absolute; left:50%; margin-left:-12px; bottom:-8px; width:24px; height:4px; border-radius:2px; background:var(--gold); }
+.tab.cur.focus:after { background:var(--gold-deep); bottom:6px; }
+.dot { display:inline-block; width:12px; height:12px; border-radius:6px; background:var(--ok); margin-left:10px; vertical-align:middle; }
+.cluster { position:absolute; right:80px; top:20px; height:56px; white-space:nowrap; }
+.cluster > * { display:inline-block; vertical-align:top; margin-left:16px; }
+.status { height:56px; line-height:56px; padding:0 20px; border-radius:28px; background:var(--control); font-size:var(--fs-label); font-weight:600; color:var(--text-2); }
+.spin { display:inline-block; width:20px; height:20px; border-radius:50%; border:3px solid rgba(255,255,255,.25); border-top-color:var(--text); margin-right:12px; vertical-align:-3px; animation:spin 1s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
+.profile { height:56px; padding:8px 20px 8px 8px; border-radius:28px; background:var(--control); font-size:var(--fs-label); line-height:40px; font-weight:600; }
+.av { display:inline-block; vertical-align:top; width:40px; height:40px; border-radius:20px; background:#5B6B8C; color:#fff; text-align:center; font-weight:800; font-size:18px; line-height:40px; margin-right:12px; }
+.clock { height:56px; line-height:56px; font-size:var(--fs-body); font-weight:600; color:var(--text-2); }
+.crumb { position:absolute; left:80px; top:40px; font-size:var(--fs-label); line-height:30px; font-weight:600; color:var(--text-2); z-index:10; }
+.crumb-clock { position:absolute; right:80px; top:40px; font-size:var(--fs-body); line-height:30px; font-weight:600; color:var(--text-2); z-index:10; }
+
+/* ---------- art ---------- */
+.aperture { position:absolute; left:640px; top:0; width:1280px; height:720px; overflow:hidden; }
+.aperture .art { position:absolute; left:0; top:0; width:1280px; height:720px; opacity:0; transition:opacity 320ms linear; }
+.aperture .art.on { opacity:1; }
+.aperture .fade-l { position:absolute; left:0; top:0; width:320px; height:720px; background:linear-gradient(90deg, #000, rgba(0,0,0,0)); }
+.aperture .fade-b { position:absolute; left:0; top:480px; width:1280px; height:240px; background:linear-gradient(rgba(0,0,0,0), #000); }
+
+/* ---------- tiles ---------- */
+.tile { position:absolute; left:0; top:0; }
+.frame { position:relative; border-radius:var(--r-tile); overflow:hidden; background:var(--surface-2); }
+.art-t { position:absolute; left:16px; right:16px; bottom:18px; font-size:26px; line-height:1; font-weight:800; letter-spacing:.02em; text-transform:uppercase; color:rgba(255,255,255,.85); }
+.pbar { position:absolute; left:0; bottom:0; width:100%; height:5px; background:rgba(255,255,255,.22); }
+.pbar i { display:block; height:5px; background:var(--gold); }
+.badge { position:absolute; right:10px; top:10px; height:36px; line-height:36px; padding:0 12px; border-radius:var(--r-chip); background:var(--surface); color:var(--text); font-size:22px; font-weight:700; }
+.badge.req { background:var(--surface); color:var(--text); }
+.cap { margin-top:10px; font-size:var(--fs-label); line-height:30px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sub { font-size:var(--fs-label); line-height:30px; font-weight:500; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* ---------- home ---------- */
+.slate { position:absolute; left:80px; top:136px; width:880px; height:300px; overflow:hidden; z-index:2; }
+.slate .logo { margin-top:8px; height:104px; font-size:var(--fs-display); line-height:104px; font-weight:800; letter-spacing:-.03em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meta { margin-top:12px; height:36px; font-size:var(--fs-body); line-height:36px; font-weight:600; color:var(--text-2); white-space:nowrap; }
+.meta > span { display:inline-block; vertical-align:top; margin-right:16px; }
+.chip { display:inline-block; vertical-align:top; height:36px; line-height:32px; padding:0 10px; border:2px solid rgba(255,255,255,.35); border-radius:var(--r-chip); font-size:var(--fs-label); font-weight:700; color:var(--text); }
+.summary { margin-top:10px; height:81px; font-size:var(--fs-body-l); line-height:1.45; font-weight:500; color:var(--text-2); overflow:hidden; }
+.hint { position:absolute; left:80px; top:424px; font-size:var(--fs-label); line-height:30px; font-weight:600; color:var(--text-3); z-index:2; }
+.key { display:inline-block; height:28px; line-height:28px; padding:0 8px; border-radius:6px; background:var(--surface-2); color:var(--text); font-size:18px; font-weight:800; margin-right:8px; vertical-align:1px; }
+.lane { position:absolute; left:0; top:0; width:1920px; transition:transform 240ms var(--ease-even); z-index:3; }
+.row { position:absolute; left:0; width:1920px; transition:opacity 240ms linear; }
+.row.above { opacity:0; }
+.row-title { position:absolute; left:80px; top:0; font-size:var(--fs-h3); line-height:40px; font-weight:700; }
+.row-clip { position:absolute; left:64px; top:44px; width:1856px; overflow:hidden; }
+.track { position:absolute; left:16px; top:8px; transition:transform 240ms var(--ease-even); }
+
+/* ---------- buttons ---------- */
+.btn { display:inline-block; vertical-align:top; height:72px; line-height:72px; padding:0 32px; margin-right:16px; border-radius:var(--r-control);
+  background:var(--control); font-size:var(--fs-body); font-weight:600; color:var(--text); white-space:nowrap; }
+.btn.sm { height:56px; line-height:56px; padding:0 24px; }
+.btn.icon { width:72px; padding:0; text-align:center; }
+.btn .ic { display:inline-block; margin-right:12px; }
+.btn.primary .ic { color:var(--gold); }
+.btn.primary.focus .ic { color:var(--gold-deep); }
+
+/* ---------- library ---------- */
+.lib-head { position:absolute; left:80px; top:112px; height:64px; }
+.lib-ctrls { position:absolute; right:80px; top:116px; white-space:nowrap; }
+.lib-ctrls .btn { margin-right:0; margin-left:12px; }
+.focusline { position:absolute; left:80px; top:184px; font-size:var(--fs-label); line-height:36px; font-weight:600; color:var(--text-2); }
+.letters { position:absolute; left:1856px; top:244px; width:40px; text-align:center; font-size:22px; line-height:28px; font-weight:700; color:var(--text-3); }
+.letters .cur { color:var(--gold); }
+
+/* ---------- detail ---------- */
+.dcol { position:absolute; left:80px; top:120px; width:960px; z-index:2; }
+.dtitle { margin-top:16px; height:160px; font-size:var(--fs-display); line-height:80px; font-weight:800; letter-spacing:-.03em; overflow:hidden; }
+.credits { margin-top:12px; height:30px; font-size:var(--fs-label); line-height:30px; font-weight:600; color:var(--text-2); }
+.dsum { margin-top:18px; height:122px; font-size:var(--fs-body-l); line-height:1.45; font-weight:500; color:var(--text-2); overflow:hidden; }
+.resume { margin-top:16px; height:36px; }
+.resume .rb { display:inline-block; vertical-align:middle; width:360px; height:8px; border-radius:4px; background:rgba(255,255,255,.22); margin-right:16px; }
+.resume .rb i { display:block; height:8px; border-radius:4px; background:var(--gold); }
+.actions { margin-top:24px; height:72px; white-space:nowrap; }
+.card { position:absolute; background:var(--surface); border-radius:var(--r-card); }
+.play-card { left:1184px; top:280px; width:656px; height:520px; padding:32px; z-index:2; }
+.pc-row { height:72px; line-height:72px; padding:0 20px; margin:0 -20px; border-radius:var(--r-control); white-space:nowrap; }
+.pc-row .n { display:inline-block; width:180px; font-size:var(--fs-label); font-weight:600; color:var(--text-2); }
+.pc-row .v { display:inline-block; font-size:var(--fs-body); font-weight:600; }
+.pc-row .chev { float:right; color:var(--text-3); font-size:26px; }
+.pc-foot { margin-top:16px; padding-top:16px; border-top:2px solid var(--line); }
+.state { font-size:var(--fs-body); line-height:36px; font-weight:700; }
+.state .sd { display:inline-block; width:14px; height:14px; border-radius:7px; margin-right:12px; vertical-align:1px; }
+.ok { color:var(--ok); } .ok .sd { background:var(--ok); }
+.warn { color:var(--warn); } .warn .sd { background:var(--warn); }
+.reason { font-size:var(--fs-label); line-height:30px; font-weight:500; color:var(--text-2); height:60px; overflow:hidden; }
+
+/* ---------- show episodes ---------- */
+.season { position:absolute; left:80px; width:400px; height:72px; line-height:72px; padding:0 24px; border-radius:var(--r-control); font-size:var(--fs-body); font-weight:600; white-space:nowrap; }
+.season .r { float:right; font-size:var(--fs-label); color:var(--text-2); }
+.season.cur { background:var(--surface-2); }
+.season.cur:before { content:''; position:absolute; left:0; top:16px; width:4px; height:40px; border-radius:2px; background:var(--gold); }
+.season.cur.focus:before { background:var(--gold-deep); }
+.ep { position:absolute; left:528px; width:1312px; height:176px; background:var(--surface); border-radius:16px; overflow:hidden; }
+.ep .still { position:absolute; left:7px; top:7px; width:288px; height:162px; border-radius:var(--r-tile); overflow:hidden; }
+.ep .tx { position:absolute; left:327px; top:16px; right:32px; }
+.ep .t { font-size:var(--fs-h3); line-height:40px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ep .m { font-size:var(--fs-label); line-height:30px; font-weight:600; color:var(--text-2); }
+.ep .s { margin-top:8px; height:60px; font-size:var(--fs-label); line-height:30px; font-weight:500; color:var(--text-2); overflow:hidden; }
+
+/* ---------- search ---------- */
+.field { position:absolute; left:80px; top:120px; width:1760px; height:80px; line-height:80px; padding:0 32px; border-radius:var(--r-control); background:var(--surface); font-size:var(--fs-body-l); font-weight:600; }
+.field .caret { display:inline-block; width:3px; height:36px; background:var(--gold); vertical-align:-6px; margin-left:4px; }
+.field.focus { background:var(--surface) !important; color:var(--text) !important; }
+.pchips { position:absolute; left:80px; top:216px; white-space:nowrap; }
+.pchip { display:inline-block; height:40px; line-height:40px; padding:0 14px; margin-right:12px; border-radius:var(--r-chip); background:var(--surface-2); font-size:var(--fs-label); font-weight:600; color:var(--text-2); }
+.pchip b { color:var(--text); font-weight:700; }
+
+/* ---------- player ---------- */
+.video { position:absolute; left:0; top:0; width:1920px; height:1080px;
+  background:radial-gradient(ellipse at 30% 40%, rgba(255,190,120,.45), rgba(0,0,0,0) 55%), radial-gradient(ellipse at 75% 70%, rgba(60,120,160,.5), rgba(0,0,0,0) 60%), linear-gradient(170deg, #2b2620, #0b1218); }
+.band-top { position:absolute; left:0; top:0; width:1920px; height:200px; background:linear-gradient(rgba(0,0,0,.82), rgba(0,0,0,0)); }
+.band-bot { position:absolute; left:0; top:700px; width:1920px; height:380px; background:linear-gradient(rgba(0,0,0,0), rgba(0,0,0,.92)); }
+.pinfo { margin-top:10px; font-size:var(--fs-label); line-height:36px; font-weight:600; color:var(--text-2); white-space:nowrap; }
+.schip { display:inline-block; height:36px; line-height:32px; padding:0 12px; border-radius:var(--r-chip); border:2px solid currentColor; font-weight:700; margin-right:14px; }
+.seek { position:absolute; left:96px; top:900px; width:1728px; height:8px; border-radius:4px; background:rgba(255,255,255,.25); }
+.seek i { position:absolute; left:0; top:0; height:8px; border-radius:4px; background:var(--gold); }
+.seek b { position:absolute; top:-8px; width:24px; height:24px; margin-left:-12px; border-radius:12px; background:#fff; }
+.seek u { position:absolute; top:0; width:3px; height:8px; background:rgba(0,0,0,.7); }
+.times { position:absolute; left:96px; top:918px; width:1728px; font-size:var(--fs-label); line-height:30px; font-weight:600; color:var(--text-2); }
+.ctrl { position:absolute; left:96px; top:968px; white-space:nowrap; }
+.pill { display:inline-block; vertical-align:top; height:64px; line-height:64px; padding:0 24px; margin-right:12px; border-radius:var(--r-control); background:var(--control); font-size:var(--fs-label); font-weight:700; }
+.pill .v { font-weight:500; color:var(--text-2); margin-left:10px; }
+.pill.icon { width:64px; padding:0; text-align:center; font-size:26px; }
+.skip { position:absolute; right:80px; bottom:140px; height:64px; line-height:64px; padding:0 28px; border-radius:var(--r-control); background:var(--control); color:var(--text); font-size:var(--fs-body); font-weight:800; }
+.drawer { position:absolute; left:1040px; top:0; width:880px; height:1080px; background:rgba(25,27,31,.96); z-index:15; transition:transform 200ms var(--ease); }
+.drawer.closed { transform:translateX(900px); transition-duration:160ms; }
+.cat { position:absolute; left:32px; width:280px; height:88px; padding:14px 20px; border-radius:var(--r-control); }
+.cat .n { font-size:var(--fs-body); line-height:32px; font-weight:600; }
+.cat .v { font-size:var(--fs-label); line-height:28px; font-weight:500; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cat.cur { background:var(--surface-2); }
+.cat.cur:before { content:''; position:absolute; left:0; top:24px; width:4px; height:40px; border-radius:2px; background:var(--gold); }
+.val { position:absolute; left:344px; width:504px; height:72px; line-height:72px; padding:0 24px 0 60px; border-radius:var(--r-control); font-size:var(--fs-body); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.val.two { height:96px; line-height:34px; padding-top:14px; }
+.val.two .d { font-size:var(--fs-label); line-height:30px; font-weight:500; color:var(--text-2); }
+.val .ck { position:absolute; left:22px; top:0; color:var(--gold); font-weight:800; }
+.val.focus .ck { color:var(--gold-deep); }
+
+/* ---------- settings ---------- */
+.scat { position:absolute; left:80px; width:440px; height:80px; line-height:80px; padding:0 28px; border-radius:var(--r-control); font-size:var(--fs-body); font-weight:600; color:var(--text-2); }
+.scat.cur { background:var(--surface-2); color:var(--text); }
+.scat.cur:before { content:''; position:absolute; left:0; top:20px; width:4px; height:40px; border-radius:2px; background:var(--gold); }
+.srow { position:absolute; left:584px; width:1256px; height:88px; line-height:88px; padding:0 32px; border-radius:var(--r-control); background:var(--surface); font-size:var(--fs-body); font-weight:600; }
+.srow .v { float:right; color:var(--text-2); font-weight:600; }
+.help { position:absolute; left:584px; top:840px; width:1256px; height:160px; padding:24px 32px; border-radius:var(--r-card); background:var(--surface); font-size:var(--fs-body-l); line-height:1.45; font-weight:500; color:var(--text-2); overflow:hidden; }
+
+/* ---------- misc ---------- */
+.toast { position:absolute; left:760px; top:120px; width:400px; height:56px; line-height:56px; text-align:center; border-radius:28px; background:var(--surface); font-size:var(--fs-label); font-weight:600; z-index:30; opacity:0; transition:opacity 160ms linear; }
+.toast.on { opacity:1; }
+#legend { position:fixed; left:12px; bottom:10px; z-index:99; font:600 12px/1.4 system-ui, sans-serif; color:#cfcfcf; background:rgba(0,0,0,.7); padding:6px 10px; border-radius:6px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="ring" id="ring"></div>
+  <div class="toast" id="toast"></div>
+
+  <!-- 1 HOME -->
+  <section class="screen" id="s1">
+    <div class="aperture"><div class="art" id="artA"></div><div class="art" id="artB"></div><div class="fade-l"></div><div class="fade-b"></div></div>
+    <div class="topbar" data-cur="Home"></div>
+    <div class="slate">
+      <div class="micro" id="sl-eyebrow">Continue Watching</div>
+      <div class="logo" id="sl-title">Harbor Lights</div>
+      <div class="meta" id="sl-meta"></div>
+      <div class="summary" id="sl-sum"></div>
+    </div>
+    <div class="hint"><span class="key">OK</span><span id="sl-ok">Resume</span> &nbsp;&nbsp;<span class="key">HOLD OK</span>More</div>
+    <div class="lane" id="lane"></div>
+  </section>
+
+  <!-- 2 LIBRARY -->
+  <section class="screen" id="s2">
+    <div class="topbar" data-cur="Libraries" data-curlabel="Movies ▾"></div>
+    <div class="lib-head"><span class="h1">Movies</span><span class="label dim" style="margin-left:20px">1,284 titles</span></div>
+    <div class="lib-ctrls">
+      <span class="btn sm f" data-f>Sort: A–Z</span><span class="btn sm f" data-f>View: Posters</span><span class="btn sm f" data-f>Filter</span><span class="btn sm f" data-f>Jump</span>
+    </div>
+    <div class="focusline" id="focusline"></div>
+    <div id="grid"></div>
+    <div class="letters" id="letters"></div>
+  </section>
+
+  <!-- 3 DETAIL MOVIE -->
+  <section class="screen" id="s3">
+    <div class="aperture"><div class="art on" id="artD"></div><div class="fade-l"></div><div class="fade-b"></div></div>
+    <div class="crumb">← Back · Home</div><div class="crumb-clock num clk"></div>
+    <div class="dcol">
+      <div class="micro">Movie · Northlight Collection</div>
+      <div class="dtitle">The Salt Road</div>
+      <div class="meta"><span>2024</span><span>2h 11m</span><span class="chip">PG-13</span><span class="chip">4K</span><span class="chip">DV</span><span>★ 8.1</span></div>
+      <div class="credits">Directed by M. Lindqvist · Ana Ferreira, Jonah Reyes, Ines Moura</div>
+      <div class="dsum">Two estranged sisters drive a failing salt company's last truck across the flats, racing a storm and a buyer who wants the land more than the salt. A slow-burn road movie about what a family is worth.</div>
+      <div class="resume"><span class="rb"><i style="width:38%"></i></span><span class="label dim">48m left</span></div>
+      <div class="actions">
+        <span class="btn primary f" data-f data-start><span class="ic">▶</span>Resume</span><span class="btn f" data-f>From the start</span><span class="btn f" data-f>Trailer</span><span class="btn icon f" data-f>⋯</span>
+      </div>
+    </div>
+    <div class="card play-card">
+      <div class="micro" style="margin-bottom:16px">How it plays on this TV</div>
+      <div class="pc-row f" data-f><span class="n">Version</span><span class="v">4K · Dolby Vision</span><span class="chev">›</span></div>
+      <div class="pc-row f" data-f><span class="n">Quality</span><span class="v">Original</span><span class="chev">›</span></div>
+      <div class="pc-row f" data-f><span class="n">Audio</span><span class="v">English · TrueHD Atmos 7.1</span><span class="chev">›</span></div>
+      <div class="pc-row f" data-f><span class="n">Subtitles</span><span class="v">Off</span><span class="chev">›</span></div>
+      <div class="pc-foot">
+        <div class="state warn"><span class="sd"></span>Expected: Conversion needed</div>
+        <div class="reason">This TV can't decode TrueHD. Video plays directly; audio becomes 5.1 AC3.</div>
+      </div>
+    </div>
+    <div class="abs h3" style="left:80px;top:830px">Cast</div>
+    <div id="cast"></div>
+  </section>
+
+  <!-- 4 DETAIL SHOW (episodes section, scrolled) -->
+  <section class="screen" id="s4">
+    <div class="crumb">← Back · Home &nbsp;·&nbsp; Harbor Lights</div><div class="crumb-clock num clk"></div>
+    <div class="micro abs" style="left:80px;top:120px">Seasons</div>
+    <div class="micro abs" style="left:528px;top:120px">Season 2 · 10 episodes · <span style="color:var(--text)">Up for title &amp; Play</span></div>
+    <div id="seasons"></div>
+    <div id="eps"></div>
+  </section>
+
+  <!-- 5 SEARCH -->
+  <section class="screen" id="s5">
+    <div class="topbar" data-cur="Search"></div>
+    <div class="field f" data-f data-ring data-r="16">80s horror<span class="caret"></span></div>
+    <div class="pchips"><span class="pchip">Decade <b>1980s</b></span><span class="pchip">Genre <b>Horror</b></span><span class="pchip">Not watched</span><span class="label dim" style="margin-left:12px">24 matches</span></div>
+    <div id="sres"></div>
+  </section>
+
+  <!-- 6 PLAYER + OPTIONS -->
+  <section class="screen" id="s6">
+    <div class="video"></div>
+    <div class="band-top"></div>
+    <div class="abs" style="left:80px;top:48px;width:1100px">
+      <div class="h2 one">Harbor Lights</div>
+      <div class="label dim" style="margin-top:4px">S1 · E3 · Fault Lines</div>
+      <div class="pinfo"><span class="schip ok">Direct Play</span>4K · Dolby Vision · E-AC3 Atmos 5.1</div>
+    </div>
+    <div class="abs" style="right:80px;top:48px;text-align:right">
+      <div class="h3 num clk"></div><div class="label dim">Ends 23:41</div>
+    </div>
+    <div class="band-bot"></div>
+    <div class="seek"><i style="width:41%"></i><u style="left:12%"></u><u style="left:38%"></u><u style="left:71%"></u><b style="left:41%"></b></div>
+    <div class="times num"><span>19:42</span><span style="float:right">−28:10</span></div>
+    <div class="ctrl" id="ctrl">
+      <span class="pill icon f" data-f><svg width="26" height="26" viewBox="0 0 24 24" style="vertical-align:-5px"><path fill="currentColor" d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></svg></span><span class="pill icon f" data-f data-start><svg width="26" height="26" viewBox="0 0 24 24" style="vertical-align:-5px"><path fill="currentColor" d="M6 4h4.5v16H6zM13.5 4H18v16h-4.5z"/></svg></span><span class="pill icon f" data-f><svg width="26" height="26" viewBox="0 0 24 24" style="vertical-align:-5px"><path fill="currentColor" d="M15.5 5H18v14h-2.5zM4 5v14l10.5-7z"/></svg></span>
+      <span class="pill f" data-f data-cat="0">Audio<span class="v">English 5.1</span></span><span class="pill f" data-f data-cat="1">Subtitles<span class="v">English</span></span><span class="pill f" data-f data-cat="2">Quality<span class="v">Original</span></span><span class="pill f" data-f data-cat="3">Chapters</span><span class="pill icon f" data-f data-cat="5">⋯</span>
+    </div>
+    <div class="skip">Skip intro</div>
+    <div class="drawer" id="drawer">
+      <div class="micro abs" style="left:32px;top:48px">Options</div>
+      <div class="h2 abs" style="left:32px;top:84px">Subtitles</div>
+      <div id="cats"></div><div id="vals"></div>
+    </div>
+  </section>
+
+  <!-- 7 SETTINGS -->
+  <section class="screen" id="s7">
+    <div class="topbar" data-cur="Settings"></div>
+    <div id="scats"></div><div id="srows"></div>
+    <div class="help" id="help"></div>
+  </section>
+</div>
+<div id="legend">1 Home · 2 Library · 3 Movie · 4 Show · 5 Search · 6 Player · 7 Settings · arrows · Enter · Esc · O drawer · H hide</div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var ring = document.getElementById('ring');
+  var scale = 1, cur = 1, focusEl = null;
+  var MARK = '<svg class="mark" viewBox="0 0 44 44"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg>';
+
+  function fit() {
+    scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.transform = 'scale(' + scale + ')';
+    stage.style.left = Math.round((window.innerWidth - 1920 * scale) / 2) + 'px';
+    stage.style.top = Math.round((window.innerHeight - 1080 * scale) / 2) + 'px';
+    if (focusEl) place(focusEl);
+  }
+  function el(tag, cls, parent, html) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function clock() {
+    var d = new Date(), t = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    [].forEach.call(document.querySelectorAll('.clk'), function (c) { c.textContent = t; });
+  }
+  function art(h) {
+    return 'radial-gradient(ellipse at 68% 32%, hsla(' + h + ',75%,62%,.55), hsla(' + h + ',75%,62%,0) 55%),' +
+      'radial-gradient(ellipse at 20% 85%, hsla(' + ((h + 200) % 360) + ',60%,40%,.45), hsla(0,0%,0%,0) 50%),' +
+      'linear-gradient(160deg, hsl(' + h + ',42%,26%), hsl(' + ((h + 50) % 360) + ',50%,8%))';
+  }
+  var toastT = 0;
+  function toast(msg) {
+    var t = document.getElementById('toast');
+    t.textContent = msg; t.className = 'toast on';
+    clearTimeout(toastT); toastT = setTimeout(function () { t.className = 'toast'; }, 1400);
+  }
+
+  /* ---------- top bars ---------- */
+  var TABS = ['Home', 'Libraries', 'Search', 'Watchlist', 'Settings', 'Server'];
+  [].forEach.call(document.querySelectorAll('.topbar'), function (bar) {
+    el('div', 'shade', bar);
+    bar.insertAdjacentHTML('beforeend', MARK);
+    var tabs = el('div', 'tabs', bar);
+    TABS.forEach(function (t) {
+      var isCur = bar.getAttribute('data-cur') === t;
+      var label = isCur && bar.getAttribute('data-curlabel') ? bar.getAttribute('data-curlabel') : t;
+      var tab = el('span', 'tab f' + (isCur ? ' cur' : ''), tabs, label + (t === 'Server' ? '<i class="dot"></i>' : ''));
+      tab.setAttribute('data-f', ''); tab.setAttribute('data-bar', '');
+    });
+    var cl = el('div', 'cluster', bar);
+    el('span', 'status', cl, '<i class="spin"></i>Scanning Movies');
+    var p = el('span', 'profile f', cl, '<i class="av">AS</i>Alex');
+    p.setAttribute('data-f', ''); p.setAttribute('data-bar', '');
+    el('span', 'clock num clk', cl);
+  });
+
+  /* ---------- 1 HOME ---------- */
+  var ROWS = [
+    { title: 'Continue Watching', kind: 'wide', items: [
+      ['Harbor Lights', 'S1 · E3 · 28m left', 40, 41, 'TV-14', '2019', 'Drama', 'A lighthouse keeper\'s daughter returns to a town that blames her family for a wreck nobody survived.'],
+      ['The Salt Road', '48m left', 25, 38, 'PG-13', '2024', '2h 11m', 'Two estranged sisters drive a failing salt company\'s last truck across the flats, racing a storm.'],
+      ['Undertow', 'S2 · E7 · 12m left', 200, 82, 'TV-MA', '2021', 'Thriller', 'A diver hired to recover a sunken yacht finds the owner\'s phone still recording.'],
+      ['Paper Moons', '1h 02m left', 300, 15, 'PG', '2016', '1h 49m', 'A failed illusionist and a ten-year-old forger run one last con across the Midwest.'],
+      ['Signal', 'S1 · E1 · 41m left', 160, 9, 'TV-14', '2023', 'Sci-fi', 'A radio astronomer hears her own voice in a transmission from 40 light years away.'],
+      ['Glass Orchard', '22m left', 110, 77, 'R', '2018', '1h 58m', 'An orchard family hides a frozen secret through the worst winter in a century.']] },
+    { title: 'Recently added in Movies', kind: 'poster', items: [
+      ['Ember Coast', '2024', 15], ['Northlight', '2022', 220], ['Low Water', '2021', 190], ['The Crossing', '2020', 35], ['Quiet Hours', '2023', 260],
+      ['Saltmarsh', '2019', 140], ['Long Exposure', '2024', 320], ['Iron Bloom', '2017', 0], ['Fathom', '2022', 175], ['Kestrel', '2018', 60]] },
+    { title: 'For you', kind: 'land', items: [
+      ['Blue Hour', 'Because you watched Signal', 210], ['Dry Season', 'Drama · 2020', 40], ['Small Hours', 'Thriller · 2023', 280], ['Overland', 'Adventure · 2016', 95], ['Tidewater', 'Drama · 2022', 185]] },
+    { title: 'Worth requesting', kind: 'poster', items: [
+      ['Coldharbour', '2025', 200], ['Atlas Moth', '2024', 300], ['Breakwater', '2023', 20], ['Saint Ivy', '2022', 120], ['Nightjar', '2021', 250], ['Driftless', '2020', 80]] },
+  ];
+  var KIND = { wide: [400, 225], poster: [220, 330], land: [360, 202] };
+  var lane = document.getElementById('lane');
+  var offsets = [], y = 0;
+  ROWS.forEach(function (r, ri) {
+    var sz = KIND[r.kind];
+    r.el = el('div', 'row', lane);
+    r.el.style.top = y + 'px';
+    offsets.push(y);
+    el('div', 'row-title', r.el, r.title);
+    var clip = el('div', 'row-clip', r.el);
+    clip.style.height = (sz[1] + 16 + 74) + 'px';
+    r.track = el('div', 'track', clip);
+    r.col = 0;
+    r.items.forEach(function (it, i) {
+      var t = el('div', 'tile', r.track);
+      t.style.left = (i * (sz[0] + 32)) + 'px';
+      var fr = el('div', 'frame', t);
+      fr.style.width = sz[0] + 'px'; fr.style.height = sz[1] + 'px';
+      fr.style.background = art(it[2]);
+      if (r.kind !== 'wide') el('div', 'art-t', fr, it[0]);
+      if (r.kind === 'wide') el('div', 'pbar', fr, '<i style="width:' + (100 - (it[3] % 60) - 20) + '%"></i>');
+      if (ri === 3) el('div', 'badge req', fr, 'Request');
+      var cap = el('div', 'cap', t, it[0]); cap.style.width = sz[0] + 'px';
+      var sub = el('div', 'sub', t, it[1]); sub.style.width = sz[0] + 'px';
+    });
+    y += 52 + sz[1] + 10 + 64 + 48;
+  });
+
+  var home = { zone: 'rows', row: 0, bar: 0 };
+  var artT = 0, artFlip = false;
+  function itemOf(r, i) { return ROWS[r].items[i]; }
+  function paintSlate() {
+    var r = ROWS[home.row], it = itemOf(home.row, r.col);
+    document.getElementById('sl-eyebrow').textContent = r.title;
+    document.getElementById('sl-title').textContent = it[0];
+    var meta = r.kind === 'wide'
+      ? '<span>' + it[5] + '</span><span>' + it[6] + '</span><span class="chip">' + it[4] + '</span><span class="chip">4K</span><span>★ 8.' + (it[2] % 9) + '</span>'
+      : '<span>' + it[1] + '</span><span class="chip">HD</span><span>★ 7.' + (it[2] % 9) + '</span>';
+    document.getElementById('sl-meta').innerHTML = meta;
+    document.getElementById('sl-sum').textContent = it[7] || 'A quiet, tense story told across one long night. Summary text stays two lines, fixed height, so nothing below it moves.';
+    document.getElementById('sl-ok').textContent = r.kind === 'wide' ? 'Resume' : 'Open';
+    clearTimeout(artT);
+    artT = setTimeout(function () {   // art swaps only after focus rests 250 ms (first paint: at once)
+      artFlip = !artFlip;
+      var on = document.getElementById(artFlip ? 'artA' : 'artB');
+      var off = document.getElementById(artFlip ? 'artB' : 'artA');
+      on.style.background = art(it[2]);
+      on.className = 'art on'; off.className = 'art';
+    }, document.querySelector('#s1 .art.on') ? 250 : 0);
+  }
+  function paintHome() {
+    var r = ROWS[home.row], sz = KIND[r.kind];
+    lane.style.transform = 'translateY(' + (468 - offsets[home.row]) + 'px)';
+    ROWS.forEach(function (rr, i) {
+      rr.el.className = 'row' + (i < home.row ? ' above' : '');
+      rr.track.style.transform = 'translateX(' + (-rr.col * (KIND[rr.kind][0] + 32)) + 'px)';
+    });
+    var tabs = document.querySelectorAll('#s1 .topbar .f');
+    [].forEach.call(tabs, function (t, i) { t.classList.toggle('focus', home.zone === 'bar' && i === home.bar); });
+    if (home.zone === 'rows') {
+      ring.className = 'ring';
+      ring.style.display = 'block';
+      ring.style.left = '72px'; ring.style.top = (468 + 44) + 'px';
+      ring.style.width = (sz[0] + 16) + 'px'; ring.style.height = (sz[1] + 16) + 'px';
+      ring.style.transform = '';
+      paintSlate();
+    } else {
+      ring.style.display = 'none';
+    }
+  }
+  function homeKey(k) {
+    var r = ROWS[home.row];
+    var tabs = document.querySelectorAll('#s1 .topbar .f');
+    if (home.zone === 'bar') {
+      if (k === 'left') home.bar = Math.max(0, home.bar - 1);
+      else if (k === 'right') home.bar = Math.min(tabs.length - 1, home.bar + 1);
+      else if (k === 'down' || k === 'back') home.zone = 'rows';
+      else if (k === 'enter') { var n = tabs[home.bar].textContent; if (n === 'Libraries') show(2); else if (n === 'Search') show(5); else if (n === 'Settings') show(7); else if (n === 'Home') home.zone = 'rows'; else toast(n); return; }
+    } else {
+      if (k === 'left') r.col = Math.max(0, r.col - 1);
+      else if (k === 'right') r.col = Math.min(r.items.length - 1, r.col + 1);
+      else if (k === 'up') { if (home.row === 0) { home.zone = 'bar'; home.bar = 0; } else home.row--; }
+      else if (k === 'down') home.row = Math.min(ROWS.length - 1, home.row + 1);
+      else if (k === 'enter') { toast(r.kind === 'wide' ? 'Resume ' + itemOf(home.row, r.col)[0] : 'Open ' + itemOf(home.row, r.col)[0]); if (r.kind !== 'wide') show(3); return; }
+      else if (k === 'back') { toast('Exit Orama?'); return; }
+    }
+    paintHome();
+  }
+
+  /* ---------- 2 LIBRARY ---------- */
+  var TITLES = ['A Quiet Field', 'Ashgrove', 'Atlas Moth', 'Blue Hour', 'Breakwater', 'Brightwater', 'Cinder', 'Coldharbour', 'Copper Sky', 'Driftless', 'Dry Season', 'Ember Coast', 'Fathom', 'Glass Orchard', 'Iron Bloom', 'Kestrel', 'Long Exposure', 'Low Water', 'Nightjar', 'Northlight', 'Overland'];
+  var grid = document.getElementById('grid');
+  TITLES.forEach(function (t, i) {
+    var c = i % 7, r = Math.floor(i / 7);
+    var tile = el('div', 'tile f', grid);
+    tile.setAttribute('data-f', ''); tile.setAttribute('data-ring', '');
+    tile.setAttribute('data-title', t + ' · ' + (2014 + i % 11) + ' · ' + (1 + i % 2) + 'h ' + (10 + i * 3 % 50) + 'm · ' + ['Drama', 'Thriller', 'Sci-fi'][i % 3] + ' · ★ ' + (6 + i % 3) + '.' + (i * 7 % 10));
+    if (i === 0) tile.setAttribute('data-start', '');
+    tile.style.left = (80 + c * 252) + 'px'; tile.style.top = (244 + r * 392) + 'px';
+    var fr = el('div', 'frame', tile);
+    fr.style.width = '216px'; fr.style.height = '324px'; fr.style.background = art(i * 37 % 360);
+    el('div', 'art-t', fr, t);
+    if (i % 5 === 1) el('div', 'badge', fr, String(3 + i % 6));
+    if (i % 4 === 2) el('div', 'pbar', fr, '<i style="width:' + (20 + i * 9 % 60) + '%"></i>');
+    var cap = el('div', 'cap', tile, t); cap.style.width = '216px';
+  });
+  document.getElementById('letters').innerHTML = '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(function (l) { return l === 'A' ? '<div class="cur">A</div>' : '<div>' + l + '</div>'; }).join('');
+
+  /* ---------- 3 DETAIL ---------- */
+  document.getElementById('artD').style.background = art(25);
+  var cast = document.getElementById('cast');
+  ['Ana Ferreira', 'Jonah Reyes', 'Ines Moura', 'M. Lindqvist', 'Teo Marsh', 'Ruth Abara', 'Kai Owens'].forEach(function (n, i) {
+    var t = el('div', 'tile f', cast);
+    t.setAttribute('data-f', ''); t.setAttribute('data-ring', 'round');
+    t.style.left = (80 + i * 216) + 'px'; t.style.top = '884px';
+    var fr = el('div', 'frame', t);
+    fr.style.width = '176px'; fr.style.height = '176px'; fr.style.borderRadius = '50%'; fr.style.background = art(i * 50 + 20);
+    var cap = el('div', 'cap', t, n); cap.style.width = '176px'; cap.style.textAlign = 'center';
+  });
+
+  /* ---------- 4 SHOW ---------- */
+  var seasons = document.getElementById('seasons');
+  [['Season 1', '✓'], ['Season 2', '3 left'], ['Season 3', '10 left'], ['Specials', '2'], ['★ Top rated', '']].forEach(function (s, i) {
+    var e = el('div', 'season f' + (i === 1 ? ' cur' : ''), seasons, s[0] + '<span class="r">' + s[1] + '</span>');
+    e.setAttribute('data-f', ''); e.style.top = (164 + i * 80) + 'px';
+  });
+  var eps = document.getElementById('eps');
+  [['5 · The Lantern', '48m · ★ 8.9 · ✓ Watched', 100], ['6 · Low Tide', '51m · ★ 8.4 · 12m left', 60], ['7 · Fault Lines', '47m · ★ 9.1', 30], ['8 · Ballast', '49m · ★ 8.2', 200], ['9 · The Shoal', '52m · ★ 8.7', 260]].forEach(function (e, i) {
+    var c = el('div', 'ep f', eps);
+    c.setAttribute('data-f', ''); c.setAttribute('data-ring', ''); c.setAttribute('data-r', '16');
+    if (i === 1) c.setAttribute('data-start', '');
+    c.style.top = (164 + i * 192) + 'px';
+    var st = el('div', 'still', c); st.style.background = art(e[2]);
+    if (i < 2) el('div', 'pbar', st, '<i style="width:' + (i === 0 ? 100 : 76) + '%"></i>');
+    var tx = el('div', 'tx', c);
+    el('div', 't', tx, e[0]); el('div', 'm', tx, e[1]);
+    el('div', 's', tx, 'Mara finds the keeper\'s log in the boathouse and learns the light was dark the night of the wreck. The town council votes on the lighthouse sale.');
+  });
+
+  /* ---------- 5 SEARCH ---------- */
+  var sres = document.getElementById('sres');
+  el('div', 'abs h3', sres, 'Top hits').style.cssText = 'left:80px;top:280px';
+  ['Night Terrace', 'The Lodge \'84', 'Static Bloom', 'Hollow Pines', 'Red Lantern', 'Basement Tapes', 'The Visitors'].forEach(function (t, i) {
+    var tile = el('div', 'tile f', sres);
+    tile.setAttribute('data-f', ''); tile.setAttribute('data-ring', '');
+    if (i === 0) tile.setAttribute('data-start', '');
+    tile.style.left = (80 + i * 252) + 'px'; tile.style.top = '332px';
+    var fr = el('div', 'frame', tile); fr.style.width = '220px'; fr.style.height = '330px'; fr.style.background = art(350 - i * 18);
+    el('div', 'art-t', fr, t);
+    if (i === 5) el('div', 'badge req', fr, 'Request');
+    var c = el('div', 'cap', tile, t); c.style.width = '220px';
+    var s = el('div', 'sub', tile, (1980 + i) + (i === 5 ? ' · Not on server' : ' · Horror')); s.style.width = '220px';
+  });
+  el('div', 'abs h3', sres, 'People').style.cssText = 'left:80px;top:768px';
+  ['Mira Okafor', 'Wes Hallam', 'Dana Voss', 'Heath Lorne', 'Tobi Arden', 'Linnea Q.'].forEach(function (n, i) {
+    var t = el('div', 'tile f', sres);
+    t.setAttribute('data-f', ''); t.setAttribute('data-ring', 'round');
+    t.style.left = (80 + i * 216) + 'px'; t.style.top = '820px';
+    var fr = el('div', 'frame', t); fr.style.width = '176px'; fr.style.height = '176px'; fr.style.borderRadius = '50%'; fr.style.background = art(i * 60);
+    var c = el('div', 'cap', t, n); c.style.width = '176px'; c.style.textAlign = 'center';
+  });
+
+  /* ---------- 6 PLAYER ---------- */
+  var CATS = [
+    ['Audio', 'English · E-AC3 5.1', [['English · E-AC3 Atmos 5.1', 1], ['English · AC3 5.1'], ['Commentary · AAC 2.0'], ['Español · AC3 5.1']]],
+    ['Subtitles', 'English', [['Off'], ['English', 1], ['English (SDH)'], ['Español · converts video'], ['‹  Timing +250 ms  ›'], ['Search subtitles…']]],
+    ['Quality', 'Original', [['4K · Dolby Vision · 42 Mbps', 1, 'HEVC · E-AC3 5.1 · 18.4 GB'], ['1080p · H.264 · 12 Mbps', 0, 'Converts video on the server'], ['720p · 4 Mbps', 0, 'Converts video on the server']]],
+    ['Chapters', '3 · The Wreck', [['1 · Cold Open'], ['2 · Harbor'], ['3 · The Wreck', 1], ['4 · Keeper\'s Log'], ['5 · Low Tide']]],
+    ['Episodes', 'S1 · E3', [['Previous · S1 E2  The Crossing'], ['Next · S1 E4  Undertow']]],
+    ['Sleep', 'Off', [['Off', 1], ['End of episode'], ['30 minutes'], ['60 minutes']]],
+  ];
+  var drawerCat = 1, drawerOpen = true;
+  function paintDrawer(focusVal) {
+    var cats = document.getElementById('cats'), vals = document.getElementById('vals');
+    cats.innerHTML = ''; vals.innerHTML = '';
+    document.querySelector('#drawer .h2').textContent = CATS[drawerCat][0];
+    CATS.forEach(function (c, i) {
+      var e = el('div', 'cat f' + (i === drawerCat ? ' cur' : ''), cats, '<div class="n">' + c[0] + '</div><div class="v">' + c[1] + '</div>');
+      e.setAttribute('data-f', ''); e.setAttribute('data-cat', String(i));
+      e.style.top = (168 + i * 96) + 'px';
+    });
+    var top = 168, start = null;
+    CATS[drawerCat][2].forEach(function (v) {
+      var e = el('div', 'val f' + (v[2] ? ' two' : ''), vals, (v[1] ? '<span class="ck">✓</span>' : '') + v[0] + (v[2] ? '<div class="d">' + v[2] + '</div>' : ''));
+      e.setAttribute('data-f', ''); e.style.top = top + 'px';
+      top += (v[2] ? 96 : 72) + 8;
+      if (v[1]) start = e;
+    });
+    if (focusVal) setFocus(start || vals.firstChild);
+  }
+  function openDrawer(cat) {
+    drawerCat = cat; drawerOpen = true;
+    document.getElementById('drawer').className = 'drawer';
+    paintDrawer(true);
+  }
+  function closeDrawer() {
+    drawerOpen = false;
+    document.getElementById('drawer').className = 'drawer closed';
+    var pill = document.querySelector('#ctrl [data-cat="' + drawerCat + '"]') || document.querySelector('#ctrl [data-start]');
+    setFocus(pill);
+  }
+
+  /* ---------- 7 SETTINGS ---------- */
+  var SG = ['Account', 'Playback', 'Subtitles', 'Home & recommendations', 'Appearance', 'Downloads & updates', 'Advanced'];
+  SG.forEach(function (g, i) {
+    var e = el('div', 'scat f' + (i === 1 ? ' cur' : ''), document.getElementById('scats'), g);
+    e.setAttribute('data-f', ''); e.style.top = (136 + i * 88) + 'px';
+  });
+  var SR = [
+    ['Default quality', 'Original', 'The quality Orama asks for first. Original plays the file as it is when the TV can decode it; lower settings ask the server to convert.'],
+    ['Audio formats', 'Auto', 'Which audio codecs this TV passes through. Auto asks the TV; set it by hand only when a soundbar handles more than the TV reports.'],
+    ['Force direct play', 'Off', 'Never convert on the server. Titles this TV cannot decode will refuse to play instead of converting.'],
+    ['Audio language', 'English', 'Picked first when a title has several audio tracks. A choice you make on a show is remembered for that show.'],
+    ['OK on Continue Watching', 'Resume', 'What OK does on a Continue Watching tile: resume playback, or open the title page first.'],
+  ];
+  SR.forEach(function (r, i) {
+    var e = el('div', 'srow f', document.getElementById('srows'), r[0] + '<span class="v">' + r[1] + '</span>');
+    e.setAttribute('data-f', ''); e.setAttribute('data-help', r[2]); e.style.top = (136 + i * 96) + 'px';
+    if (i === 0) e.setAttribute('data-start', '');
+  });
+
+  /* ---------- generic spatial focus (screens 2-7) ---------- */
+  function rectOf(e) {
+    var r = e.getBoundingClientRect(), s = stage.getBoundingClientRect();
+    return { x: (r.left - s.left) / scale, y: (r.top - s.top) / scale, w: r.width / scale, h: r.height / scale };
+  }
+  function scopeEls() {
+    var root = document.getElementById('s' + cur);
+    if (cur === 6 && drawerOpen) root = document.getElementById('drawer');
+    return [].filter.call(root.querySelectorAll('[data-f]'), function (e) {
+      if (cur === 6 && !drawerOpen && e.closest('#drawer')) return false;
+      return e.offsetWidth > 0;
+    });
+  }
+  function place(e) {
+    var ringType = e.getAttribute('data-ring');
+    if (ringType === null) { ring.style.display = 'none'; return; }
+    var fr = e.querySelector('.frame') || e;
+    var r = rectOf(fr);
+    var rad = e.getAttribute('data-r') ? Number(e.getAttribute('data-r')) + 8 : 20;
+    ring.className = 'ring' + (ringType === 'round' ? ' round' : '');
+    ring.style.borderRadius = ringType === 'round' ? '50%' : rad + 'px';
+    ring.style.display = 'block';
+    ring.style.transform = '';
+    ring.style.left = (r.x - 8) + 'px'; ring.style.top = (r.y - 8) + 'px';
+    ring.style.width = (r.w + 16) + 'px'; ring.style.height = (r.h + 16) + 'px';
+  }
+  function setFocus(e) {
+    if (!e) return;
+    if (focusEl) focusEl.classList.remove('focus');
+    focusEl = e;
+    if (e.getAttribute('data-ring') === null) e.classList.add('focus');
+    place(e);
+    var t = e.getAttribute('data-title');
+    if (t) document.getElementById('focusline').textContent = t;
+    var help = e.getAttribute('data-help');
+    if (help) document.getElementById('help').textContent = help;
+    if (e.classList.contains('scat')) document.getElementById('help').textContent = 'Pick a group, then Right to change its settings.';
+  }
+  function move(dir) {
+    if (!focusEl) return;
+    var c = rectOf(focusEl), cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    var best = null, bs = 1e9;
+    var all = scopeEls(), inBar = focusEl.hasAttribute('data-bar');
+    // The bar is reached only when nothing in the content lies that way (Up at the top zone).
+    var content = all.filter(function (e) { return inBar || !e.hasAttribute('data-bar'); });
+    pick(content);
+    if (!best && !inBar) pick(all);
+    if (best) setFocus(best);
+    function pick(list) { list.forEach(function (e) {
+      if (e === focusEl) return;
+      var r = rectOf(e), x = r.x + r.w / 2, yy = r.y + r.h / 2, p, s;
+      if (dir === 'left') { if (r.x + r.w > c.x + 4) return; p = cx - x; s = Math.abs(yy - cy); }
+      if (dir === 'right') { if (r.x < c.x + c.w - 4) return; p = x - cx; s = Math.abs(yy - cy); }
+      if (dir === 'up') { if (r.y + r.h > c.y + 4) return; p = cy - yy; s = Math.abs(x - cx); }
+      if (dir === 'down') { if (r.y < c.y + c.h - 4) return; p = yy - cy; s = Math.abs(x - cx); }
+      var score = p + s * 2;
+      if (score < bs) { bs = score; best = e; }
+    }); }
+  }
+
+  function show(n) {
+    cur = n;
+    [].forEach.call(document.querySelectorAll('.screen'), function (s) { s.classList.toggle('on', s.id === 's' + n); });
+    if (focusEl) focusEl.classList.remove('focus');
+    focusEl = null;
+    [].forEach.call(document.querySelectorAll('.f.focus'), function (e) { e.classList.remove('focus'); });
+    if (n === 1) { home.zone = 'rows'; paintHome(); return; }
+    if (n === 6) { openDrawer(1); return; }
+    var root = document.getElementById('s' + n);
+    setFocus(root.querySelector('[data-start]') || scopeEls()[0]);
+  }
+
+  var KEYS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'enter', Escape: 'back', Backspace: 'back' };
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key >= '1' && ev.key <= '7') { show(Number(ev.key)); return; }
+    if (ev.key === 'h' || ev.key === 'H') { var l = document.getElementById('legend'); l.style.display = l.style.display === 'none' ? '' : 'none'; return; }
+    if ((ev.key === 'o' || ev.key === 'O') && cur === 6) { if (drawerOpen) closeDrawer(); else openDrawer(drawerCat); return; }
+    var k = KEYS[ev.key];
+    if (!k) return;
+    ev.preventDefault();
+    if (cur === 1) { homeKey(k); return; }
+    if (k === 'back') {
+      if (cur === 6 && drawerOpen) { closeDrawer(); return; }
+      if (focusEl && focusEl.hasAttribute('data-bar')) { show(cur); return; }
+      show(1); return;
+    }
+    if (k === 'enter') {
+      if (cur === 6 && focusEl && focusEl.hasAttribute('data-cat')) {
+        var c = Number(focusEl.getAttribute('data-cat'));
+        if (drawerOpen) { drawerCat = c; paintDrawer(true); } else openDrawer(c);
+        return;
+      }
+      if (cur === 6 && focusEl && focusEl.classList.contains('val')) { toast('Applied'); closeDrawer(); return; }
+      if (focusEl && focusEl.hasAttribute('data-bar')) {
+        var n = focusEl.textContent;
+        if (n === 'Home') show(1); else if (n.indexOf('Movies') === 0 || n === 'Libraries') show(2); else if (n === 'Search') show(5); else if (n === 'Settings') show(7); else toast(n);
+        return;
+      }
+      if (focusEl && focusEl.classList.contains('scat')) {
+        [].forEach.call(document.querySelectorAll('.scat'), function (s) { s.classList.toggle('cur', s === focusEl); });
+        setFocus(document.querySelector('.srow'));
+        return;
+      }
+      if (focusEl && focusEl.classList.contains('season')) {
+        [].forEach.call(document.querySelectorAll('.season'), function (s) { s.classList.toggle('cur', s === focusEl); });
+        return;
+      }
+      toast('OK');
+      return;
+    }
+    move(k);
+  });
+
+  window.addEventListener('resize', fit);
+  fit();
+  clock(); setInterval(clock, 15000);
+  var start = Number((location.hash || '#1').slice(1)) || 1;
+  show(start >= 1 && start <= 7 ? start : 1);
+})();
+</script>
+</body>
+</html>

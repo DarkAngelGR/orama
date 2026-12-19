@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orama Redesign — Antigravity ("Aperture")</title>
+<style>
+  @font-face { font-family: 'Manrope'; font-weight: 400; font-display: swap; src: url('../../app/fonts/manrope-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 500; font-display: swap; src: url('../../app/fonts/manrope-latin-500-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 600; font-display: swap; src: url('../../app/fonts/manrope-latin-600-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 700; font-display: swap; src: url('../../app/fonts/manrope-latin-700-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Manrope'; font-weight: 800; font-display: swap; src: url('../../app/fonts/manrope-latin-800-normal.woff2') format('woff2'); }
+
+  :root {
+    --bg: #07080A;
+    --surface: #111318;
+    --raised: #1B1E26;
+    --scrim: rgba(7, 8, 10, 0.94);
+    --line: rgba(255, 255, 255, 0.10);
+    --line-strong: rgba(255, 255, 255, 0.22);
+    --ink-hi: #F2F2F4;
+    --ink-mid: rgba(242, 242, 244, 0.72);
+    --ink-dim: rgba(242, 242, 244, 0.48);
+    --accent: #F5C451;
+    --accent-ink: #12100A;
+    --accent-dark: #8A6410;
+    --ok: #38D399;
+    --danger: #FF5C72;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --font: 'Manrope', 'SamsungOneUI', system-ui, -apple-system, sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #030405; color: var(--ink-hi); font-family: var(--font);
+    -webkit-font-smoothing: antialiased; user-select: none;
+  }
+
+  /* Scale-to-fit 1920x1080 TV stage */
+  #viewport {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #stage {
+    position: relative; width: 1920px; height: 1080px;
+    background: var(--bg); overflow: hidden;
+    transform-origin: center center;
+    box-shadow: 0 30px 100px rgba(0,0,0,0.9), 0 0 0 1px rgba(255,255,255,0.08);
+  }
+
+  /* Subtle 2x2 UltraBlur ambient wash (simulated) */
+  .ambience {
+    position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 90% 70% at 82% 24%, rgba(44, 88, 114, 0.24) 0%, transparent 65%),
+      radial-gradient(ellipse 80% 60% at 15% 88%, rgba(28, 36, 56, 0.22) 0%, transparent 60%),
+      var(--bg);
+  }
+
+  .screen { position: absolute; inset: 0; width: 1920px; height: 1080px; display: none; overflow: hidden; }
+  .screen.active { display: block; }
+
+  /* ---------- Top Horizon Bar (88px) ---------- */
+  .horizon {
+    position: absolute; top: 0; left: 0; right: 0; height: 88px;
+    padding: 0 80px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--line); z-index: 10;
+  }
+  .hz-left { display: flex; align-items: center; gap: 36px; }
+  .hz-mark { display: flex; align-items: center; gap: 12px; }
+  .hz-mark svg { width: 38px; height: 38px; display: block; }
+  .hz-nav { display: flex; align-items: center; gap: 6px; }
+  .hz-tab {
+    position: relative; height: 50px; padding: 0 20px; border-radius: 25px;
+    font: 600 24px/50px var(--font); color: var(--ink-dim); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 10px;
+  }
+  .hz-tab.on { color: var(--ink-hi); }
+  .hz-tab.on::after {
+    content: ''; position: absolute; left: 20px; right: 20px; bottom: 2px;
+    height: 3px; border-radius: 2px; background: var(--accent);
+  }
+  .hz-tab.focus { background: var(--ink-hi); color: var(--bg); }
+  .hz-tab.on.focus::after { background: var(--accent-dark); }
+  .hz-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+
+  .hz-right { display: flex; align-items: center; gap: 14px; }
+  .hz-icon {
+    width: 48px; height: 48px; border-radius: 24px;
+    background: rgba(255,255,255,0.08); color: var(--ink-mid);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .hz-icon.on { color: var(--ink-hi); box-shadow: inset 0 -3px 0 var(--accent); }
+  .hz-icon.focus { background: var(--ink-hi); color: var(--bg); }
+  .hz-icon svg { width: 24px; height: 24px; }
+
+  .scan-pill {
+    height: 40px; padding: 0 16px; border-radius: 20px;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px;
+    font: 600 18px/1 var(--font); color: var(--ink-mid);
+  }
+  .scan-spin {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2.5px solid rgba(245,196,81,0.25); border-top-color: var(--accent);
+  }
+  .profile-pill {
+    height: 44px; padding: 0 16px 0 6px; border-radius: 22px;
+    background: rgba(255,255,255,0.08); display: flex; align-items: center; gap: 10px;
+    font: 600 20px/1 var(--font); color: var(--ink-hi);
+  }
+  .profile-av {
+    width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-ink);
+    font: 800 15px/32px var(--font); text-align: center;
+  }
+  .hz-clock {
+    margin-left: 8px; font: 600 26px/1 var(--font);
+    color: var(--ink-mid); font-variant-numeric: tabular-nums;
+  }
+
+  /* Back crumb for pushed screens */
+  .crumb-bar {
+    position: absolute; top: 0; left: 0; right: 0; height: 88px; padding: 0 80px;
+    display: flex; align-items: center; justify-content: space-between; z-index: 10;
+  }
+  .crumb {
+    display: inline-flex; align-items: center; gap: 14px; height: 48px; padding: 0 20px;
+    border-radius: 24px; background: rgba(255,255,255,0.08);
+    font: 600 22px/1 var(--font); color: var(--ink-mid); cursor: pointer;
+  }
+  .crumb b { color: var(--ink-hi); font-weight: 700; }
+
+  /* ---------- Shared Controls & Badges ---------- */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+    height: 64px; padding: 0 30px; border-radius: 32px;
+    background: rgba(255, 255, 255, 0.12); color: var(--ink-hi);
+    font: 700 24px/1 var(--font); white-space: nowrap; cursor: pointer;
+  }
+  .btn svg { width: 24px; height: 24px; flex: none; }
+  .btn.primary { border: 1px solid rgba(255,255,255,0.22); }
+  .btn.focus { background: var(--ink-hi); color: var(--bg); }
+  .btn.icon { width: 64px; padding: 0; }
+
+  .chip {
+    display: inline-flex; align-items: center; height: 32px; padding: 0 10px;
+    border: 1.5px solid rgba(255,255,255,0.35); border-radius: 6px;
+    font: 700 18px/1 var(--font); color: var(--ink-hi);
+  }
+  .chip.gold { border-color: rgba(245,196,81,0.5); color: var(--accent); }
+
+  /* ---------- Bespoke Cinema Art Gradients (Zero External Deps) ---------- */
+  .art-scene { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--raised); }
+  .art-sev { background: linear-gradient(135deg, #0E2233 0%, #1C4966 48%, #09131C 100%); }
+  .art-andor { background: linear-gradient(135deg, #2A1C16 0%, #7C3D26 52%, #130D0B 100%); }
+  .art-dune { background: linear-gradient(135deg, #3D2814 0%, #B87333 48%, #1C1108 100%); }
+  .art-bear { background: linear-gradient(135deg, #16242E 0%, #3E6075 50%, #0D1419 100%); }
+  .art-brut { background: linear-gradient(135deg, #1F1F24 0%, #525663 50%, #0D0E11 100%); }
+  .art-anora { background: linear-gradient(135deg, #3A152B 0%, #9E3468 50%, #170912 100%); }
+  .art-conclave { background: linear-gradient(135deg, #3D1215 0%, #8C262B 52%, #140607 100%); }
+  .art-nosferatu { background: linear-gradient(135deg, #141923 0%, #2F3E56 50%, #080A0F 100%); }
+  .art-flow { background: linear-gradient(135deg, #122E2D 0%, #2A706B 52%, #081717 100%); }
+  .art-sinners { background: linear-gradient(135deg, #381B12 0%, #944A2B 50%, #160A07 100%); }
+  .art-mickey { background: linear-gradient(135deg, #1D213B 0%, #4E5B94 50%, #0C0E1C 100%); }
+  .art-casino { background: linear-gradient(135deg, #10242A 0%, #285C66 48%, #070E11 100%); }
+  .art-aot { background: linear-gradient(135deg, #2D1814 0%, #823828 50%, #120907 100%); }
+  .art-blade { background: linear-gradient(135deg, #30162E 0%, #9C4828 55%, #120A14 100%); }
+  .art-alien { background: linear-gradient(135deg, #0D1F18 0%, #235942 50%, #060D0A 100%); }
+
+  /* ---------- Screen 1: HOME ---------- */
+  .home-hero-copy {
+    position: absolute; left: 80px; top: 124px; width: 720px; height: 472px;
+    display: flex; flex-direction: column;
+  }
+  .eyebrow {
+    font: 700 20px/1.2 var(--font); letter-spacing: 0.16em;
+    text-transform: uppercase; color: var(--accent);
+  }
+  .hero-title {
+    margin-top: 14px; font: 800 84px/0.95 var(--font); letter-spacing: -0.04em;
+  }
+  .hero-meta {
+    margin-top: 18px; display: flex; align-items: center; gap: 14px;
+    font: 600 24px/1 var(--font); color: var(--ink-mid); white-space: nowrap;
+  }
+  .hero-summary {
+    margin-top: 18px; width: 690px; font: 400 26px/1.45 var(--font); color: var(--ink-mid);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .hero-actions { margin-top: auto; display: flex; gap: 16px; }
+
+  /* Framed 16:9 Aperture on Right */
+  .home-aperture {
+    position: absolute; left: 840px; top: 108px; width: 1000px; height: 496px;
+    border-radius: 14px; overflow: hidden; background: var(--surface);
+    border: 1px solid var(--line);
+  }
+  .home-aperture::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background:
+      linear-gradient(90deg, rgba(7,8,10,0.65) 0%, transparent 28%),
+      linear-gradient(0deg, rgba(7,8,10,0.72) 0%, transparent 32%);
+  }
+
+  .home-rows { position: absolute; left: 0; right: 0; top: 636px; bottom: 0; overflow: hidden; }
+  .row { position: relative; padding: 0 80px; margin-bottom: 24px; }
+  .row-head { display: flex; align-items: baseline; justify-content: space-between; height: 44px; margin-bottom: 12px; }
+  .row-title { font: 700 28px/1 var(--font); letter-spacing: -0.01em; color: var(--ink-hi); }
+  .row-hint { font: 500 21px/1 var(--font); color: var(--ink-dim); }
+  .row.dimmed { opacity: 0.52; }
+  .row-track { display: flex; gap: 28px; }
+
+  /* Zero-Scale Double-Matted Gold Focus Ring */
+  .tile { position: relative; flex: none; }
+  .tile-frame {
+    position: relative; border-radius: 14px; overflow: hidden; background: var(--raised);
+    border: 1px solid var(--line);
+  }
+  .tile-wide .tile-frame { width: 400px; height: 225px; border-radius: 10px; }
+  .tile-poster .tile-frame { width: 220px; height: 330px; }
+  .tile.focus .tile-frame {
+    border-color: transparent;
+    box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent);
+  }
+  .tile-note {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 36px 16px 18px;
+    background: linear-gradient(0deg, rgba(7,8,10,0.88), transparent);
+    font: 600 20px/1.2 var(--font); color: var(--ink-hi);
+  }
+  .tile-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255,255,255,0.22); }
+  .tile-bar i { display: block; height: 100%; background: var(--accent); }
+  .tile-badge {
+    position: absolute; top: 10px; right: 10px; min-width: 32px; height: 32px; padding: 0 9px;
+    border-radius: 16px; background: var(--accent); color: var(--accent-ink);
+    font: 800 18px/32px var(--font); text-align: center;
+  }
+  .tile-cap { margin-top: 12px; font: 600 22px/1.2 var(--font); color: var(--ink-hi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile-sub { margin-top: 4px; font: 500 19px/1.2 var(--font); color: var(--ink-dim); }
+  .poster-title-overlay {
+    position: absolute; left: 16px; right: 16px; bottom: 16px;
+    font: 800 24px/1.05 var(--font); letter-spacing: -0.02em; color: rgba(255,255,255,0.92);
+  }
+
+  /* ---------- Screen 2: LIBRARY ---------- */
+  .lib-bar {
+    position: absolute; top: 104px; left: 80px; right: 80px; height: 64px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .lib-title-wrap { display: flex; align-items: baseline; gap: 18px; }
+  .lib-title { font: 800 52px/1 var(--font); letter-spacing: -0.03em; }
+  .lib-count { font: 600 24px/1 var(--font); color: var(--ink-dim); }
+  .lib-pills { display: flex; align-items: center; gap: 12px; }
+  .pill-ctl {
+    height: 48px; padding: 0 22px; border-radius: 24px;
+    background: rgba(255,255,255,0.08); color: var(--ink-mid);
+    font: 600 21px/48px var(--font); display: inline-flex; align-items: center; gap: 8px;
+  }
+  .pill-ctl b { color: var(--ink-hi); font-weight: 700; }
+  .pill-ctl.on { box-shadow: inset 0 -3px 0 var(--accent); color: var(--ink-hi); }
+
+  .lib-grid {
+    position: absolute; top: 192px; left: 80px; width: 1760px;
+    display: grid; grid-template-columns: repeat(7, 220px); column-gap: 36px; row-gap: 64px;
+  }
+  .grid-tile .tile-cap, .grid-tile .tile-sub { opacity: 0; }
+  .grid-tile.focus .tile-cap, .grid-tile.focus .tile-sub { opacity: 1; }
+  .lib-letters {
+    position: absolute; right: 20px; top: 196px; width: 32px;
+    display: flex; flex-direction: column; gap: 6px;
+    font: 700 18px/1.1 var(--font); color: var(--ink-dim); text-align: center;
+  }
+  .lib-letters span.on { color: var(--accent); }
+
+  /* ---------- Screen 3: DETAIL (Movie + Show toggle) ---------- */
+  .detail-mode-switch {
+    display: flex; gap: 8px; padding: 4px; border-radius: 26px;
+    background: var(--surface); border: 1px solid var(--line);
+  }
+  .detail-mode-btn {
+    height: 40px; padding: 0 20px; border-radius: 20px;
+    font: 700 19px/40px var(--font); color: var(--ink-dim); cursor: pointer;
+  }
+  .detail-mode-btn.on { background: var(--accent); color: var(--accent-ink); }
+
+  .detail-pane { display: none; }
+  .detail-pane.active { display: block; }
+
+  /* Movie Layout */
+  .dm-left { position: absolute; left: 80px; top: 112px; width: 980px; }
+  .dm-title { margin-top: 12px; font: 800 92px/0.94 var(--font); letter-spacing: -0.04em; }
+  .dm-tagline { margin-top: 14px; font: 600 26px/1.3 var(--font); color: var(--ink-mid); }
+  .dm-credits { margin-top: 14px; font: 500 22px/1.4 var(--font); color: var(--ink-dim); }
+  .dm-credits b { color: var(--ink-hi); font-weight: 600; }
+  .dm-summary { margin-top: 18px; font: 400 26px/1.5 var(--font); color: var(--ink-mid); max-width: 900px; }
+  .dm-prog { margin-top: 22px; width: 480px; }
+  .dm-prog-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,0.18); overflow: hidden; }
+  .dm-prog-bar i { display: block; height: 100%; width: 58%; background: var(--accent); }
+  .dm-prog-txt { margin-top: 8px; font: 600 20px/1 var(--font); color: var(--ink-dim); }
+  .dm-btns { margin-top: 28px; display: flex; gap: 14px; }
+
+  .plays-card {
+    position: absolute; right: 80px; top: 120px; width: 680px; padding: 24px;
+    border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+  }
+  .plays-head {
+    font: 700 20px/1 var(--font); letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--ink-dim); margin-bottom: 16px;
+  }
+  .opt-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    height: 76px; padding: 0 20px; margin-bottom: 10px; border-radius: 12px;
+    background: var(--raised); border: 1px solid transparent;
+  }
+  .opt-row.focus { background: var(--ink-hi); color: var(--bg); }
+  .opt-k { font: 600 20px/1.2 var(--font); color: var(--ink-dim); }
+  .opt-v { font: 700 24px/1.2 var(--font); color: var(--ink-hi); margin-top: 4px; }
+  .opt-row.focus .opt-k { color: rgba(7,8,10,0.65); }
+  .opt-row.focus .opt-v { color: var(--bg); }
+  .plays-signal {
+    margin-top: 14px; padding: 16px 20px; border-radius: 12px;
+    background: rgba(56, 211, 153, 0.10); border: 1px solid rgba(56, 211, 153, 0.30);
+    display: flex; align-items: center; gap: 14px; font: 600 22px/1.3 var(--font); color: var(--ok);
+  }
+  .plays-signal span { color: var(--ink-hi); font-weight: 500; }
+
+  .cast-strip { position: absolute; left: 80px; right: 80px; top: 710px; }
+  .cast-list { margin-top: 16px; display: flex; gap: 36px; }
+  .person-tile { width: 160px; text-align: center; }
+  .person-av {
+    width: 160px; height: 160px; border-radius: 50%; background: var(--raised); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    font: 700 48px/1 var(--font); color: var(--ink-mid);
+  }
+  .person-name { margin-top: 12px; font: 700 22px/1.2 var(--font); }
+  .person-role { margin-top: 4px; font: 500 18px/1.2 var(--font); color: var(--ink-dim); }
+
+  /* Show & Episodes 2-Column Layout */
+  .ds-left { position: absolute; left: 80px; top: 112px; width: 580px; }
+  .ds-title { margin-top: 10px; font: 800 72px/0.95 var(--font); letter-spacing: -0.04em; }
+  .ds-btns { margin-top: 24px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .ds-opts { margin-top: 16px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .ds-mini-opt {
+    height: 44px; padding: 0 18px; border-radius: 22px; background: var(--raised);
+    font: 600 20px/44px var(--font); color: var(--ink-mid);
+  }
+  .ds-mini-opt b { color: var(--ink-hi); margin-left: 6px; }
+  .season-rail { margin-top: 28px; display: flex; flex-direction: column; gap: 8px; }
+  .season-item {
+    height: 68px; padding: 0 22px; border-radius: 14px; background: var(--surface);
+    display: flex; align-items: center; justify-content: space-between;
+    font: 700 24px/1 var(--font); color: var(--ink-mid); border: 1px solid transparent;
+  }
+  .season-item.cur { color: var(--ink-hi); border-left: 4px solid var(--accent); background: var(--raised); }
+  .season-item.focus { background: var(--ink-hi); color: var(--bg); }
+  .season-item small { font: 600 20px/1 var(--font); opacity: 0.72; }
+
+  .ds-right { position: absolute; left: 720px; right: 80px; top: 112px; }
+  .ep-list { margin-top: 16px; display: flex; flex-direction: column; gap: 14px; }
+  .ep-card {
+    display: grid; grid-template-columns: 56px 280px 1fr; gap: 22px; align-items: center;
+    padding: 14px 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line);
+  }
+  .ep-card.focus { background: var(--raised); border-color: transparent; box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent); }
+  .ep-num { font: 800 34px/1 var(--font); color: var(--ink-dim); text-align: right; font-variant-numeric: tabular-nums; }
+  .ep-card.focus .ep-num { color: var(--accent); }
+  .ep-thumb { position: relative; width: 280px; height: 158px; border-radius: 10px; overflow: hidden; background: var(--raised); }
+  .ep-title { font: 700 26px/1.2 var(--font); }
+  .ep-meta { margin-top: 6px; font: 600 20px/1 var(--font); color: var(--ink-dim); display: flex; gap: 14px; }
+  .ep-meta .left { color: var(--accent); }
+  .ep-desc { margin-top: 10px; font: 400 21px/1.4 var(--font); color: var(--ink-mid); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  /* ---------- Screen 4: SEARCH ---------- */
+  .search-bar {
+    position: absolute; top: 116px; left: 80px; right: 80px; height: 84px; padding: 0 32px;
+    border-radius: 42px; background: var(--surface); border: 2px solid var(--ink-hi);
+    display: flex; align-items: center; gap: 20px;
+  }
+  .search-bar svg { width: 34px; height: 34px; color: var(--ink-mid); flex: none; }
+  .search-q { font: 600 34px/1 var(--font); color: var(--ink-hi); flex: 1; }
+  .search-caret { display: inline-block; width: 3px; height: 36px; background: var(--accent); vertical-align: -6px; margin-left: 4px; }
+  .search-parsed {
+    position: absolute; top: 218px; left: 80px; display: flex; align-items: center; gap: 12px;
+    font: 600 20px/1 var(--font); color: var(--ink-dim);
+  }
+  .parsed-chip {
+    height: 36px; padding: 0 16px; border-radius: 18px;
+    background: rgba(245,196,81,0.14); color: var(--accent); font: 700 19px/36px var(--font);
+  }
+  .search-rows { position: absolute; top: 278px; left: 0; right: 0; bottom: 0; overflow: hidden; }
+
+  /* ---------- Screen 5: PLAYER HUD + OPTIONS ---------- */
+  .player-stage {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 60% 50% at 60% 42%, rgba(196, 122, 54, 0.34), transparent 70%),
+      linear-gradient(180deg, #0E1015 0%, #241913 48%, #090A0D 100%);
+  }
+  .letterbox-top, .letterbox-bot { position: absolute; left: 0; right: 0; height: 132px; background: #000; }
+  .letterbox-top { top: 0; } .letterbox-bot { bottom: 0; }
+  .osd-top {
+    position: absolute; top: 0; left: 0; right: 0; height: 220px; padding: 48px 80px 0;
+    background: linear-gradient(180deg, rgba(7,8,10,0.86) 0%, transparent 100%);
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  .osd-title { font: 800 44px/1.05 var(--font); letter-spacing: -0.03em; }
+  .osd-sub { margin-top: 8px; font: 500 24px/1 var(--font); color: var(--ink-mid); }
+  .osd-play { margin-top: 14px; display: flex; align-items: center; gap: 14px; font: 500 20px/1 var(--font); color: var(--ink-mid); }
+  .osd-mode {
+    height: 34px; padding: 0 14px; border-radius: 17px;
+    background: var(--accent); color: var(--accent-ink); font: 800 18px/34px var(--font);
+  }
+  .osd-right { text-align: right; }
+  .osd-when { font: 600 26px/1 var(--font); font-variant-numeric: tabular-nums; }
+  .together-chip {
+    margin-top: 12px; display: inline-flex; align-items: center; gap: 10px;
+    height: 38px; padding: 0 16px; border-radius: 19px;
+    background: rgba(17, 19, 24, 0.85); border: 1px solid var(--line);
+    font: 600 19px/1 var(--font);
+  }
+  .together-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+
+  .subs {
+    position: absolute; left: 160px; right: 160px; bottom: 370px; text-align: center;
+    font: 600 46px/1.25 var(--font); color: var(--ink-hi);
+    text-shadow: 0 2px 8px #000, 0 0 4px #000;
+  }
+
+  .osd-bottom {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 340px; padding: 0 80px;
+    background: linear-gradient(0deg, rgba(7,8,10,0.94) 0%, rgba(7,8,10,0.68) 58%, transparent 100%);
+  }
+  .osd-thumb {
+    position: absolute; left: 604px; bottom: 210px; width: 320px; height: 180px;
+    border-radius: 10px; overflow: hidden; border: 3px solid var(--ink-hi);
+    background: linear-gradient(135deg, #4A2B18, #B87236);
+  }
+  .osd-thumb-time {
+    position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+    padding: 4px 12px; border-radius: 8px; background: var(--ink-hi); color: var(--bg);
+    font: 800 20px/1 var(--font); font-variant-numeric: tabular-nums;
+  }
+  .osd-bar {
+    position: absolute; left: 80px; right: 80px; bottom: 174px; height: 8px;
+    border-radius: 4px; background: rgba(255,255,255,0.22);
+  }
+  .osd-fill { position: absolute; left: 0; top: 0; width: 38.9%; height: 100%; border-radius: 4px; background: var(--accent); }
+  .osd-chap { position: absolute; top: -4px; width: 3px; height: 16px; background: rgba(255,255,255,0.75); }
+  .osd-knob {
+    position: absolute; left: 38.9%; top: -8px; width: 24px; height: 24px; margin-left: -12px;
+    border-radius: 50%; background: var(--ink-hi);
+  }
+  .osd-times {
+    position: absolute; left: 80px; right: 80px; bottom: 130px;
+    display: flex; justify-content: space-between; font: 600 22px/1 var(--font);
+    color: var(--ink-mid); font-variant-numeric: tabular-nums;
+  }
+  .osd-actions {
+    position: absolute; left: 80px; right: 80px; bottom: 42px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .osd-pill {
+    height: 60px; padding: 0 22px; border-radius: 30px;
+    background: rgba(255,255,255,0.12); color: var(--ink-hi);
+    display: inline-flex; align-items: center; gap: 10px;
+    font: 600 21px/1 var(--font); cursor: pointer;
+  }
+  .osd-pill.focus { background: var(--ink-hi); color: var(--bg); }
+  .osd-pill.icon { width: 60px; padding: 0; justify-content: center; }
+  .osd-pill svg { width: 24px; height: 24px; }
+  .skip-pill {
+    margin-left: auto; height: 60px; padding: 0 28px; border-radius: 30px;
+    background: var(--accent); color: var(--accent-ink); font: 800 22px/60px var(--font);
+  }
+
+  /* Tracks Drawer (toggleable on Player) */
+  .tracks-drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 1120px; padding: 88px 64px;
+    background: var(--scrim); border-left: 1px solid var(--line);
+    display: none; grid-template-columns: repeat(3, 1fr); gap: 28px; z-index: 20;
+  }
+  .tracks-drawer.open { display: grid; }
+  .tr-head { font: 700 20px/1 var(--font); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); margin-bottom: 20px; }
+  .tr-opt {
+    padding: 14px 18px; border-radius: 12px; margin-bottom: 8px;
+    font: 600 23px/1.25 var(--font); color: var(--ink-mid);
+  }
+  .tr-opt.on { color: var(--ink-hi); }
+  .tr-opt.on::before { content: '✓  '; color: var(--accent); }
+  .tr-opt.focus { background: var(--ink-hi); color: var(--bg); }
+  .tr-opt.on.focus::before { color: var(--accent-dark); }
+  .tr-sub { margin-top: 4px; font-size: 18px; opacity: 0.7; }
+
+  /* ---------- Screen 6: SETTINGS & SERVER ---------- */
+  .set-title { position: absolute; left: 80px; top: 118px; font: 800 52px/1 var(--font); letter-spacing: -0.03em; }
+  .set-cats { position: absolute; left: 80px; top: 204px; width: 420px; display: flex; flex-direction: column; gap: 10px; }
+  .set-cat {
+    position: relative; height: 78px; padding: 0 26px; border-radius: 14px;
+    background: var(--surface); display: flex; align-items: center;
+    font: 600 24px/1 var(--font); color: var(--ink-mid);
+  }
+  .set-cat.selected { background: var(--raised); color: var(--ink-hi); }
+  .set-cat.selected::before {
+    content: ''; position: absolute; left: 0; top: 18px; bottom: 18px; width: 5px;
+    border-radius: 0 3px 3px 0; background: var(--accent);
+  }
+  .set-pane { position: absolute; left: 560px; right: 80px; top: 204px; }
+  .set-row {
+    height: 84px; padding: 0 30px; margin-bottom: 12px; border-radius: 14px;
+    background: var(--surface); display: flex; align-items: center; justify-content: space-between;
+    font: 600 25px/1 var(--font);
+  }
+  .set-val { color: var(--ink-dim); font-weight: 500; }
+  .set-row.focus { background: var(--ink-hi); color: var(--bg); }
+  .set-row.focus .set-val { color: rgba(7,8,10,0.65); }
+
+  .server-banner {
+    margin-top: 22px; padding: 22px 30px; border-radius: 14px;
+    background: var(--surface); border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sb-left { display: flex; align-items: center; gap: 16px; }
+  .sb-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--ok); }
+  .sb-title { font: 700 24px/1.2 var(--font); }
+  .sb-sub { margin-top: 4px; font: 500 20px/1.2 var(--font); color: var(--ink-dim); }
+  .set-foot { position: absolute; left: 80px; bottom: 44px; font: 500 20px/1 var(--font); color: var(--ink-dim); }
+
+  /* Subtle Dev Switcher Legend in corner of browser outside stage (or top-center) */
+  #mockup-keys {
+    position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%);
+    padding: 6px 14px; border-radius: 20px; background: rgba(17,19,24,0.92);
+    border: 1px solid rgba(255,255,255,0.12); color: var(--ink-mid);
+    font: 600 13px/1 var(--font); display: flex; gap: 12px; z-index: 99;
+  }
+  #mockup-keys b { color: var(--accent); cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="viewport">
+  <div id="stage">
+    <div class="ambience"></div>
+
+    <!-- ==================== 1: HOME ==================== -->
+    <section class="screen active" id="s-home">
+      <header class="horizon">
+        <div class="hz-left">
+          <div class="hz-mark">
+            <svg viewBox="0 0 44 44" aria-hidden="true"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg>
+          </div>
+          <nav class="hz-nav">
+            <div class="hz-tab on">Home</div>
+            <div class="hz-tab">Movies</div>
+            <div class="hz-tab">TV Shows</div>
+            <div class="hz-tab">Anime</div>
+            <div class="hz-tab">Watchlist</div>
+            <div class="hz-tab"><i class="hz-dot"></i>Server</div>
+          </nav>
+        </div>
+        <div class="hz-right">
+          <div class="scan-pill"><i class="scan-spin"></i>Scanning Movies · 42%</div>
+          <div class="hz-icon" title="Search"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.4" cx="10.5" cy="10.5" r="6.5"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/></svg></div>
+          <div class="hz-icon" title="Settings"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.2" cx="12" cy="12" r="3.2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg></div>
+          <div class="profile-pill"><span class="profile-av">A</span>Alex</div>
+          <div class="hz-clock">21:40</div>
+        </div>
+      </header>
+
+      <div class="home-hero-copy">
+        <div class="eyebrow">Continue Watching · S3 · E4</div>
+        <h1 class="hero-title">Severance</h1>
+        <div class="hero-meta">
+          <span>2025</span><span>·</span><span>The After Hours</span><span>·</span>
+          <span class="chip">TV-MA</span><span>IMDb 8.7</span><span class="chip gold">4K DV</span>
+        </div>
+        <p class="hero-summary">Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives.</p>
+        <div class="hero-actions">
+          <div class="btn primary focus"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>Resume · 18m left</div>
+          <div class="btn">From start</div>
+          <div class="btn">More</div>
+        </div>
+      </div>
+
+      <div class="home-aperture">
+        <div class="art-scene art-sev">
+          <svg viewBox="0 0 1000 496" width="1000" height="496" aria-hidden="true">
+            <rect x="460" y="64" width="380" height="240" rx="8" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.14)"/>
+            <circle cx="650" cy="184" r="76" fill="rgba(245,196,81,0.16)"/>
+            <path d="M0 420 Q420 340 1000 430 L1000 496 L0 496 Z" fill="rgba(7,8,10,0.45)"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="home-rows">
+        <div class="row">
+          <div class="row-head">
+            <h2 class="row-title">Continue Watching</h2>
+            <span class="row-hint">Hold OK for options</span>
+          </div>
+          <div class="row-track">
+            <div class="tile tile-wide focus">
+              <div class="tile-frame">
+                <div class="art-scene art-sev"></div>
+                <div class="tile-note">S3 · E4 · 18m left</div>
+                <div class="tile-bar"><i style="width:68%"></i></div>
+              </div>
+              <div class="tile-cap">Severance</div>
+            </div>
+            <div class="tile tile-wide">
+              <div class="tile-frame">
+                <div class="art-scene art-andor"></div>
+                <div class="tile-note">S2 · E6 · 31m left</div>
+                <div class="tile-bar"><i style="width:42%"></i></div>
+              </div>
+              <div class="tile-cap">Andor</div>
+            </div>
+            <div class="tile tile-wide">
+              <div class="tile-frame">
+                <div class="art-scene art-dune"></div>
+                <div class="tile-note">1h 02m left</div>
+                <div class="tile-bar"><i style="width:62%"></i></div>
+              </div>
+              <div class="tile-cap">Dune: Part Two</div>
+            </div>
+            <div class="tile tile-wide">
+              <div class="tile-frame">
+                <div class="art-scene art-bear"></div>
+                <div class="tile-note">S3 · E1 · 9m left</div>
+                <div class="tile-bar"><i style="width:78%"></i></div>
+              </div>
+              <div class="tile-cap">The Bear</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row dimmed">
+          <div class="row-head"><h2 class="row-title">Recently Added</h2></div>
+          <div class="row-track">
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-brut"><div class="poster-title-overlay">The Brutalist</div></div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-anora"><div class="poster-title-overlay">Anora</div></div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-conclave"><div class="poster-title-overlay">Conclave</div></div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-nosferatu"><div class="poster-title-overlay">Nosferatu</div></div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-flow"><div class="poster-title-overlay">Flow</div></div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-sinners"><div class="poster-title-overlay">Sinners</div></div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-mickey"><div class="poster-title-overlay">Mickey 17</div></div></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2: LIBRARY ==================== -->
+    <section class="screen" id="s-library">
+      <header class="horizon">
+        <div class="hz-left">
+          <div class="hz-mark"><svg viewBox="0 0 44 44"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg></div>
+          <nav class="hz-nav">
+            <div class="hz-tab">Home</div>
+            <div class="hz-tab on">Movies</div>
+            <div class="hz-tab">TV Shows</div>
+            <div class="hz-tab">Anime</div>
+            <div class="hz-tab">Watchlist</div>
+            <div class="hz-tab"><i class="hz-dot"></i>Server</div>
+          </nav>
+        </div>
+        <div class="hz-right">
+          <div class="hz-icon"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.4" cx="10.5" cy="10.5" r="6.5"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/></svg></div>
+          <div class="hz-icon"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.2" cx="12" cy="12" r="3.2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg></div>
+          <div class="profile-pill"><span class="profile-av">A</span>Alex</div>
+          <div class="hz-clock">21:40</div>
+        </div>
+      </header>
+
+      <div class="lib-bar">
+        <div class="lib-title-wrap">
+          <h1 class="lib-title">Movies</h1>
+          <span class="lib-count">412 titles</span>
+        </div>
+        <div class="lib-pills">
+          <div class="pill-ctl on">Sort<b>Recently added</b></div>
+          <div class="pill-ctl">Unwatched</div>
+          <div class="pill-ctl on">Filter<b>4K</b></div>
+          <div class="pill-ctl">Collections</div>
+          <div class="pill-ctl">Surprise me</div>
+        </div>
+      </div>
+
+      <div class="lib-grid">
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-anora"><div class="poster-title-overlay">Anora</div></div><div class="tile-badge">✓</div></div><div class="tile-cap">Anora</div><div class="tile-sub">2024 · 2h 19m</div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-brut"><div class="poster-title-overlay">The Brutalist</div></div></div><div class="tile-cap">The Brutalist</div><div class="tile-sub">2024 · 3h 35m</div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-casino"><div class="poster-title-overlay">Casino Royale</div></div><div class="tile-badge">✓</div></div><div class="tile-cap">Casino Royale</div><div class="tile-sub">2006 · 2h 24m</div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-conclave"><div class="poster-title-overlay">Conclave</div></div></div><div class="tile-cap">Conclave</div><div class="tile-sub">2024 · 2h 00m</div></div>
+        <div class="tile tile-poster grid-tile focus"><div class="tile-frame"><div class="art-scene art-dune"><div class="poster-title-overlay">Dune: Part Two</div></div><div class="tile-bar"><i style="width:62%"></i></div></div><div class="tile-cap">Dune: Part Two</div><div class="tile-sub">2024 · 2h 46m</div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-flow"><div class="poster-title-overlay">Flow</div></div><div class="tile-badge">✓</div></div><div class="tile-cap">Flow</div><div class="tile-sub">2024 · 1h 25m</div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-mickey"><div class="poster-title-overlay">Mickey 17</div></div></div><div class="tile-cap">Mickey 17</div><div class="tile-sub">2025 · 2h 17m</div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-nosferatu"><div class="poster-title-overlay">Nosferatu</div></div></div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-sinners"><div class="poster-title-overlay">Sinners</div></div></div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-blade"><div class="poster-title-overlay">Blade Runner</div></div><div class="tile-badge">✓</div></div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-alien"><div class="poster-title-overlay">Alien</div></div><div class="tile-badge">✓</div></div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-sev"><div class="poster-title-overlay">Arrival</div></div></div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-andor"><div class="poster-title-overlay">Heat</div></div></div></div>
+        <div class="tile tile-poster grid-tile"><div class="tile-frame"><div class="art-scene art-bear"><div class="poster-title-overlay">Solaris</div></div></div></div>
+      </div>
+
+      <div class="lib-letters">
+        <span>#</span><span>A</span><span>B</span><span>C</span><span class="on">D</span><span>E</span><span>F</span><span>G</span><span>H</span><span>I</span><span>J</span><span>K</span><span>L</span><span>M</span><span>N</span><span>O</span><span>P</span><span>R</span><span>S</span><span>T</span><span>U</span><span>V</span><span>W</span><span>Z</span>
+      </div>
+    </section>
+
+    <!-- ==================== 3: DETAIL (Movie + Show toggle) ==================== -->
+    <section class="screen" id="s-detail">
+      <div class="crumb-bar">
+        <div class="crumb">← Back · <b>Movies</b></div>
+        <div class="detail-mode-switch">
+          <button class="detail-mode-btn on" data-dmode="movie">Movie View</button>
+          <button class="detail-mode-btn" data-dmode="show">Show &amp; Episodes</button>
+        </div>
+        <div class="hz-clock">21:40</div>
+      </div>
+
+      <!-- Movie Detail -->
+      <div class="detail-pane active" id="dp-movie">
+        <div class="dm-left">
+          <div class="eyebrow">James Bond Collection · #1</div>
+          <h1 class="dm-title">Casino Royale</h1>
+          <div class="dm-tagline">Everyone has a past. Every legend has a beginning.</div>
+          <div class="hero-meta">
+            <span>2006</span><span>·</span><span>2h 24m</span><span>·</span>
+            <span class="chip">PG-13</span><span>IMDb 8.0</span><span>RT 94%</span><span class="chip gold">4K HDR10</span>
+          </div>
+          <div class="dm-credits">Directed by <b>Martin Campbell</b> · Starring <b>Daniel Craig, Eva Green, Mads Mikkelsen</b></div>
+          <p class="dm-summary">After earning 00 status and a licence to kill, secret agent James Bond sets out on his first mission as 007 to defeat a private banker funding terrorists in a high-stakes poker game.</p>
+          <div class="dm-prog">
+            <div class="dm-prog-bar"><i></i></div>
+            <div class="dm-prog-txt">58% watched · 1h 02m remaining</div>
+          </div>
+          <div class="dm-btns">
+            <div class="btn primary focus"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>Resume</div>
+            <div class="btn">From start</div>
+            <div class="btn">Trailer</div>
+            <div class="btn">Watch Together</div>
+            <div class="btn icon">•••</div>
+          </div>
+        </div>
+
+        <div class="plays-card">
+          <div class="plays-head">How it plays on this TV</div>
+          <div class="opt-row">
+            <div><div class="opt-k">Version</div><div class="opt-v">Final Cut · 4K HDR10 · HEVC · 58 GB</div></div>
+            <span>›</span>
+          </div>
+          <div class="opt-row">
+            <div><div class="opt-k">Audio</div><div class="opt-v">English · TrueHD Atmos 7.1</div></div>
+            <span>›</span>
+          </div>
+          <div class="opt-row">
+            <div><div class="opt-k">Subtitles</div><div class="opt-v">Greek · External SRT</div></div>
+            <span>›</span>
+          </div>
+          <div class="opt-row">
+            <div><div class="opt-k">Quality</div><div class="opt-v">Original (Direct)</div></div>
+            <span>›</span>
+          </div>
+          <div class="plays-signal">
+            <b>Direct Play</b>
+            <span>Hardware HEVC + TrueHD passthrough, zero server transcoding</span>
+          </div>
+        </div>
+
+        <div class="cast-strip">
+          <h2 class="row-title">Cast &amp; Crew</h2>
+          <div class="cast-list">
+            <div class="person-tile"><div class="person-av">DC</div><div class="person-name">Daniel Craig</div><div class="person-role">James Bond</div></div>
+            <div class="person-tile"><div class="person-av">EG</div><div class="person-name">Eva Green</div><div class="person-role">Vesper Lynd</div></div>
+            <div class="person-tile"><div class="person-av">MM</div><div class="person-name">Mads Mikkelsen</div><div class="person-role">Le Chiffre</div></div>
+            <div class="person-tile"><div class="person-av">JD</div><div class="person-name">Judi Dench</div><div class="person-role">M</div></div>
+            <div class="person-tile"><div class="person-av">JW</div><div class="person-name">Jeffrey Wright</div><div class="person-role">Felix Leiter</div></div>
+            <div class="person-tile"><div class="person-av">GG</div><div class="person-name">Giancarlo Giannini</div><div class="person-role">Rene Mathis</div></div>
+            <div class="person-tile"><div class="person-av">CM</div><div class="person-name">Caterina Murino</div><div class="person-role">Solange</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Show & Episodes Detail -->
+      <div class="detail-pane" id="dp-show">
+        <div class="ds-left">
+          <div class="eyebrow">Anime Series · 2013–2023</div>
+          <h1 class="ds-title">Attack on Titan</h1>
+          <div class="hero-meta">
+            <span>89 episodes</span><span>·</span><span class="chip">TV-MA</span><span>IMDb 9.1</span><span class="chip gold">1080p</span>
+          </div>
+          <div class="ds-btns">
+            <div class="btn primary focus"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z"/></svg>Resume S4 · E18</div>
+            <div class="btn">Shuffle</div>
+            <div class="btn icon">•••</div>
+          </div>
+          <div class="ds-opts">
+            <div class="ds-mini-opt">Audio<b>Japanese</b></div>
+            <div class="ds-mini-opt">Subtitles<b>English · Dialogue</b></div>
+            <div class="ds-mini-opt">Quality<b>Original</b></div>
+          </div>
+          <div class="season-rail">
+            <div class="season-item"><span>Season 1</span><small>25 / 25 ✓</small></div>
+            <div class="season-item"><span>Season 2</span><small>12 / 12 ✓</small></div>
+            <div class="season-item"><span>Season 3</span><small>22 / 22 ✓</small></div>
+            <div class="season-item cur"><span>Season 4 · The Final Season</span><small>12 left</small></div>
+            <div class="season-item"><span>★ Top rated</span><small>All seasons</small></div>
+          </div>
+        </div>
+
+        <div class="ds-right">
+          <div class="row-head"><h2 class="row-title">Season 4 · Episodes</h2><span class="row-hint">30 episodes · Japanese + English ASS</span></div>
+          <div class="ep-list">
+            <div class="ep-card">
+              <div class="ep-num">17</div>
+              <div class="ep-thumb"><div class="art-scene art-aot"></div><div class="tile-bar"><i style="width:100%"></i></div></div>
+              <div>
+                <div class="ep-title">Judgment</div>
+                <div class="ep-meta"><span>24m</span><span>★ 9.4</span><span>Watched ✓</span></div>
+                <p class="ep-desc">As Marley launches a surprise air assault on Shiganshina, Eren and Reiner clash amidst the chaos.</p>
+              </div>
+            </div>
+            <div class="ep-card focus">
+              <div class="ep-num">18</div>
+              <div class="ep-thumb"><div class="art-scene art-sinners"></div><div class="tile-bar"><i style="width:45%"></i></div></div>
+              <div>
+                <div class="ep-title">Sneak Attack</div>
+                <div class="ep-meta"><span>24m</span><span>★ 9.6</span><span class="left">13m left</span></div>
+                <p class="ep-desc">Onyankopon releases the imprisoned Scouts to defend Eren while Zeke arrives from above the wall.</p>
+              </div>
+            </div>
+            <div class="ep-card">
+              <div class="ep-num">19</div>
+              <div class="ep-thumb"><div class="art-scene art-nosferatu"></div></div>
+              <div>
+                <div class="ep-title">Two Brothers</div>
+                <div class="ep-meta"><span>24m</span><span>★ 9.9</span><span>Unwatched</span></div>
+                <p class="ep-desc">Colt pleads with Zeke to hold back his scream as Falco's fate hangs in the balance.</p>
+              </div>
+            </div>
+            <div class="ep-card">
+              <div class="ep-num">20</div>
+              <div class="ep-thumb"><div class="art-scene art-brut"></div></div>
+              <div>
+                <div class="ep-title">Memories of the Future</div>
+                <div class="ep-meta"><span>24m</span><span>★ 9.9</span><span>Unwatched</span></div>
+                <p class="ep-desc">Inside the Paths, Zeke takes Eren through their father Grisha's hidden memories.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4: SEARCH ==================== -->
+    <section class="screen" id="s-search">
+      <header class="horizon">
+        <div class="hz-left">
+          <div class="hz-mark"><svg viewBox="0 0 44 44"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg></div>
+          <nav class="hz-nav">
+            <div class="hz-tab">Home</div>
+            <div class="hz-tab">Movies</div>
+            <div class="hz-tab">TV Shows</div>
+            <div class="hz-tab">Anime</div>
+            <div class="hz-tab">Watchlist</div>
+            <div class="hz-tab"><i class="hz-dot"></i>Server</div>
+          </nav>
+        </div>
+        <div class="hz-right">
+          <div class="hz-icon on"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.4" cx="10.5" cy="10.5" r="6.5"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/></svg></div>
+          <div class="hz-icon"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.2" cx="12" cy="12" r="3.2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg></div>
+          <div class="profile-pill"><span class="profile-av">A</span>Alex</div>
+          <div class="hz-clock">21:40</div>
+        </div>
+      </header>
+
+      <div class="search-bar">
+        <svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.4" cx="10.5" cy="10.5" r="6.5"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/></svg>
+        <div class="search-q">80s sci-fi<i class="search-caret"></i></div>
+      </div>
+
+      <div class="search-parsed">
+        <span>Smart Search matched:</span>
+        <span class="parsed-chip">Decade: 1980s</span>
+        <span class="parsed-chip">Genre: Sci-Fi</span>
+        <span class="parsed-chip">Sort: Highest rated</span>
+      </div>
+
+      <div class="search-rows">
+        <div class="row">
+          <div class="row-head"><h2 class="row-title">80s Sci-Fi in your library</h2><span class="row-hint">7 matches</span></div>
+          <div class="row-track">
+            <div class="tile tile-poster focus"><div class="tile-frame"><div class="art-scene art-blade"><div class="poster-title-overlay">Blade Runner</div></div><div class="tile-badge">✓</div></div><div class="tile-cap">Blade Runner</div><div class="tile-sub">1982 · 1h 57m</div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-alien"><div class="poster-title-overlay">Aliens</div></div><div class="tile-badge">✓</div></div><div class="tile-cap">Aliens</div><div class="tile-sub">1986 · 2h 17m</div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-nosferatu"><div class="poster-title-overlay">The Thing</div></div></div><div class="tile-cap">The Thing</div><div class="tile-sub">1982 · 1h 49m</div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-conclave"><div class="poster-title-overlay">Akira</div></div></div><div class="tile-cap">Akira</div><div class="tile-sub">1988 · 2h 04m</div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-mickey"><div class="poster-title-overlay">RoboCop</div></div></div><div class="tile-cap">RoboCop</div><div class="tile-sub">1987 · 1h 42m</div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-sev"><div class="poster-title-overlay">The Abyss</div></div></div><div class="tile-cap">The Abyss</div><div class="tile-sub">1989 · 2h 20m</div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-dune"><div class="poster-title-overlay">The Terminator</div></div></div><div class="tile-cap">The Terminator</div><div class="tile-sub">1984 · 1h 47m</div></div>
+          </div>
+        </div>
+
+        <div class="row dimmed">
+          <div class="row-head"><h2 class="row-title">Not on your server · Request</h2></div>
+          <div class="row-track">
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-brut"><div class="poster-title-overlay">Brazil</div></div><div class="tile-badge">+</div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-anora"><div class="poster-title-overlay">Videodrome</div></div><div class="tile-badge">+</div></div></div>
+            <div class="tile tile-poster"><div class="tile-frame"><div class="art-scene art-flow"><div class="poster-title-overlay">Tron</div></div><div class="tile-badge">+</div></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5: PLAYER HUD + OPTIONS ==================== -->
+    <section class="screen" id="s-player">
+      <div class="player-stage"></div>
+      <div class="letterbox-top"></div>
+      <div class="letterbox-bot"></div>
+
+      <div class="osd-top">
+        <div>
+          <div class="osd-title">Dune: Part Two</div>
+          <div class="osd-sub">Final Cut · Chapter 6: Ride the Sandworm</div>
+          <div class="osd-play">
+            <span class="osd-mode">Direct Play</span>
+            <span>4K Dolby Vision · HEVC 10-bit · TrueHD Atmos 7.1 · 62.4 Mbps</span>
+          </div>
+        </div>
+        <div class="osd-right">
+          <div class="osd-when">21:40 · Ends 23:22</div>
+          <div class="together-chip"><i></i>Watch Together · Alex, Maya, Sam</div>
+        </div>
+      </div>
+
+      <div class="subs">You must not fear. Fear is the mind-killer.</div>
+
+      <div class="osd-bottom">
+        <div class="osd-thumb">
+          <div class="osd-thumb-time">1:04:12</div>
+        </div>
+        <div class="osd-bar">
+          <div class="osd-fill"></div>
+          <i class="osd-chap" style="left:12%"></i>
+          <i class="osd-chap" style="left:28%"></i>
+          <i class="osd-chap" style="left:49%"></i>
+          <i class="osd-chap" style="left:72%"></i>
+          <div class="osd-knob"></div>
+        </div>
+        <div class="osd-times">
+          <span>1:04:12</span>
+          <span>Chapter 6 of 14</span>
+          <span>-1:41:48</span>
+        </div>
+        <div class="osd-actions">
+          <div class="osd-pill icon focus"><svg viewBox="0 0 24 24"><rect fill="currentColor" x="5" y="4" width="5" height="16" rx="1.2"/><rect fill="currentColor" x="14" y="4" width="5" height="16" rx="1.2"/></svg></div>
+          <div class="osd-pill">Audio <b>English · Atmos</b></div>
+          <div class="osd-pill">Subtitles <b>English · SRT</b></div>
+          <div class="osd-pill">Quality <b>Original</b></div>
+          <div class="osd-pill">Chapters</div>
+          <div class="osd-pill" id="btn-tracks">Options</div>
+          <div class="skip-pill">Skip Intro</div>
+        </div>
+      </div>
+
+      <div class="tracks-drawer" id="tracks-drawer">
+        <div>
+          <div class="tr-head">Version</div>
+          <div class="tr-opt on">Final Cut · 4K DV<div class="tr-sub">HEVC · TrueHD Atmos 7.1 · 58 GB</div></div>
+          <div class="tr-opt">1080p Blu-ray<div class="tr-sub">H.264 · DTS-HD MA 5.1 · 18 GB</div></div>
+        </div>
+        <div>
+          <div class="tr-head">Audio</div>
+          <div class="tr-opt on">English · TrueHD Atmos 7.1</div>
+          <div class="tr-opt">English · AC3 5.1</div>
+          <div class="tr-opt">French · EAC3 5.1</div>
+        </div>
+        <div>
+          <div class="tr-head">Subtitles</div>
+          <div class="tr-opt">Off</div>
+          <div class="tr-opt on focus">English · External SRT</div>
+          <div class="tr-opt">Greek · External SRT</div>
+          <div class="tr-opt">Subtitle timing (+0.00s)</div>
+          <div class="tr-opt">Find more (Bazarr)…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 6: SETTINGS & SERVER ==================== -->
+    <section class="screen" id="s-settings">
+      <header class="horizon">
+        <div class="hz-left">
+          <div class="hz-mark"><svg viewBox="0 0 44 44"><path d="M6 8l16 14-16 14zM22 8l16 14-16 14z" fill="#F5C451"/></svg></div>
+          <nav class="hz-nav">
+            <div class="hz-tab">Home</div>
+            <div class="hz-tab">Movies</div>
+            <div class="hz-tab">TV Shows</div>
+            <div class="hz-tab">Anime</div>
+            <div class="hz-tab">Watchlist</div>
+            <div class="hz-tab"><i class="hz-dot"></i>Server</div>
+          </nav>
+        </div>
+        <div class="hz-right">
+          <div class="hz-icon"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.4" cx="10.5" cy="10.5" r="6.5"/><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M15.5 15.5L20 20"/></svg></div>
+          <div class="hz-icon on"><svg viewBox="0 0 24 24"><circle fill="none" stroke="currentColor" stroke-width="2.2" cx="12" cy="12" r="3.2"/><path fill="none" stroke="currentColor" stroke-width="2" d="M12 3v3m0 12v3M3 12h3m12 0h3"/></svg></div>
+          <div class="profile-pill"><span class="profile-av">A</span>Alex</div>
+          <div class="hz-clock">21:40</div>
+        </div>
+      </header>
+
+      <h1 class="set-title">Settings</h1>
+      <div class="set-cats">
+        <div class="set-cat">Account &amp; Kids mode</div>
+        <div class="set-cat selected">Playback</div>
+        <div class="set-cat">Subtitles</div>
+        <div class="set-cat">Home &amp; recommendations</div>
+        <div class="set-cat">Appearance</div>
+        <div class="set-cat">Downloads &amp; updates</div>
+        <div class="set-cat">Advanced</div>
+      </div>
+
+      <div class="set-pane">
+        <div class="set-row focus"><span>Default quality</span><span class="set-val">Original</span></div>
+        <div class="set-row"><span>Audio formats</span><span class="set-val">TrueHD Atmos &amp; DTS-HD</span></div>
+        <div class="set-row"><span>Force direct play</span><span class="set-val">Off · convert only when needed</span></div>
+        <div class="set-row"><span>Audio language</span><span class="set-val">Original</span></div>
+        <div class="set-row"><span>OK on Continue Watching</span><span class="set-val">Keep watching</span></div>
+
+        <div class="server-banner">
+          <div class="sb-left">
+            <i class="sb-dot"></i>
+            <div>
+              <div class="sb-title">MediaDash · All 8 services healthy</div>
+              <div class="sb-sub">Plex 1.41.4 · Radarr · Sonarr · Bazarr · qBittorrent (2 active)</div>
+            </div>
+          </div>
+          <div class="btn">Open Server</div>
+        </div>
+      </div>
+
+      <div class="set-foot">Orama 0.9.4 · Tizen 6.5 (Samsung Q60B) · http://192.168.1.20:32400</div>
+    </section>
+
+  </div>
+</div>
+
+<div id="mockup-keys">
+  <span>Keys:</span>
+  <b data-go="home">1 Home</b>
+  <b data-go="library">2 Library</b>
+  <b data-go="detail">3 Detail</b>
+  <b data-go="search">4 Search</b>
+  <b data-go="player">5 Player</b>
+  <b data-go="settings">6 Settings</b>
+  <span>· Click Detail toggle for Show/Episodes · Click Player "Options" (or O)</span>
+</div>
+
+<script>
+(function () {
+  const stage = document.getElementById('stage');
+  function fit() {
+    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.transform = 'scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  const order = ['home', 'library', 'detail', 'search', 'player', 'settings'];
+  function show(name) {
+    order.forEach(n => {
+      document.getElementById('s-' + n).classList.toggle('active', n === name);
+    });
+  }
+
+  document.addEventListener('keydown', e => {
+    const n = Number(e.key);
+    if (n >= 1 && n <= 6) show(order[n - 1]);
+    if (e.key === 'o' || e.key === 'O') {
+      document.getElementById('tracks-drawer').classList.toggle('open');
+    }
+  });
+
+  document.querySelectorAll('[data-go]').forEach(el => {
+    el.addEventListener('click', () => show(el.dataset.go));
+  });
+
+  document.querySelectorAll('[data-dmode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.dmode;
+      document.querySelectorAll('[data-dmode]').forEach(b => b.classList.toggle('on', b === btn));
+      document.getElementById('dp-movie').classList.toggle('active', m === 'movie');
+      document.getElementById('dp-show').classList.toggle('active', m === 'show');
+    });
+  });
+
+  document.getElementById('btn-tracks').addEventListener('click', () => {
+    document.getElementById('tracks-drawer').classList.toggle('open');
+  });
+})();
+</script>
+</body>
+</html>
