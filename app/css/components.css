@@ -62,3 +62,45 @@
 
 /* App-wide notice (e.g. "Orama 0.9.0 is available") */
 .notice { left: 460px; width: 1000px; z-index: 50; }
+
+/* Redesign shared component contracts (§4) */
+.btn.primary { background: var(--control); color: var(--text); }
+.btn.primary.focus { background: var(--focus); color: var(--on-focus); }
+.btn.danger { background: var(--control); color: var(--text); }
+.btn.danger.focus { background: var(--danger); color: #fff; box-shadow: none; }
+
+.badge {
+  display: inline-block; height: 34px; padding: 0 12px; border-radius: var(--r-chip);
+  background: var(--surface); color: var(--text);
+  font: 600 var(--fs-label)/34px var(--font); white-space: nowrap;
+}
+.badge.ok { color: var(--ok); }
+.badge.warn { color: var(--warn); }
+.badge.danger { color: var(--danger); }
+
+.toggle { font: 600 var(--fs-body)/36px var(--font); color: var(--text-2); }
+.toggle.on { color: var(--text); }
+
+.key-hint { font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
+
+.status-dot {
+  display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--text-3); flex: none;
+}
+.status-dot.ok { background: var(--ok); }
+.status-dot.warn { background: var(--warn); }
+.status-dot.danger { background: var(--danger); }
+.status-dot.idle { background: var(--text-3); }
+
+.bar {
+  height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden;
+}
+.bar > i {
+  display: block; width: 100%; height: 100%; background: var(--gold); transform-origin: 0 0;
+}
+
+.crumb {
+  position: absolute; left: var(--safe-x); top: 40px; z-index: 3; pointer-events: none;
+  font: 600 var(--fs-label)/30px var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1200px;
+}

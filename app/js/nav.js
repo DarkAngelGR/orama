@@ -33,22 +33,39 @@ export function playItem(item, opts) {
 }
 
 export function openLibrary(section) {
-  router.push(LibraryScreen(section));
+  const s = LibraryScreen(section);
+  s.sectionKey = section && section.key != null ? String(section.key) : '';
+  router.setDestination(s);
 }
 
-// Rail OK. Home pops back to the screen already underneath; the others push.
+// Rail OK. Home pops back to Home; top-level destinations replace any prior
+// destination above Home (reselecting the current destination restores it
+// without re-pushing); Profile pushes Who's watching over the current screen.
 export function activateRail(n) {
   if (!n) return;
   if (n.id === 'home') { router.popTo('home'); return; }
+  if (n.id === 'profile') { openUsers(); return; }
+  const cur = router.top();
+  if (n.id === 'section') {
+    const key = n.section && n.section.key != null ? String(n.section.key) : '';
+    if (cur && cur.name === 'library' && cur.sectionKey === key) return;
+    openLibrary(n.section);
+    return;
+  }
+  if (cur && cur.name === n.id) return;
+  if (router.popTo(n.id)) return;
   if (n.id === 'watchlist') { openWatchlist(); return; }
   if (n.id === 'server') { openServer(); return; }
   if (n.id === 'search') { openSearch(); return; }
-  if (n.id === 'settings') { openSettings(); return; }
-  if (n.id === 'section') openLibrary(n.section);
+  if (n.id === 'settings') openSettings();
+}
+
+export function openUsers() {
+  router.pushAsync(() => import('./screens/users.js').then(m => m.UsersScreen()));
 }
 
 export function openWatchlist() {
-  router.pushAsync(() => import('./screens/watchlist.js').then(m => m.WatchlistScreen()));
+  router.pushAsync(() => import('./screens/watchlist.js').then(m => m.WatchlistScreen()), { destination: true });
 }
 
 export function openServer() {
@@ -56,15 +73,15 @@ export function openServer() {
     notice('Server isn\'t available');
     return;
   }
-  router.pushAsync(() => import('./screens/server.js').then(m => m.ServerScreen()));
+  router.pushAsync(() => import('./screens/server.js').then(m => m.ServerScreen()), { destination: true });
 }
 
 export function openSearch() {
-  router.pushAsync(() => import('./screens/search.js').then(m => m.SearchScreen()));
+  router.pushAsync(() => import('./screens/search.js').then(m => m.SearchScreen()), { destination: true });
 }
 
 export function openSettings() {
-  router.pushAsync(() => import('./screens/settings.js').then(m => m.SettingsScreen()));
+  router.pushAsync(() => import('./screens/settings.js').then(m => m.SettingsScreen()), { destination: true });
 }
 
 // A title from Plex's catalog that isn't on your server.

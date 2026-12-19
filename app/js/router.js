@@ -40,12 +40,13 @@ function hide(screen) {
 function reveal(screen, dir) {
   enter(screen.el, dir);
   screen.el.classList.remove('hidden');
-  if (screen.onShow) screen.onShow();
+  if (screen.onShow) screen.onShow(screen);
   markInteractive();
 }
 
 export function push(screen) {
   const top = stack[stack.length - 1];
+  if (screen.from === undefined) screen.from = top && top.crumb ? String(top.crumb) : '';
   if (top) hide(top);
   stack.push(screen);
   root.appendChild(screen.el);
@@ -55,13 +56,18 @@ export function push(screen) {
 // Open a screen whose code loads on first use: `make` resolves to the screen.
 // Dropped if you've moved on (pressed Back, opened something else) meanwhile.
 let ticket = 0;
-export function pushAsync(make) {
+export function pushAsync(make, opts) {
   const from = stack[stack.length - 1];
   const mine = ++ticket;
+  const destination = !!(opts && opts.destination);
   return Promise.resolve().then(make).then(screen => {
     if (!screen) return;
     if (mine !== ticket || stack[stack.length - 1] !== from) { destroy(screen); return; }
-    push(screen);
+    if (destination) setDestination(screen, from);
+    else {
+      if (screen.from === undefined) screen.from = from && from.crumb ? String(from.crumb) : '';
+      push(screen);
+    }
   }, e => {
     // Same rule as a late screen: Back or another open already moved on.
     if (mine !== ticket || stack[stack.length - 1] !== from) return;
@@ -70,15 +76,33 @@ export function pushAsync(make) {
   });
 }
 
+// Replace the single top-level destination above Home (Home -> [destination]).
+// Falls back to push() if Home is not in the stack.
+export function setDestination(screen, from) {
+  const homeIdx = stack.findIndex(s => s.name === 'home');
+  if (homeIdx < 0) { push(screen); return; }
+  ticket++;
+  const origin = from || stack[homeIdx];
+  if (screen.from === undefined) screen.from = origin && origin.crumb ? String(origin.crumb) : '';
+  if (stack.length - 1 === homeIdx) hide(stack[homeIdx]);
+  while (stack.length - 1 > homeIdx) destroy(stack.pop());
+  stack.push(screen);
+  root.appendChild(screen.el);
+  reveal(screen);
+}
+
 export function replace(screen) {
   const top = stack.pop();
+  if (screen.from === undefined) screen.from = top && top.from !== undefined ? top.from : '';
   if (top) destroy(top);
   push(screen);
 }
 
 // Clear everything and start over from one screen (sign in/out, server switch).
 export function reset(screen) {
+  ticket++;
   while (stack.length) destroy(stack.pop());
+  if (screen.from === undefined) screen.from = '';
   push(screen);
 }
 
@@ -113,6 +137,7 @@ export function back() {
     exitApp();
     return;
   }
+  ticket++;
   destroy(stack.pop());
   reveal(stack[stack.length - 1], 'back');
 }
@@ -121,6 +146,7 @@ export function back() {
 export function popTo(name) {
   const at = stack.findIndex(s => s.name === name);
   if (at < 0 || at === stack.length - 1) return false;
+  ticket++;
   while (stack.length - 1 > at) destroy(stack.pop());
   reveal(stack[at], 'back');
   return true;

@@ -3,6 +3,7 @@
 // (no blur). Right or Back closes it. OK navigates.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import * as icons from './icons.js';
+import { Picker } from './picker.js';
 import { session, onOwned } from '../session.js';
 import * as mediadash from '../plex/mediadash.js';
 import { onChange as onKids } from '../util/kids.js';
@@ -46,7 +47,20 @@ export function mountClock(parent) {
   return () => clearInterval(id);
 }
 
-// current: 'home' | 'search' | 'settings' | a library section key.
+export function mountCrumb(parent) {
+  const el = h('div', 'crumb hidden', parent);
+  return {
+    el,
+    set(origin) {
+      const raw = origin ? String(origin) : '';
+      const text = !raw ? '' : (raw.indexOf('← Back') === 0 ? raw : '← Back · ' + raw);
+      setText(el, text);
+      toggleClass(el, 'hidden', !text);
+    },
+  };
+}
+
+// current: 'home' | 'search' | 'settings' | 'watchlist' | 'server' | a library section key.
 export function Rail(parent, { current, onActivate }) {
   const el = h('nav', 'rail', parent);
   h('div', 'rail-bg', el);
@@ -59,6 +73,7 @@ export function Rail(parent, { current, onActivate }) {
   const who = h('div', 'rail-who', foot);
   const name = h('div', 'rail-name', who);
   const serverEl = h('div', 'rail-server', who);
+  const librariesPicker = new Picker(parent);
 
   let items = [];
   let sections = [];
@@ -90,9 +105,10 @@ export function Rail(parent, { current, onActivate }) {
   function render() {
     items.forEach((n, i) => {
       toggleClass(n.el, 'on', isCurrent(n));
-      toggleClass(n.el, 'focus', open && i === index);
+      toggleClass(n.el, 'focus', open && !librariesPicker.isOpen && i === index);
     });
     toggleClass(el, 'open', open);
+    if (parent) toggleClass(parent, 'rail-open', open || librariesPicker.isOpen);
     scroll();
   }
 
@@ -162,20 +178,54 @@ export function Rail(parent, { current, onActivate }) {
   }
 
   function closeRail() {
+    if (librariesPicker.isOpen) librariesPicker.close();
     open = false;
     render();
   }
 
-  // true when the key was consumed. 'closed' when Right/Back dismissed it.
+  function openLibrariesPicker() {
+    const opts = sections.map(s => ({
+      label: s.title,
+      on: String(s.key) === String(current),
+      value: s,
+    }));
+    if (!opts.length) return;
+    librariesPicker.open('Libraries', opts, section => {
+      if (!section || String(section.key) === String(current)) {
+        render();
+        return;
+      }
+      closeRail();
+      if (onActivate) onActivate({ id: 'section', section });
+    }, () => {
+      render();
+    });
+    render();
+  }
+
+  // true when the key was consumed. 'closed' when content regains ownership.
   function onKey(action) {
+    if (librariesPicker.isOpen) {
+      librariesPicker.onKey(action);
+      if (!librariesPicker.isOpen) render();
+      return true;
+    }
     if (!open) return false;
     if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
     if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }
     if (action === 'right' || action === 'back') { closeRail(); return 'closed'; }
     if (action === 'enter') {
       const n = items[index];
+      if (n && n.id === 'libraries') {
+        openLibrariesPicker();
+        return true;
+      }
+      if (!n || isCurrent(n)) {
+        closeRail();
+        return 'closed';
+      }
       closeRail();
-      if (n && !isCurrent(n)) onActivate(n);
+      if (onActivate) onActivate(n);
       return true;
     }
     return true;
@@ -188,7 +238,13 @@ export function Rail(parent, { current, onActivate }) {
   const unOwned = onOwned(syncServer);
 
   return {
-    el, setSections, openRail, closeRail, onKey, isOpen: () => open, paintWho, paintServer, syncServer,
-    destroy() { unKids(); unMode(); unOwned(); visGen++; },
+    el, setSections, openRail, closeRail, openLibrariesPicker, onKey,
+    isOpen: () => open || librariesPicker.isOpen,
+    paintWho, paintServer, syncServer,
+    destroy() {
+      if (librariesPicker.isOpen) librariesPicker.close();
+      if (parent) toggleClass(parent, 'rail-open', false);
+      unKids(); unMode(); unOwned(); visGen++;
+    },
   };
 }

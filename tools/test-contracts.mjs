@@ -1,0 +1,317 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+function makeClassList(el) {
+  const set = new Set();
+  return {
+    add(...names) { names.forEach(n => set.add(n)); el._syncClass(); },
+    remove(...names) { names.forEach(n => set.delete(n)); el._syncClass(); },
+    toggle(name, force) {
+      const on = force === undefined ? !set.has(name) : !!force;
+      if (on) set.add(name);
+      else set.delete(name);
+      el._syncClass();
+      return on;
+    },
+    contains(name) { return set.has(name); },
+    _set: set,
+  };
+}
+
+function makeEl(tag = 'div') {
+  const el = {
+    tagName: tag.toUpperCase(),
+    children: [],
+    parentNode: null,
+    style: {},
+    _className: '',
+    _text: '',
+    _innerHTML: '',
+    _syncClass() { this._className = Array.from(this.classList._set).join(' '); },
+    get className() { return this._className; },
+    set className(v) {
+      this.classList._set.clear();
+      String(v || '').split(/\s+/).filter(Boolean).forEach(c => this.classList._set.add(c));
+      this._className = String(v || '');
+    },
+    get textContent() { return this._text; },
+    set textContent(v) { this._text = String(v == null ? '' : v); },
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) {
+      this._innerHTML = String(v == null ? '' : v);
+      if (this._innerHTML === '') this.children = [];
+    },
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === rootDoc.body) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    },
+    appendChild(child) {
+      if (child.parentNode) {
+        const idx = child.parentNode.children.indexOf(child);
+        if (idx >= 0) child.parentNode.children.splice(idx, 1);
+      }
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    },
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    },
+    setAttribute() {},
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const classes = sel.split('.').filter(Boolean);
+      const out = [];
+      function walk(node) {
+        for (const c of node.children) {
+          if (classes.every(cls => c.classList.contains(cls))) out.push(c);
+          walk(c);
+        }
+      }
+      walk(this);
+      return out;
+    },
+  };
+  el.classList = makeClassList(el);
+  return el;
+}
+
+const noop = () => {};
+const rootDoc = {
+  documentElement: makeEl('html'),
+  body: makeEl('body'),
+  activeElement: null,
+  addEventListener: noop,
+  removeEventListener: noop,
+  createElement: tag => makeEl(tag),
+  getElementById: () => null,
+  querySelectorAll: sel => rootDoc.body.querySelectorAll(sel),
+};
+globalThis.document = rootDoc;
+globalThis.window = { addEventListener: noop, removeEventListener: noop };
+const storageMap = new Map();
+globalThis.localStorage = {
+  getItem: k => storageMap.has(k) ? storageMap.get(k) : null,
+  setItem: (k, v) => storageMap.set(k, String(v)),
+  removeItem: k => storageMap.delete(k),
+};
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = noop;
+
+const { Rail, mountCrumb } = await import('../app/js/ui/rail.js');
+const { LetterPicker } = await import('../app/js/ui/picker.js');
+const router = await import('../app/js/router.js');
+const { HeroArt } = await import('../app/js/ui/backdrop.js');
+const { Row } = await import('../app/js/ui/row.js');
+
+test('mountCrumb formats origin and hides when empty', () => {
+  const parent = makeEl('div');
+  const crumb = mountCrumb(parent);
+  assert.equal(crumb.el.classList.contains('crumb'), true);
+  assert.equal(crumb.el.classList.contains('hidden'), true);
+
+  crumb.set('Movies');
+  assert.equal(crumb.el.textContent, '← Back · Movies');
+  assert.equal(crumb.el.classList.contains('hidden'), false);
+
+  crumb.set('← Back · Home');
+  assert.equal(crumb.el.textContent, '← Back · Home');
+
+  crumb.set('');
+  assert.equal(crumb.el.classList.contains('hidden'), true);
+});
+
+test('Rail owns .rail-open, handles internal Libraries picker, and returns closed only on content focus restore', () => {
+  const screenEl = makeEl('div');
+  rootDoc.body.appendChild(screenEl);
+  const activated = [];
+  const rail = Rail(screenEl, {
+    current: '1',
+    onActivate: n => activated.push(n),
+  });
+  rail.setSections([
+    { key: '1', title: 'Movies', type: 'movie' },
+    { key: '2', title: 'Shows', type: 'show' },
+  ]);
+
+  assert.equal(rail.isOpen(), false);
+  rail.openRail();
+  assert.equal(rail.isOpen(), true);
+  assert.equal(screenEl.classList.contains('rail-open'), true);
+
+  // Open internal Libraries Picker; isOpen() stays true while picker is open.
+  rail.openLibrariesPicker();
+  assert.equal(rail.isOpen(), true);
+  assert.equal(screenEl.classList.contains('picker-open'), true);
+
+  // Back from picker restores focus to the rail (rail stays open, returns true, not 'closed').
+  assert.equal(rail.onKey('back'), true);
+  assert.equal(rail.isOpen(), true);
+  assert.equal(screenEl.classList.contains('picker-open'), false);
+  assert.equal(screenEl.classList.contains('rail-open'), true);
+
+  // Reselecting the current section keeps rail open and does not activate.
+  rail.openLibrariesPicker();
+  assert.equal(rail.onKey('enter'), true);
+  assert.equal(rail.isOpen(), true);
+  assert.equal(activated.length, 0);
+
+  // Picking a different section closes rail and calls onActivate({ id: 'section', section }).
+  rail.openLibrariesPicker();
+  rail.onKey('down');
+  assert.equal(rail.onKey('enter'), true);
+  assert.equal(rail.isOpen(), false);
+  assert.equal(screenEl.classList.contains('rail-open'), false);
+  assert.equal(activated.length, 1);
+  assert.equal(activated[0].id, 'section');
+  assert.equal(activated[0].section.key, '2');
+
+  // Re-open rail and close with back -> returns 'closed' when content regains ownership.
+  rail.openRail();
+  assert.equal(rail.onKey('back'), 'closed');
+  assert.equal(rail.isOpen(), false);
+  assert.equal(screenEl.classList.contains('rail-open'), false);
+
+  rail.destroy();
+  screenEl.remove();
+});
+
+test('LetterPicker supports 6-column navigation, # bucket, and picker-open state', () => {
+  const parent = makeEl('div');
+  rootDoc.body.appendChild(parent);
+  const lp = new LetterPicker(parent);
+  assert.equal(lp.isOpen, false);
+
+  const picked = [];
+  let closed = 0;
+  const entries = ['#', 'A', 'B', 'C', 'D', 'E', 'F', 'G'].map((title, i) => ({ title, start: i * 10 }));
+  lp.open(entries, 'B', v => picked.push(v), () => { closed++; });
+
+  assert.equal(lp.isOpen, true);
+  assert.equal(parent.classList.contains('picker-open'), true);
+  assert.equal(lp.index, 2); // 'B'
+
+  // Down moves by 6 (2 + 6 = 8 out of 8 -> clamps to last row item index 7 = 'G').
+  lp.onKey('down');
+  assert.equal(lp.index, 7);
+  lp.onKey('left');
+  assert.equal(lp.index, 6); // 'F'
+  lp.onKey('up');
+  assert.equal(lp.index, 0); // '#'
+
+  lp.onKey('enter');
+  assert.equal(lp.isOpen, false);
+  assert.equal(parent.classList.contains('picker-open'), false);
+  assert.deepEqual(picked, [{ title: '#', start: 0 }]);
+  assert.equal(closed, 0);
+
+  lp.open(entries, 'A', v => picked.push(v), () => { closed++; });
+  lp.onKey('back');
+  assert.equal(lp.isOpen, false);
+  assert.equal(closed, 1);
+
+  parent.remove();
+});
+
+test('router captures screen.from on push/pushAsync, keeps on replace, replaces single destination, and drops stale async loads', async () => {
+  const container = makeEl('div');
+  rootDoc.body.appendChild(container);
+  router.init(container, () => false);
+
+  const homeShows = [];
+  const home = { el: makeEl('div'), name: 'home', crumb: 'Home', onShow: s => homeShows.push(s) };
+  router.reset(home);
+  assert.equal(home.from, '');
+  assert.equal(homeShows.length, 1);
+
+  const movies = { el: makeEl('div'), name: 'library', crumb: 'Movies' };
+  router.setDestination(movies);
+  assert.equal(movies.from, 'Home');
+  assert.equal(router.top(), movies);
+
+  const detail = { el: makeEl('div'), name: 'detail', crumb: 'Night Harbor' };
+  router.push(detail);
+  assert.equal(detail.from, 'Movies');
+
+  const confirm1 = { el: makeEl('div'), name: 'confirm' };
+  router.push(confirm1);
+  assert.equal(confirm1.from, 'Night Harbor');
+
+  const confirm2 = { el: makeEl('div'), name: 'confirm' };
+  router.replace(confirm2);
+  assert.equal(confirm2.from, 'Night Harbor');
+
+  // Switching top-level destination destroys prior destination + pushed screens without revealing Home.
+  const homeCountBefore = homeShows.length;
+  let staleDestroyed = false;
+  let resolveStale;
+  const p = new Promise(r => { resolveStale = r; });
+  const stalePromise = router.pushAsync(() => p, { destination: true });
+
+  const settings = { el: makeEl('div'), name: 'settings', crumb: 'Settings' };
+  router.setDestination(settings);
+  assert.equal(homeShows.length, homeCountBefore);
+  assert.equal(router.top(), settings);
+
+  resolveStale({ el: makeEl('div'), name: 'search', destroy() { staleDestroyed = true; } });
+  await stalePromise;
+  assert.equal(staleDestroyed, true);
+  assert.equal(router.top(), settings);
+
+  // Back from top-level destination returns to Home.
+  router.back();
+  assert.equal(router.top(), home);
+  assert.equal(homeShows.length, homeCountBefore + 1);
+
+  container.remove();
+});
+
+test('HeroArt supports legacy class string and aperture mode with .clear()', async () => {
+  const parent = makeEl('div');
+  const origImage = globalThis.Image;
+  let decoded = 0;
+  globalThis.Image = class MockImage {
+    decode() {
+      decoded++;
+      return Promise.resolve();
+    }
+  };
+
+  try {
+    const legacy = new HeroArt(parent, 'hero-art home-art');
+    assert.equal(legacy.el.classList.contains('hero-art'), true);
+    assert.equal(legacy.el.classList.contains('home-art'), true);
+    assert.equal(legacy.el.classList.contains('aperture'), false);
+
+    const ap = new HeroArt(parent, { mode: 'aperture' });
+    assert.equal(ap.el.classList.contains('hero-art'), true);
+    assert.equal(ap.el.classList.contains('aperture'), true);
+
+    ap.set('http://example/a.jpg');
+    // Debounced by 250ms in aperture mode, so not decoded immediately.
+    assert.equal(decoded, 0);
+    ap.clear();
+    await new Promise(r => setTimeout(r, 280));
+    assert.equal(decoded, 0);
+  } finally {
+    globalThis.Image = origImage;
+  }
+});
+
+test('Row supports explicit captionH alongside caption', () => {
+  const rowDefault = new Row({ title: 'A', kind: 'poster', items: [], caption: true });
+  const rowCustom = new Row({ title: 'B', kind: 'poster', items: [], caption: true, captionH: 74 });
+  assert.equal(rowDefault.captionH, 70);
+  assert.equal(rowCustom.captionH, 74);
+  assert.equal(rowCustom.height - rowDefault.height, 4);
+});

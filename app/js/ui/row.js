@@ -11,7 +11,7 @@ const BEHIND = 2;   // tiles kept to the left of focus (one is peeking on screen
 const AHEAD = 3;    // posters warmed past the last tile (twice that while a key is held)
 
 export class Row {
-  constructor({ title, kind = 'poster', items = [], caption = false, inset = LEFT, onFocus, onSelect }) {
+  constructor({ title, kind = 'poster', items = [], caption = false, captionH, inset = LEFT, onFocus, onSelect }) {
     this.kind = kind;
     this.size = KINDS[kind];
     // The focused tile and its ring grow 7% to the right, so wider tiles need a
@@ -41,7 +41,7 @@ export class Row {
     this.ring.style.width = (this.size.w + 16) + 'px';
     this.ring.style.height = (this.size.h + 16) + 'px';
 
-    this.captionH = caption ? 70 : 0;
+    this.captionH = captionH != null ? captionH : (caption ? 70 : 0);
     clip.style.height = (this.size.h + this.captionH + 44) + 'px';
     this.height = (title ? 64 : 0) + this.size.h + this.captionH + 44;
 

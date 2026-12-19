@@ -7,6 +7,9 @@
 // texture over the screen and bilinear filtering produces the smooth blend.
 // One shared instance sits behind every screen; two layers cross-fade.
 import { h } from '../util/dom.js';
+import { isFast } from '../input.js';
+
+const ART_REST = 250; // --art-rest in tokens.css
 
 const FALLBACK = { topLeft: '141518', topRight: '0c0d10', bottomLeft: '111215', bottomRight: '07080a' };
 const DIM = 0.78; // keep text readable on bright posters
@@ -108,18 +111,26 @@ export function useAmbience(initial) {
 }
 
 export class HeroArt {
-  constructor(parent, className) {
-    this.el = h('div', className || 'hero-art', parent);
+  constructor(parent, opts) {
+    const isOpts = opts && typeof opts === 'object';
+    const mode = isOpts && opts.mode === 'aperture' ? 'aperture' : 'legacy';
+    let cls = 'hero-art';
+    if (typeof opts === 'string' && opts) cls = opts;
+    else if (isOpts) {
+      cls = mode === 'aperture' ? 'hero-art aperture' : 'hero-art';
+      if (opts.className) cls += ' ' + opts.className;
+    }
+    this.mode = mode;
+    this.el = h('div', cls, parent);
     this.imgs = [h('img', 'hero-img', this.el), h('img', 'hero-img', this.el)];
     this.front = 0;
     this.url = '';
     this.token = 0;
+    this.timer = 0;
     h('div', 'hero-fade', this.el);
   }
 
-  set(url) {
-    if (url === this.url) return;
-    this.url = url;
+  _apply(url) {
     const token = ++this.token;
     if (!url) {
       this.imgs.forEach(i => i.classList.remove('on'));
@@ -137,5 +148,38 @@ export class HeroArt {
     };
     if (loader.decode) loader.decode().then(swap, () => {});
     else loader.onload = swap;
+  }
+
+  set(url) {
+    const next = url || '';
+    if (next === this.url) return;
+    this.url = next;
+    clearTimeout(this.timer);
+    this.timer = 0;
+    if (!next) {
+      this._apply('');
+      return;
+    }
+    if (this.mode !== 'aperture') {
+      this._apply(next);
+      return;
+    }
+    const schedule = () => {
+      this.timer = setTimeout(() => {
+        this.timer = 0;
+        if (this.url !== next) return;
+        if (isFast()) { schedule(); return; }
+        this._apply(next);
+      }, ART_REST);
+    };
+    schedule();
+  }
+
+  clear() {
+    clearTimeout(this.timer);
+    this.timer = 0;
+    this.url = '';
+    this.token++;
+    this.imgs.forEach(i => i.classList.remove('on'));
   }
 }
