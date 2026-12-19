@@ -2,6 +2,7 @@
 // Watchlist from search asks it to sync right away.
 import { h, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
+import { mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import * as watchlist from '../plex/watchlist.js';
 import { PromptScreen } from './prompt.js';
@@ -9,9 +10,11 @@ import { PromptScreen } from './prompt.js';
 export function DownloadsScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
-  h('h1', 'settings-title', el).textContent = 'Downloads';
-  const list = h('div', 'settings-list', el);
-  const foot = h('div', 'settings-foot downloads-foot', el);
+  const crumb = mountCrumb(el);
+  h('h1', 'sub-title', el).textContent = 'Downloads';
+  const clip = h('div', 'sub-clip', el);
+  const list = h('div', 'settings-track', clip);
+  const foot = h('div', 'sub-help', el);
   foot.textContent = 'Titles you add to your Watchlist from search go to Sonarr/Radarr through '
     + 'Orama Server. Orama asks it to sync right away. It\'s found automatically when it runs '
     + 'on the same machine as your media server (port ' + watchlist.DEFAULT_PORT + ').';
@@ -63,9 +66,9 @@ export function DownloadsScreen() {
       { label: 'Password', value: watchlist.password() ? 'Set' : 'None', run: editPassword },
     ];
     items.forEach(it => {
-      it.el = h('div', 'setting', list);
-      h('span', 'setting-label', it.el).textContent = it.label;
-      h('span', 'setting-value', it.el).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
+      it.el = h('div', 'srow', list);
+      h('span', 'srow-label', it.el).textContent = it.label;
+      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
     });
     render();
   }
@@ -98,7 +101,8 @@ export function DownloadsScreen() {
   return {
     el,
     name: 'downloads',
-    onShow() { ambience.restore(); },
+    crumb: 'Downloads',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
       if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
       if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }

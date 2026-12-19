@@ -1,11 +1,13 @@
-// Account, server and diagnostics. Two panes: categories on the left, the
-// highlighted category's rows on the right.
+// Account, playback, server and diagnostics. Two panes: categories on the left,
+// the highlighted category's rows on the right, and a help box underneath.
 import { DEV, VERSION } from '../config.js';
-import { h, toggleClass, setTransform } from '../util/dom.js';
+import { h, setText, toggleClass, setTransform } from '../util/dom.js';
 import { session, signOut, useServer, isJellyfin } from '../session.js';
 import { getServers, connect } from '../plex/auth.js';
 import { setHud, hudEnabled } from '../ui/hud.js';
 import * as router from '../router.js';
+import * as nav from '../nav.js';
+import { Rail } from '../ui/rail.js';
 import { ServerPicker } from './login.js';
 import { error } from '../util/log.js';
 import { notice } from '../ui/notice.js';
@@ -32,8 +34,18 @@ import { KidsScreen, confirmPin } from './kids.js';
 import { enabled as kidsOn, read as kidsState, setOn as setKids, levelById } from '../util/kids.js';
 import { groupSettings } from './settings-groups.js';
 
-const ROW = 110;    // .setting height + margin
-const VISIBLE = 5;  // rows that fit in the right pane; more than this scrolls
+const ROW = 96;     // .srow height + margin
+const VISIBLE = 7;  // rows that fit in the right pane; more than this scrolls
+
+const CAT_HELP = {
+  account: 'Manage Kids mode, active server, profile switching and sign-out.',
+  playback: 'Choose default quality, audio passthrough, direct play and Continue Watching behaviour.',
+  subtitles: 'Set preferred subtitle language and how captions look during playback.',
+  home: 'Control Discover rows, theme music and personalised recommendations on Home.',
+  appearance: 'Adjust animations and the seasonal theme.',
+  downloads: 'Check for app updates and configure Orama Server and MediaDash.',
+  advanced: 'Diagnostics and performance testing options.',
+};
 
 // Cycles through the qualities; files smaller than the pick still play as Original.
 function nextDefaultQuality() {
@@ -44,13 +56,15 @@ function nextDefaultQuality() {
 export function SettingsScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
-  h('h1', 'settings-title', el).textContent = 'Settings';
+  const rail = Rail(el, { current: 'settings', onActivate: nav.activateRail });
   const catsEl = h('div', 'settings-cats', el);
-  // The right pane clips; its track slides if a category ever grows past the pane.
   const pane = h('div', 'settings-pane', el);
   const list = h('div', 'settings-track', pane);
-  const foot = h('div', 'settings-foot', el);
-  foot.textContent = 'Orama ' + VERSION + (DEV ? ' (dev)' : '') + ' by Aggelos (DarkAngelGR) · ' + (session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '');
+  const helpCard = h('div', 'settings-help', el);
+  const helpText = h('div', 'settings-help-text', helpCard);
+  const meta = h('div', 'settings-meta', el);
+  const serverUri = session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '';
+  setText(meta, 'Orama ' + VERSION + (DEV ? ' (dev)' : '') + ' · Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''));
 
   let focus = 'cats'; // 'cats' | 'rows'
   let cat = 0;
@@ -58,111 +72,142 @@ export function SettingsScreen() {
   let groups = [];
   let current = [];
   let alive = true;
+  let secGen = 0;
   let serverRow = mediadash.settingsNow();
+
+  function loadSections() {
+    if (!session.server || !session.server.sections) return;
+    const gen = ++secGen;
+    session.server.sections().then(secs => {
+      if (alive && gen === secGen) rail.setSections(secs || []);
+    }, () => {});
+  }
 
   function makeRows() {
     const tasteKey = activeTasteKey();
     const kidsRow = {
       label: 'Kids mode',
       value: kidsOn() ? 'On · ' + levelById(kidsState().level).label : 'Off',
+      help: 'Limit what can be played and mark libraries suitable for kids, protected by a 4-digit PIN.',
       run: () => router.push(KidsScreen()),
     };
     if (kidsOn()) {
       return [
         kidsRow,
         isJellyfin()
-          ? { label: 'User', value: session.user ? session.user.title : '—', run: () => router.push(UsersScreen()), action: 'Switch' }
-          : { label: 'Profile', value: session.user ? session.user.title : '—', run: () => router.push(UsersScreen()), action: 'Switch' },
-        { label: 'Sign out', value: isJellyfin() ? 'To switch server' : '', run: doSignOut },
+          ? { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => router.push(UsersScreen()), action: 'Switch' }
+          : { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => router.push(UsersScreen()), action: 'Switch' },
+        { label: 'Sign out', value: isJellyfin() ? 'To switch server' : '', help: 'Sign out of your account on this TV (asks for the Kids PIN first).', run: doSignOut },
       ];
     }
     return [kidsRow].concat(isJellyfin() ? [
       // Shown for information only: focus steps over it (Sign out switches server).
-      { label: 'Server', value: session.server.name + ' (Jellyfin)', inert: true, run: () => {} },
-      { label: 'User', value: session.user ? session.user.title : '—', run: () => router.push(UsersScreen()), action: 'Switch' },
-      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last user', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
-      { label: 'Sign out', value: 'To switch server', run: doSignOut },
+      { label: 'Server', value: session.server.name + ' (Jellyfin)', inert: true, help: 'The Jellyfin server you are signed in to. Sign out to connect to another server.', run: () => {} },
+      { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => router.push(UsersScreen()), action: 'Switch' },
+      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last user', help: 'Ask which user is watching when Orama opens, or resume with the last one.', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
+      { label: 'Sign out', value: 'To switch server', help: 'Sign out of this Jellyfin server and return to the sign-in screen.', run: doSignOut },
     ] : [
-      { label: 'Server', value: session.server ? session.server.name : '—', run: switchServer },
-      { label: 'Profile', value: session.user ? session.user.title : '—', run: () => router.push(UsersScreen()), action: 'Switch' },
-      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last profile', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
-      { label: 'Sign out', value: '', run: doSignOut },
+      { label: 'Server', value: session.server ? session.server.name : '—', help: 'Switch between Plex Media Servers available on your account.', run: switchServer },
+      { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => router.push(UsersScreen()), action: 'Switch' },
+      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last profile', help: 'Ask which profile is watching when Orama opens, or resume with the last one.', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
+      { label: 'Sign out', value: '', help: 'Sign out of your Plex account on this TV and return to the sign-in screen.', run: doSignOut },
     ]).concat([
-      { label: 'Default quality', value: qualityById(defaultQuality()).label, run: () => { nextDefaultQuality(); build(); } },
-      { label: 'Audio formats', value: audioExtras().label, run: () => { cycleAudioExtras(); build(); } },
-      { label: 'Force direct play', value: forceDirect() ? 'On · never convert' : 'Off · convert only when needed', run: () => { setForceDirect(!forceDirect()); build(); } },
-      { label: 'Theme music', value: themeMusic.enabled() ? 'On' : 'Off', run: () => { themeMusic.setEnabled(!themeMusic.enabled()); build(); } },
-      { label: 'Audio language', value: audioLang().label, run: () => { cycleAudioLang(); build(); } },
-      { label: 'Subtitle language', value: subLang().label, run: () => { cycleSubLang(); build(); } },
-      { label: 'Subtitle size', value: subSize().label, run: () => { cycleSubSize(); build(); } },
-      { label: 'Subtitle colour', value: subColor().label, run: () => { cycleSubColor(); build(); } },
-      { label: 'Subtitle background', value: subBackground() ? 'On' : 'Off', run: () => { toggleSubBackground(); build(); } },
-      { label: 'OK on Continue Watching', value: cwOpens() === 'play' ? 'Keep watching' : 'Open the page', run: () => { cycleCwOpens(); build(); } },
+      { label: 'Default quality', value: qualityById(defaultQuality()).label, help: 'The quality Orama asks for first. Original plays the file as it is when the TV can decode it; lower settings ask the server to convert.', run: () => { nextDefaultQuality(); build(); } },
+      { label: 'Audio formats', value: audioExtras().label, help: 'Which audio codecs this TV passes through. Auto asks the TV; set it by hand only when a soundbar handles more than the TV reports.', run: () => { cycleAudioExtras(); build(); } },
+      { label: 'Force direct play', value: forceDirect() ? 'On' : 'Off', help: 'Never convert on the server. Titles this TV cannot decode will refuse to play instead of converting.', run: () => { setForceDirect(!forceDirect()); build(); } },
+      { label: 'Theme music', value: themeMusic.enabled() ? 'On' : 'Off', help: 'Play a show\'s theme music quietly in the background while browsing its page.', run: () => { themeMusic.setEnabled(!themeMusic.enabled()); build(); } },
+      { label: 'Audio language', value: audioLang().label, help: 'Picked first when a title has several audio tracks. A choice you make on a show is remembered for that show.', run: () => { cycleAudioLang(); build(); } },
+      { label: 'Subtitle language', value: subLang().label, help: 'Preferred subtitle language picked automatically when a matching track is available.', run: () => { cycleSubLang(); build(); } },
+      { label: 'Subtitle size', value: subSize().label, help: 'Text size used for subtitles rendered by Orama during playback.', run: () => { cycleSubSize(); build(); } },
+      { label: 'Subtitle colour', value: subColor().label, help: 'Text colour used for subtitles rendered by Orama during playback.', run: () => { cycleSubColor(); build(); } },
+      { label: 'Subtitle background', value: subBackground() ? 'On' : 'Off', help: 'Add a dark backing box behind subtitles so they stay readable over bright scenes.', run: () => { toggleSubBackground(); build(); } },
+      { label: 'OK on Continue Watching', value: cwOpens() === 'play' ? 'Resume' : 'Open the page', help: 'What OK does on a Continue Watching tile: resume playback, or open the title page first.', run: () => { cycleCwOpens(); build(); } },
       { label: 'Updates', value: updates.newer(store.get('upLatest'), VERSION) ? store.get('upLatest') + ' available' : 'Orama ' + VERSION,
+        help: 'Check for new releases of Orama and install updates through Orama Server.',
         run: () => router.push(UpdatesScreen()) },
       { label: 'Downloads', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
+        help: 'Configure Orama Server (watchlist-sync) to send Watchlist requests to Sonarr and Radarr.',
         run: () => router.push(DownloadsScreen()) },
       ...(serverRow ? [{
         label: 'Server',
         value: mediadash.mode() === 'off' ? 'Off' : mediadash.baseUrl() ? mediadash.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
+        help: 'Configure MediaDash for server health, active downloads and service updates.',
         run: () => router.push(ServerSettingsScreen()),
       }] : []),
-      { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', run: () => { setHud(!hudEnabled()); build(); } },
-      { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On · trending and recommended to request' : 'Off', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
+      { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', help: 'Show live frame rate, worst frame time and input latency in the top-right corner.', run: () => { setHud(!hudEnabled()); build(); } },
+      { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On' : 'Off', help: 'Show trending and recommended titles to request on Home.', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
       ...(tasteKey ? [
-        { label: 'AI recommendations', value: aiTasteEnabled(tasteKey) ? 'On · shares titles and genres with your model provider' : 'Off · enabling shares titles and genres with your model provider',
+        { label: 'AI recommendations', value: aiTasteEnabled(tasteKey) ? 'On' : 'Off',
+          help: 'Rank personalised recommendations using your viewing history. Enabling shares titles and genres with your model provider.',
           run: () => { setAiTaste(tasteKey, !aiTasteEnabled(tasteKey)); build(); } },
-        { label: 'Auto-fetch movies', value: autoFetchEnabled(tasteKey) ? 'On · uses the Orama Server household limit' : 'Off · automatically requests a movie after playback',
+        { label: 'Auto-fetch movies', value: autoFetchEnabled(tasteKey) ? 'On' : 'Off',
+          help: 'Automatically request a similar movie after playback finishes, using the Orama Server household limit.',
           run: () => { setAutoFetch(tasteKey, !autoFetchEnabled(tasteKey)); build(); } },
-        { label: 'Reset taste profile', value: 'Clear this viewer’s recommendations', run: () => router.push(ConfirmScreen({
-          title: 'Reset taste profile?',
-          message: 'This clears the viewing signals and feedback Orama saved for this viewer.',
-          confirmLabel: 'Reset',
-          run: () => { resetTaste(tasteKey); router.back(); },
-        })) },
+        { label: 'Reset taste profile', value: 'Clear viewer signals',
+          help: 'Clear the viewing signals and feedback Orama saved for this viewer.',
+          run: () => router.push(ConfirmScreen({
+            title: 'Reset taste profile?',
+            message: 'This clears the viewing signals and feedback Orama saved for this viewer.',
+            confirmLabel: 'Reset',
+            run: () => { resetTaste(tasteKey); router.back(); },
+          })) },
       ] : []),
-      { label: 'Animations', value: motion.enabled() ? 'On' : 'Off · everything appears at once', run: () => { motion.setEnabled(!motion.enabled()); build(); } },
-      { label: 'Seasonal theme', value: seasonLabel(seasonPref()), run: () => { cycleSeason(); build(); } },
+      { label: 'Animations', value: motion.enabled() ? 'On' : 'Off', help: 'Screen transitions, sliding menus and row motion. Turn off so everything appears at once.', run: () => { motion.setEnabled(!motion.enabled()); build(); } },
+      { label: 'Seasonal theme', value: seasonLabel(seasonPref()), help: 'Festive lights, snow and accent colour from 1 December through 6 January, or always on/off.', run: () => { cycleSeason(); build(); } },
       // For before/after recordings: brings back the full-screen gradients that took ~2s per repaint.
-      { label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', run: () => { setLegacyGradients(!legacyGradients()); build(); } },
+      { label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', help: 'Bring back full-screen software gradients for before-and-after performance comparisons.', run: () => { setLegacyGradients(!legacyGradients()); build(); } },
     ]);
   }
 
-  function build() {
-    const keep = groups[cat] && groups[cat].id;
-    groups = groupSettings(makeRows());
-    const again = keep ? groups.findIndex(g => g.id === keep) : 0;
-    cat = again >= 0 ? again : 0;
-    if (row >= groups[cat].items.length) row = Math.max(0, groups[cat].items.length - 1);
-    catsEl.innerHTML = '';
-    groups.forEach(g => {
-      g.el = h('div', 'setting settings-cat', catsEl);
-      h('span', 'setting-label', g.el).textContent = g.title;
-    });
-    fillRows();
+  function firstSelectable(items) {
+    const idx = items.findIndex(it => !it.inert);
+    return idx >= 0 ? idx : 0;
   }
 
-  function fillRows() {
+  function build() {
+    const keepCat = groups[cat] && groups[cat].id;
+    const keepRow = current[row] && current[row].label;
+    groups = groupSettings(makeRows());
+    const againCat = keepCat ? groups.findIndex(g => g.id === keepCat) : 0;
+    cat = againCat >= 0 ? againCat : 0;
+    const nextRows = groups[cat].items;
+    const againRow = keepRow ? nextRows.findIndex(it => it.label === keepRow && !it.inert) : -1;
+    if (againRow >= 0) row = againRow;
+    else if (row >= nextRows.length || (nextRows[row] && nextRows[row].inert)) row = firstSelectable(nextRows);
+    catsEl.innerHTML = '';
+    groups.forEach(g => {
+      g.el = h('div', 'scat', catsEl);
+      setText(g.el, g.title);
+    });
+    fillRows(true);
+  }
+
+  function fillRows(keepRow) {
     current = groups[cat].items;
+    if (!keepRow) row = firstSelectable(current);
     list.innerHTML = '';
     current.forEach(it => {
-      it.el = h('div', 'setting', list);
-      h('span', 'setting-label', it.el).textContent = it.label;
-      h('span', 'setting-value', it.el).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
+      it.el = h('div', 'srow' + (it.inert ? ' inert' : ''), list);
+      h('span', 'srow-label', it.el).textContent = it.label;
+      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
     });
     render();
   }
 
   function render() {
     groups.forEach((g, i) => {
+      toggleClass(g.el, 'cur', i === cat);
       toggleClass(g.el, 'focus', focus === 'cats' && i === cat);
-      toggleClass(g.el, 'selected', focus === 'rows' && i === cat);
     });
     current.forEach((it, i) => toggleClass(it.el, 'focus', focus === 'rows' && i === row));
     const first = focus === 'rows'
       ? Math.max(0, Math.min(row - (VISIBLE - 2), current.length - VISIBLE))
       : 0;
     setTransform(list, 'translateY(' + (-first * ROW) + 'px)');
+    const activeCat = groups[cat];
+    const activeRow = current[row];
+    if (focus === 'rows' && activeRow && activeRow.help) setText(helpText, activeRow.help);
+    else setText(helpText, (activeCat && CAT_HELP[activeCat.id]) || 'Pick a group, then press Right to change its settings.');
   }
 
   function moveCat(delta) {
@@ -170,14 +215,13 @@ export function SettingsScreen() {
     if (next === cat) return;
     cat = next;
     row = 0;
-    fillRows();
+    fillRows(false);
   }
 
   async function switchServer() {
     try {
       const servers = await getServers(session.token);
       if (!alive) return;
-      // An empty chooser would have nothing to focus: stay on the Server row.
       if (!servers.length) { notice('No Plex Media Servers on this account', 4000); return; }
       if (servers.length === 1) {
         const uri = await connect(servers[0]);
@@ -203,7 +247,6 @@ export function SettingsScreen() {
   }
 
   function restart() {
-    // Rebuild from scratch: app.js decides between login and home.
     window.dispatchEvent(new Event('flexplex:restart'));
   }
 
@@ -216,19 +259,42 @@ export function SettingsScreen() {
   }
 
   build();
+  loadSections();
   watchOwner();
 
   return {
     el,
     name: 'settings',
-    onShow() { ambience.restore(); build(); watchOwner(); }, // Downloads or the server address may have changed
-    destroy() { alive = false; },
+    crumb: 'Settings',
+    onShow() {
+      ambience.restore();
+      rail.paintWho();
+      rail.syncServer();
+      loadSections();
+      build();
+      watchOwner();
+    },
+    destroy() { alive = false; secGen++; rail.destroy(); },
     onKey(action) {
+      if (rail.isOpen()) {
+        const r = rail.onKey(action);
+        if (r === 'closed') render();
+        return true;
+      }
       if (focus === 'cats') {
-        if (action === 'up') { moveCat(-1); return true; }
+        if (action === 'up') {
+          if (cat === 0) { rail.openRail(); return true; }
+          moveCat(-1);
+          return true;
+        }
         if (action === 'down') { moveCat(1); return true; }
-        // Right or OK enters the category on its first row. Back is left to the router.
-        if (action === 'right' || action === 'enter') { focus = 'rows'; row = 0; render(); return true; }
+        if (action === 'right' || action === 'enter') {
+          focus = 'rows';
+          row = firstSelectable(current);
+          render();
+          return true;
+        }
+        if (action === 'left') return true;
         return false;
       }
       if (action === 'up' || action === 'down') {
@@ -239,7 +305,7 @@ export function SettingsScreen() {
         render();
         return true;
       }
-      if (action === 'enter') { current[row].run(); return true; }
+      if (action === 'enter') { if (current[row]) current[row].run(); return true; }
       if (action === 'left') { focus = 'cats'; render(); return true; }
       return false;
     },

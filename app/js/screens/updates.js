@@ -2,6 +2,7 @@
 // it through Orama Server (or the older standalone installer) on your server.
 import { h, toggleClass, setText } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
+import { mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import * as updates from '../plex/updates.js';
 import { VERSION } from '../config.js';
@@ -11,9 +12,11 @@ import { isWebOS } from '../platform/tizen.js';
 export function UpdatesScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
-  h('h1', 'settings-title', el).textContent = 'Updates';
-  const list = h('div', 'settings-list', el);
-  const notes = h('div', 'settings-foot updates-notes', el);
+  const crumb = mountCrumb(el);
+  h('h1', 'sub-title', el).textContent = 'Updates';
+  const clip = h('div', 'sub-clip', el);
+  const list = h('div', 'settings-track', clip);
+  const notes = h('div', 'sub-help updates-notes', el);
 
   let index = 0;
   let items = [];
@@ -122,24 +125,25 @@ export function UpdatesScreen() {
     if (kept >= 0) index = kept;
     index = Math.min(index, items.length - 1);
     items.forEach(it => {
-      it.el = h('div', 'setting', list);
-      h('span', 'setting-label', it.el).textContent = it.label;
-      h('span', 'setting-value', it.el).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
+      it.el = h('div', 'srow', list);
+      h('span', 'srow-label', it.el).textContent = it.label;
+      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
     });
-    setText(notes, fresh && latest.notes ? 'What\'s new in ' + latest.version + ':\n' + latest.notes
+    const noteText = fresh && latest.notes ? 'What\'s new in ' + latest.version + ':\n' + latest.notes
       : installer ? '' : 'Updates install through Orama Server on your media server (port '
-        + updates.DEFAULT_PORT + '). See github.com/DarkAngelGR/orama-server.');
+        + updates.DEFAULT_PORT + '). See github.com/DarkAngelGR/orama-server.';
+    setText(notes, noteText);
+    toggleClass(notes, 'hidden', !noteText);
     render();
   }
 
   // LG updates through Homebrew Channel or the release .ipk, not the Samsung installer.
   function buildWebOS() {
     const fresh = latest && updates.newer(latest.version, VERSION);
-    // Status can add rows (Install) while you browse: stay on the same row.
     const keep = items[index] && items[index].label;
     list.innerHTML = '';
     const latestValue = !latest ? status
-      : latest.version + (fresh ? '' : '  ·  this is the installed version');
+      : latest.version + (fresh ? '' : ' · this is the installed version');
     items = [
       { label: 'Installed', value: 'Orama ' + VERSION, run: () => check(true) },
       { label: 'Latest on GitHub', value: latestValue, run: () => check(true), action: 'Check again' },
@@ -148,12 +152,13 @@ export function UpdatesScreen() {
     if (kept >= 0) index = kept;
     index = Math.min(index, items.length - 1);
     items.forEach(it => {
-      it.el = h('div', 'setting', list);
-      h('span', 'setting-label', it.el).textContent = it.label;
-      h('span', 'setting-value', it.el).textContent = it.value + (it.action ? '  ·  ' + it.action : '');
+      it.el = h('div', 'srow', list);
+      h('span', 'srow-label', it.el).textContent = it.label;
+      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
     });
     const notesText = fresh && latest.notes ? 'What\'s new in ' + latest.version + ':\n' + latest.notes + '\n\n' : '';
     setText(notes, notesText + 'Update through the webOS Homebrew Channel, or install the .ipk from the GitHub release.');
+    toggleClass(notes, 'hidden', false);
     render();
   }
 
@@ -184,7 +189,8 @@ export function UpdatesScreen() {
   return {
     el,
     name: 'updates',
-    onShow() { ambience.restore(); },
+    crumb: 'Updates',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
       if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
       if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }

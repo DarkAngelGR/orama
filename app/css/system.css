@@ -1,61 +1,170 @@
-/* ---------- login / picker / settings ---------- */
+/* ---------- settings, sub-screens, login, server picker, modals ---------- */
 
-.login-art { position: absolute; left: 140px; top: 230px; }
-.login-art img { width: 560px; height: 560px; display: block; }
-.login-panel { position: absolute; left: 840px; top: 170px; width: 940px; }
-.login-title { font: 800 84px/1.05 var(--display); letter-spacing: -0.03em; }
-.login-steps { margin-top: 28px; padding-left: 36px; font: 500 30px/1.7 var(--body); color: var(--dim); }
-.login-steps b { color: var(--cream); }
-.login-code { margin: 14px 0 36px; font: 600 150px/1 var(--display); letter-spacing: 0.12em; color: var(--accent); height: 160px; }
-.login-qr { display: flex; align-items: center; }
-.login-qr-box { width: 200px; height: 200px; padding: 14px; border-radius: 16px; background: #fff; }
+/* Settings two-pane layout (contain:strict) */
+.settings-cats {
+  position: absolute; left: var(--safe-x); top: 136px; width: 440px; height: 672px;
+  contain: strict; overflow: hidden;
+}
+.scat {
+  position: relative; height: 80px; line-height: 80px; padding: 0 28px; margin-bottom: 8px;
+  border-radius: var(--r-control);
+  font: 600 var(--fs-body)/80px var(--font); color: var(--text-2);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.scat.cur { background: var(--surface-2); color: var(--text); }
+.scat.cur::before {
+  content: ''; position: absolute; left: 0; top: 20px; width: 4px; height: 40px;
+  border-radius: 2px; background: var(--gold);
+}
+.scat.focus { background: var(--focus); color: var(--on-focus); }
+.scat.cur.focus::before { background: var(--gold-deep); }
+
+.settings-pane {
+  position: absolute; left: 584px; top: 136px; width: 1256px; height: 672px;
+  contain: strict; overflow: hidden;
+}
+.settings-track, .picker-list {
+  will-change: transform; transition: transform var(--t-track) var(--ease);
+}
+
+.srow {
+  position: relative; display: flex; justify-content: space-between; align-items: center;
+  height: 88px; padding: 0 32px; margin-bottom: 8px;
+  border-radius: var(--r-control); background: var(--surface);
+  font: 600 var(--fs-body)/36px var(--font); color: var(--text);
+}
+.srow-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow-value {
+  flex: none; margin-left: 24px; max-width: 680px;
+  color: var(--text-2); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.srow.inert { color: var(--text-2); }
+.srow.focus { background: var(--focus); color: var(--on-focus); }
+.srow.focus .srow-value { color: rgba(11, 12, 14, 0.72); }
+
+.settings-help {
+  position: absolute; left: 584px; top: 840px; width: 1256px; height: 160px;
+  padding: 20px 32px; border-radius: var(--r-card); background: var(--surface);
+  contain: strict; overflow: hidden;
+}
+.settings-help-text {
+  font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.settings-meta {
+  position: absolute; left: var(--safe-x); top: 840px; width: 440px; max-height: 160px;
+  font: 500 var(--fs-label)/30px var(--font); color: var(--text-3);
+  overflow: hidden;
+}
+
+/* Pushed settings sub-screens & server picker */
+.sub-title {
+  position: absolute; left: var(--safe-x); top: 100px; max-width: 1760px;
+  font: 800 var(--fs-h1)/1.05 var(--font); letter-spacing: -0.02em; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sub-clip {
+  position: absolute; left: var(--safe-x); top: 192px; width: 1760px; height: 672px;
+  overflow: hidden;
+}
+.sub-foot {
+  position: absolute; left: var(--safe-x); top: 888px; width: 1760px;
+  font: 500 var(--fs-label)/32px var(--font); color: var(--text-2);
+}
+.sub-help {
+  position: absolute; left: var(--safe-x); top: 820px; width: 1760px; max-height: 190px;
+  padding: 24px 32px; border-radius: var(--r-card); background: var(--surface);
+  font: 500 var(--fs-label)/32px var(--font); color: var(--text-2); overflow: hidden;
+}
+
+/* Login & Jellyfin login */
+.login-left { position: absolute; left: 160px; top: 200px; width: 880px; }
+.login-mark { width: 48px; height: 48px; margin-bottom: 24px; }
+.login-mark svg { width: 48px; height: 48px; display: block; }
+.login-title {
+  font: 800 var(--fs-h1)/1.05 var(--font); letter-spacing: -0.02em; color: var(--text);
+}
+.login-steps {
+  margin-top: 28px; padding-left: 34px;
+  font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+}
+.login-steps li { margin-bottom: 8px; }
+.login-steps b { color: var(--text); font-weight: 700; }
+.login-status {
+  margin-top: 28px; min-height: 32px;
+  font: 500 var(--fs-label)/32px var(--font); color: var(--text-2);
+}
+.login-other { margin-top: 36px; white-space: nowrap; }
+
+.login-card {
+  position: absolute; left: 1120px; top: 240px; width: 640px; height: 520px;
+  padding: 36px; border-radius: var(--r-card); background: var(--surface); text-align: center;
+}
+.login-code {
+  height: 84px; padding-left: 0.2em;
+  font: 800 var(--fs-display)/1 var(--font); letter-spacing: 0.2em; color: var(--gold);
+}
+.login-qr-box {
+  width: 320px; height: 320px; margin: 28px auto 0; padding: 16px;
+  border-radius: var(--r-control); background: #fff;
+}
 .login-qr-box svg { width: 100%; height: 100%; display: block; }
-.login-qr-label { margin-left: 28px; font: 500 26px var(--body); color: var(--dim); }
-.login-other { margin-top: 28px; }
-.jf-hint { margin-left: 0; margin-top: 18px; }
-.login-status { margin-top: 34px; font: 500 26px var(--body); color: var(--dim); min-height: 32px; }
+.login-card-note {
+  margin-top: 28px; font: 500 var(--fs-label)/32px var(--font); color: var(--text-2);
+}
 
-.picker-title, .settings-title { position: absolute; left: 160px; top: 110px; font: 800 64px/1 var(--display); letter-spacing: -0.03em; }
-.picker-list, .settings-list { position: absolute; left: 160px; top: 260px; width: 1100px; }
-.picker .login-status { position: absolute; left: 160px; bottom: 120px; }
-.picker-clip { position: absolute; left: 152px; top: 252px; width: 1116px; height: 648px; overflow: hidden; }
-.picker-clip .picker-list { left: 8px; top: 8px; transition: transform 200ms var(--ease); will-change: transform; }
-.btn-wide {
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
-  width: 100%; height: 112px; margin-bottom: 16px; padding: 0 36px; border-radius: 20px;
+/* Confirm & Prompt modal cards */
+.modal-wrap {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  display: flex; align-items: center; justify-content: center;
 }
-.btn-wide span { font: 600 32px var(--body); }
-.btn-wide small { margin-top: 6px; font: 500 22px var(--body); color: var(--dim); }
-.btn-wide.focus small { color: rgba(7, 8, 10, 0.65); }
+.modal-card {
+  width: 880px; padding: 48px; border-radius: var(--r-card); background: var(--surface);
+}
+.modal-title {
+  font: 700 var(--fs-h2)/1.15 var(--font); color: var(--text);
+}
+.modal-body {
+  margin-top: 20px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+}
+.modal-actions {
+  margin-top: 36px; display: flex; justify-content: flex-end;
+}
+.modal-actions .btn { margin-right: 0; margin-left: 16px; }
+.modal-actions.busy { opacity: 0.5; }
+.modal-status {
+  margin-top: 24px; min-height: 30px;
+  font: 500 var(--fs-label)/30px var(--font); color: var(--text-2);
+}
+.modal-status.error { color: var(--danger); }
 
-.setting {
-  display: flex; justify-content: space-between; align-items: center;
-  height: 96px; padding: 0 36px; margin-bottom: 14px; border-radius: 20px;
-  background: rgba(244, 243, 255, 0.06); font: 600 28px var(--body);
+.prompt-field {
+  position: relative; margin-top: 28px; height: 80px;
+  border-radius: var(--r-control); background: var(--surface-2);
 }
-.setting-value { color: var(--dim); font-weight: 500; }
-.setting.focus { background: var(--cream); color: var(--bg); }
-.setting.focus .setting-value { color: rgba(7, 8, 10, 0.65); }
-.settings-foot { position: absolute; left: 160px; bottom: 64px; font: 500 20px var(--body); color: var(--dim); }
-.settings-clip { height: 676px; overflow: hidden; }
-.settings-track { will-change: transform; transition: transform 220ms var(--ease); }
-/* Two panes. Seven categories fit; the right pane fits five rows and slides if a sixth appears. */
-.settings-cats { position: absolute; left: 160px; top: 220px; width: 420px; }
-.settings-cat { position: relative; height: 84px; margin-bottom: 12px; padding: 0 22px 0 28px; font-size: 26px; }
-.settings-cat .setting-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-cat.selected { background: rgba(244, 243, 255, 0.14); }
-.settings-cat.selected::before {
-  content: ''; position: absolute; left: 0; top: 22px; bottom: 22px; width: 5px;
-  border-radius: 0 3px 3px 0; background: var(--accent);
+.prompt-input {
+  width: 100%; height: 80px; padding: 0 28px;
+  background: transparent; border: 0; outline: none;
+  color: var(--text); font: 600 var(--fs-body-l)/80px var(--font);
 }
-.settings-pane { position: absolute; left: 640px; top: 220px; width: 1160px; height: 550px; overflow: hidden; }
-.downloads-foot { right: 160px; line-height: 1.5; }
-.search-bar.prompt-bar { top: 230px; left: 160px; right: 160px; }   /* beats .search-bar, defined later */
-.confirm-title { max-width: 1600px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.confirm-text { position: absolute; left: 160px; top: 230px; width: 1300px; font: 500 30px/1.5 var(--body); color: var(--cream); }
-.confirm-buttons { position: absolute; left: 160px; top: 390px; white-space: nowrap; }
-.confirm-buttons.busy { opacity: 0.5; }
-.btn-danger.focus { background: var(--danger); color: #fff; }
-.confirm-status { position: absolute; left: 160px; top: 510px; width: 1500px; font: 500 26px/1.5 var(--body); color: var(--dim); }
-.confirm-status.error { color: var(--danger); }
-.prompt-hint { position: absolute; top: 350px; left: 160px; font: 500 28px/1 var(--body); color: var(--dim); }
+.prompt-ring {
+  left: -8px; top: -8px; width: 800px; height: 96px; border-radius: 24px;
+}
+.pin-wrap {
+  position: relative; margin-top: 32px; display: flex; justify-content: center;
+}
+.pin-box {
+  width: 96px; height: 112px; margin: 0 10px;
+  border-radius: var(--r-control); background: var(--surface-2);
+  border: 4px solid transparent;
+  font: 800 var(--fs-h1)/104px var(--font); text-align: center; color: var(--text);
+}
+.pin-box.cur { border-color: var(--focus); }
+.pin-input {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  opacity: 0; border: 0;
+}
+.prompt-hint {
+  margin-top: 24px; font: 500 var(--fs-label)/30px var(--font); color: var(--text-2);
+}

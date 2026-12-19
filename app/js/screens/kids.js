@@ -2,6 +2,7 @@
 // switch or sign-out. Cancelling either prompt leaves kids mode as it was.
 import { h, toggleClass, setTransform } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
+import { mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import { session } from '../session.js';
 import { notice } from '../ui/notice.js';
@@ -10,8 +11,8 @@ import {
   enabled, read, LEVELS, levelById, setLevel, setOn, toggleLibrary, savePin, pinMatches, pinLockedFor,
 } from '../util/kids.js';
 
-const ROW = 110;
-const VISIBLE = 6;
+const ROW = 96;
+const VISIBLE = 7;
 
 function askPin(title, hint) {
   return new Promise(resolve => {
@@ -45,10 +46,11 @@ export function confirmPin() {
 export function KidsScreen() {
   const el = h('div', 'screen settings');
   const ambience = useAmbience();
-  h('h1', 'settings-title', el).textContent = 'Kids mode';
-  const clip = h('div', 'settings-list settings-clip', el);
+  const crumb = mountCrumb(el);
+  h('h1', 'sub-title', el).textContent = 'Kids mode';
+  const clip = h('div', 'sub-clip', el);
   const list = h('div', 'settings-track', clip);
-  const foot = h('div', 'settings-foot', el);
+  const foot = h('div', 'sub-foot', el);
   foot.textContent = 'Applies to this TV. Unrated titles show only in libraries you mark.';
 
   let index = 0;
@@ -98,9 +100,9 @@ export function KidsScreen() {
     if (index >= items.length) index = items.length - 1;
     if (items[index] && items[index].inert) index = 0;
     items.forEach(it => {
-      it.el = h('div', 'setting', list);
-      h('span', 'setting-label', it.el).textContent = it.label;
-      h('span', 'setting-value', it.el).textContent = it.value;
+      it.el = h('div', 'srow' + (it.inert ? ' inert' : ''), list);
+      h('span', 'srow-label', it.el).textContent = it.label;
+      h('span', 'srow-value', it.el).textContent = it.value;
     });
     render();
   }
@@ -150,7 +152,8 @@ export function KidsScreen() {
   return {
     el,
     name: 'kids',
-    onShow() { ambience.restore(); if (alive) build(); },
+    crumb: 'Kids mode',
+    onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); if (alive) build(); },
     destroy() { alive = false; },
     onKey(action) {
       if (action === 'up' || action === 'down') {

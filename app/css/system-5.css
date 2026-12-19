@@ -1,66 +1,75 @@
 /* ---------- server (MediaDash) ---------- */
 
-.server-head { position: absolute; left: 160px; top: 156px; width: 1560px; }
+.server-head { position: absolute; left: var(--safe-x); top: 120px; width: 1760px; height: 160px; }
 .server-eye {
-  height: 28px; font: 700 22px/28px var(--body); letter-spacing: 0.18em;
-  color: var(--accent); text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  height: 28px; font: 700 var(--fs-micro)/28px var(--font); letter-spacing: 0.14em;
+  color: var(--text-2); text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1180px;
 }
 .server-title {
-  margin-top: 10px; font: 800 72px/1.05 var(--display); letter-spacing: -0.04em; color: var(--cream);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: 6px; font: 800 var(--fs-h1)/1.05 var(--font); letter-spacing: -0.02em; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1180px;
 }
+.server-title.ok { color: var(--ok); }
+.server-title.warn { color: var(--warn); }
 .server-title.bad { color: var(--danger); }
-.server-title.warn { color: var(--accent); }
 .server-meta {
-  margin-top: 16px; height: 32px; font: 600 24px/32px var(--body);
-  color: rgba(255, 255, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: 10px; height: 30px; font: 600 var(--fs-label)/30px var(--font);
+  color: var(--text-2); font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1180px;
 }
-.server-meta.stale { color: rgba(255, 255, 255, 0.38); }
-.server-clip { position: absolute; left: 160px; top: 336px; width: 1560px; height: 720px; overflow: hidden; }
-.server-track { display: flex; flex-direction: column; will-change: transform; transition: transform 220ms var(--ease); }
-.server-clip .setting { margin-bottom: 12px; transition: opacity 140ms ease; }
-.server-clip .setting.busy { opacity: 0.45; }
-.server-clip .setting.server-tall { height: 112px; }
+.server-meta.stale { color: var(--text-3); }
+.server-actions { position: absolute; right: 0; top: 24px; white-space: nowrap; }
+.server-actions .btn { margin-right: 0; margin-left: 16px; }
+
+.server-clip {
+  position: absolute; left: var(--safe-x); top: 304px; width: 1760px; height: 736px;
+  overflow: hidden; contain: strict;
+}
+.server-track {
+  display: flex; flex-direction: column;
+  will-change: transform; transition: transform var(--t-track) var(--ease);
+}
+.server-clip .srow { padding: 0 28px; }
+.server-clip .srow.busy { opacity: 0.45; }
+.server-clip .srow.server-tall { padding: 12px 28px; }
+
 .server-sec {
-  height: 40px; padding: 12px 36px 0; font: 700 18px/28px var(--body);
-  letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent);
+  height: 44px; padding: 12px 4px 4px;
+  font: 700 var(--fs-micro)/28px var(--font); letter-spacing: 0.14em;
+  text-transform: uppercase; color: var(--text-2);
 }
-.server-sec.sub { height: 36px; padding-top: 8px; color: var(--dim); letter-spacing: 0.12em; }
+.server-sec.sub { height: 40px; padding: 8px 4px 4px; color: var(--text-3); }
+
 .server-copy { min-width: 0; flex: 1; }
+.server-top { display: flex; justify-content: space-between; align-items: center; min-width: 0; }
 .server-line { display: flex; align-items: center; min-width: 0; flex: 1; }
-.server-copy .setting-label, .server-line .setting-label {
+.server-copy .srow-label, .server-line .srow-label {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.server-line .setting-label { flex: 1; }
+.server-line .srow-label { flex: 1; }
 .server-sub {
-  margin-top: 6px; font: 500 20px/1.2 var(--body); color: var(--dim);
+  margin-top: 2px; font: 500 var(--fs-label)/28px var(--font); color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.setting.focus .server-sub { color: rgba(7, 8, 10, 0.65); }
-.server-clip .setting-value { flex: none; margin-left: 24px; max-width: 720px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.server-dot {
-  width: 14px; height: 14px; margin-right: 16px; border-radius: 50%; flex: none;
-  background: rgba(255, 255, 255, 0.4);
-}
-.server-dot.ok, .server-dot.idle, .server-dot.active { background: rgba(255, 255, 255, 0.88); }
-.server-dot.warn, .server-dot.updating { background: var(--accent); }
-.server-dot.error, .server-dot.down { background: var(--danger); }
-.setting.focus .server-dot { background: rgba(7, 8, 10, 0.45); }
-.setting.focus .server-dot.ok, .setting.focus .server-dot.idle, .setting.focus .server-dot.active { background: var(--bg); }
-.setting.focus .server-dot.warn, .setting.focus .server-dot.updating { background: #8A6410; }
-.setting.focus .server-dot.error, .setting.focus .server-dot.down { background: var(--danger); }
+.srow.focus .server-sub { color: rgba(11, 12, 14, 0.72); }
+
+.server-dot { margin-right: 16px; }
+.srow.focus .status-dot.idle { background: rgba(11, 12, 14, 0.45); }
+
 .server-chip {
-  flex: none; height: 36px; margin-left: 24px; padding: 0 14px; border-radius: 18px;
-  font: 700 16px/36px var(--body); letter-spacing: 0.08em; text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.12); color: var(--cream);
+  flex: none; height: 36px; margin-left: 20px; padding: 0 14px; border-radius: var(--r-chip);
+  font: 700 var(--fs-label)/36px var(--font); letter-spacing: 0.04em; text-transform: uppercase;
+  background: var(--surface-2); color: var(--text);
 }
-.server-chip.bad { background: var(--danger); color: #fff; }
-.server-chip.warn { background: var(--accent); color: #1a1408; }
-.setting.focus .server-chip { background: rgba(7, 8, 10, 0.12); color: var(--bg); }
-.setting.focus .server-chip.bad { background: var(--danger); color: #fff; }
-.setting.focus .server-chip.warn { background: #8A6410; color: #fff; }
-.server-bar { height: 8px; margin-top: 14px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
-.server-fill { display: block; height: 8px; background: var(--accent); }
-.setting.focus .server-bar { background: rgba(7, 8, 10, 0.12); }
-.setting.focus .server-fill { background: var(--bg); }
+.server-chip.ok { color: var(--ok); }
+.server-chip.warn { color: var(--warn); }
+.server-chip.bad { color: var(--danger); }
+.srow.focus .server-chip { background: rgba(11, 12, 14, 0.12); color: var(--on-focus); }
+.srow.focus .server-chip.ok { color: #0E5A42; }
+.srow.focus .server-chip.warn { color: #8A4B00; }
+.srow.focus .server-chip.bad { color: #B01830; }
+
+.server-bar { margin-top: 10px; }
+.srow.focus .bar { background: rgba(11, 12, 14, 0.16); }
+.srow.focus .bar > i { background: var(--gold-deep); }
