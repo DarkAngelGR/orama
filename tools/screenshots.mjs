@@ -2,6 +2,7 @@
 //
 //   node tools/screenshots.mjs            compare with tools/screens-baseline
 //   node tools/screenshots.mjs --update   write those pictures instead
+//   ORAMA_APP=build/app-webos node tools/screenshots.mjs   check a bundled build
 //
 // Playwright is not a dependency of this repo. Install it somewhere else and
 // point PLAYWRIGHT_MODULE at its index.js (the CI workflow does this on Ubuntu).
@@ -30,7 +31,7 @@ const HELP = [
 
 function startMock() {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'mock-jellyfin.mjs'), path.join(ROOT, 'app')], {
+    const child = spawn(process.execPath, [path.join(ROOT, 'tools', 'mock-jellyfin.mjs'), path.resolve(ROOT, process.env.ORAMA_APP || 'app')], {
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     let buf = '';

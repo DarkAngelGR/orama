@@ -16,4 +16,3 @@ export function migrateContinueWatching() {
   }
   store.set('cwRedesignMigrated', true);
 }
-if (typeof Storage !== 'undefined') migrateContinueWatching();
