@@ -226,7 +226,7 @@ with the backend's person id) · Not on your server (badge "Request"/"On Watchli
 states. Rows keep focus by key as slower groups arrive. Right/Down from the field → first result;
 Back closes the IME first [Cx].
 
-**Player** (C). Video untouched; gradients only, no boxes **[Cl/Ag]**.
+**Player** (C). The HUD uses gradients over the video **[Cl/Ag]**.
 - Top band 1920×200 gradient: title h2 or logo ≤84 high at (80,48); sub "S1 · E3 · Fault Lines";
   play-info line from `showPlayback()`: chip `Direct Play` (ok) / `Direct Stream` (ok) /
   `Transcoding` (warn) + stream/decision details ("4K · Dolby Vision · TrueHD 7.1"). Right: clock,
@@ -234,19 +234,24 @@ Back closes the IME first [Cx].
 - Bottom deck 1920×380 gradient to 92 % black: bar x=96, y=900, 1728×8 (12 while seeking), chapter
   ticks 3 px, gold fill, white knob; times `--fs-label` under it. Control row y=968, 64 high:
   ⏮ ⏯ ⏭ (64×64; ⏮/⏭ episodes only) · **Audio · Subtitles · Quality/Version · Chapters** pills with
-  values (Audio and Chapters omitted when empty) · ⋯ (drawer on Episodes or Sleep) · Watch together
+  values (Audio and Chapters omitted when empty) · ⋯ (all available options) · Watch together
   (group only). Seek: 320×180 BIF/trickplay preview + white time tag; OK commits, Back abandons,
   focus stays on the bar while scrubbing **[Cx]**. Keys unchanged: Up for HUD, Down for controls,
   transport seek/episode keys, CH/green for subtitles; Plex/SyncPlay episode and skip guards kept.
-- **Options drawer** [Cx, settled]: x=1040, 880×1080, `--surface` at 96 %, slides in. Category list
-  x=1072, w=280, rows 88 (name `--fs-body` + value `--fs-label` `--text-2`): Audio · Subtitles ·
-  Quality/Version (both versions and quality caps reachable) · Chapters · Episodes · Sleep (only
-  those available). Value list w=504, rows 72 (96 for versions), recycled, current choice gold ✓.
-  Opens on the invoking pill's category, focus on the current value. Left → categories, Right/OK →
-  values. Subtitles ends with Timing (only for sidecar text, `isSidecarText`) and Search subtitles…
-  (runs in the value list). OK on Timing enters adjustment, Left/Right adjust, Back returns to the
-  Timing row. Back from nested subtitle search restores its row; Back from the drawer restores the
-  invoking pill. Replaces the `.tracks-list` mask fades (§6 exceptions).
+- **Options menu**. A 600px-wide floating surface sits 80px from the right and bottom edges.
+  The single recycled list fits its rows up to a 368px cap, with a position count when it scrolls.
+  A heading identifies the current view, white fill shows focus, and a gold check shows each
+  current choice. Lower captions stay to the left of the menu. Top signs retain their normal
+  clearance from the clock when paused.
+  - **More** or **Down from Play/Pause** opens the available categories with current values and
+    chevrons. Right or OK opens choices. Back or Left returns to the focused category. Back
+    from the category list restores the invoking control.
+  - **Audio**, **Subtitles**, **Quality/Version** and **Chapters** open their choices directly on
+    the current value. Back restores the invoking control. Left opens the category list.
+    Quality and Version choices share the same list. Episodes are omitted during Watch Together.
+  - **Subtitles** includes Timing for sidecar text and Search subtitles… in the same list. OK on
+    Timing starts adjustment, Left/Right changes the offset, and Back returns to the Timing row.
+    Back from subtitle search restores the Search subtitles… row.
 - Skip intro/credits: bottom-right pill (right 80, bottom 220 with HUD / 80 without, hidden during seek preview); white fill only
   while it owns OK (existing OK-priority rules), neutral otherwise. Up next, Still watching/Sleep,
   error, postplay picks, Watch Together lobby: `--surface` cards r20, 640 wide, bottom-right (lobby
@@ -301,7 +306,7 @@ right-aligned; Cancel focused first; progress/status line under. Prompt: one fie
 | Tile + caption, Row, Grid (`captionH`), TileMenu, images | `ui/tile.js`, `row.js`, `grid.js`, `tilemenu.js`, `images.js` | B |
 | Aperture art + ambience, slate | `ui/backdrop.js` `HeroArt`, `.slate` in `browse.css` | B |
 | Title header, how-it-plays card, season/episode lists, catalog base layout | `.title-head`, `.play-card`, `ui/episodes.js` (new) in `title.css` | C |
-| Options drawer, HUD cards | `.options-drawer`, `.card` in `player.css` | C |
+| Options menu, HUD cards | `.options-menu`, `.card` in `player.css` | C |
 | Logo, theme music, subtitle search | `ui/logo.js`, `theme-music.js`, `subsearch.js` | C |
 B and C request edits to A-owned files in `team/requests.md`. Shared selectors are scoped to their
 component and owner: Picker rows (A) vs player value rows (C); ring *look* (A, `components.css`) vs
@@ -323,7 +328,8 @@ ring *placement* (each area's screen file).
   legacy-renderer demo is outside the production budget.
 - [ ] Gradients: only static, bounded ones (bar 1920×160, aperture edges, HUD 200/380). Ambience
   stays the 2×2 WebGL canvas.
-- [ ] `contain:strict` on slate, rows, tiles, cards, drawer, settings panes.
+- [ ] `contain:strict` on slate, rows, tiles, cards and settings panes. The Options menu uses
+  `contain: layout paint` so its height follows the list.
 - [ ] Fixed line counts and heights; ellipsis; no auto-growing text blocks.
 - [ ] Budgets on Q60B + a webOS 5 TV with `ui/hud.js`: cached Home ≤ 1 s, key-to-focus ≤ 1 frame,
   held scroll ≥ 50 fps, art swap ≤ 2 dropped frames.

@@ -55,6 +55,10 @@ const THUMBS_AFTER_MS = 3000;   // fetch seek previews once playback has settled
 const THUMB_W = 320;
 const OSD_BAR_X = 96;    // .osd-bar left
 const OSD_BAR_W = 1728;  // .osd-bar width; the knob, ticks and preview share it
+const OPTION_ROW_H = 58;
+const OPTION_DETAIL_ROW_H = 74;
+const OPTION_ROW_GAP = 4;
+const OPTION_LIST_MAX_H = 6 * (OPTION_ROW_H + OPTION_ROW_GAP) - OPTION_ROW_GAP;
 
 // Language of a stream, for carrying the user's track choice to the next episode.
 function langOf(s) {
@@ -147,17 +151,22 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   const skipBtn = h('div', 'skip hidden', el);
   const toastEl = h('div', 'toast', el);
-  const panel = h('div', 'options-drawer', el);
+  const panel = h('div', 'options-menu', el);
   panel.setAttribute('aria-hidden', 'true');
-  h('h2', 'opts-title', panel).textContent = 'Options';
-  const panelCategories = h('div', 'opts-categories', panel);
-  const panelHead = h('div', 'opts-heading', panel);
-  const panelClip = h('div', 'opts-values', panel);
-  const panelTrack = h('div', 'opts-track', panelClip);
+  const panelHeader = h('div', 'opts-header', panel);
+  const panelIcon = h('span', 'opts-icon', panelHeader);
+  panelIcon.setAttribute('aria-hidden', 'true');
+  const panelHead = h('h2', 'opts-heading', panelHeader);
+  const panelCount = h('span', 'opts-count', panelHeader);
+  const panelClip = h('div', 'opts-list', panel);
   const panelRows = [];
-  for (let i = 0; i < 16; i++) {
-    const row = h('div', 'opts-row hidden', panelTrack);
-    panelRows.push({ el: row, label: h('div', 'opts-label', row), detail: h('div', 'opts-detail', row) });
+  for (let i = 0; i < 7; i++) { // six rows plus a partially visible row
+    const row = h('div', 'opts-row hidden', panelClip);
+    const content = h('div', 'opts-content', row);
+    const mark = h('div', 'opts-mark', row);
+    mark.setAttribute('aria-hidden', 'true');
+    h('span', 'opts-check', mark).innerHTML = icons.check;
+    panelRows.push({ el: row, label: h('div', 'opts-label', content), detail: h('div', 'opts-detail', content) });
   }
   const upnext = h('div', 'upnext hidden', el);
   const guardEl = h('div', 'upnext hidden', el);
@@ -218,7 +227,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let subOff = 0;           // timing offset for the current external subtitle file
   let lastSub = null;       // what the green button turns back on
   let markers = [];         // intro / credits ranges from Plex
-  let chapters = [];        // seek-bar ticks and the Chapters column
+  let chapters = [];        // seek-bar ticks and the Chapters list
   let activeMarker = null;
   let toastTimer = 0;
   let failMsg = '';         // why direct play failed, remembered once the fallback plays
@@ -334,7 +343,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function showOsd(sticky) {
-    if (playbackFailed() || panelOpen) return;   // the error or drawer owns the screen
+    if (playbackFailed() || panelPage) return;   // the error or options menu owns the screen
     toggleClass(el, 'osd-on', true);
     paintReadout(seekTarget != null ? seekTarget : position, true);
     clearTimeout(osdTimer);
@@ -369,7 +378,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function paintOsdFocus() {
-    osdBtns.forEach((b, i) => toggleClass(b, 'focus', !panelOpen && i === osdCol));
+    osdBtns.forEach((b, i) => toggleClass(b, 'focus', !panelPage && i === osdCol));
     toggleClass(skipBtn, 'idle', osdCol >= 0);
     paintLobbyHint();
   }
@@ -1223,20 +1232,25 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
   }
 
-  // --- Playback options drawer ------------------------------------------
+  // --- Playback options -------------------------------------------------
 
   const PANEL_CATEGORIES = ['Audio', 'Subtitles', 'Quality', 'Chapters', 'Episodes', 'Sleep'];
-  let panelOpen = false;
+  const PANEL_ICONS = [icons.audio, icons.subtitles, icons.quality, icons.bookmark, icons.film, icons.sleep];
+  let panelPage = null; // 'categories', 'direct' from a pill, or 'choices' from the category list
   let panelOpener = -1;
   let panelCol = 0;
   let panelIndex = [];
   let panelLists = [];
   let panelCats = [];
-  let inCategories = false;
+  let visibleList = null;
+  let rowOffsets = [];
+  let listHeight = 0;
+  let listShift = 0;
+  let headingIcon = '';
   let adjusting = false;
   let subSearch = null;
 
-  // Present the subtitle search steps in the drawer's value pane.
+  // Present the subtitle search steps in the same list as playback choices.
   const subPicker = {
     get isOpen() { return !!subSearch; },
     onClose: null,
@@ -1248,7 +1262,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     close() { subSearch = null; renderPanel(); },
   };
 
-  // With more than one version, the Quality column starts with them; the
+  // With more than one version, the Quality list starts with them; the
   // conversions listed under them apply to the version playing.
   function versionOptions() {
     const medias = item.Media || [];
@@ -1256,7 +1270,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return versionRows(medias).map((r, i) => ({ label: r.label, detail: r.detail, version: i, on: i === mediaIdx }));
   }
 
-  function openPanel(col, from = osdCol) {
+  function openPanel(col) {
     const audios = streamsOf(part, 2);
     const texts = streamsOf(part, 3);
     panelLists = [
@@ -1282,24 +1296,33 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (isSidecarText(subStream)) panelLists[1].push({ offset: true, label: timingLabel() });
     panelLists[1].push({ label: 'Search subtitles…', search: true });
     panelIndex = panelLists.map(l => Math.max(0, l.findIndex(x => x.on)));
-    panelCats = panelLists.map((rows, i) => rows.length ? i : -1).filter(i => i >= 0);
-    panelCol = panelCats.includes(col) ? col : panelCats[0];
-    panelOpener = from;
-    inCategories = false;
+    panelCats = PANEL_CATEGORIES.map((label, category) => {
+      const rows = panelLists[category];
+      const isVersion = category === 2 && rows.some(opt => opt.version != null);
+      const chosen = rows.find(opt => opt.on);
+      let detail = chosen ? chosen.label : '';
+      if (isVersion && quality.kbps) detail += ' · ' + quality.label;
+      if (category === 4) detail = episodeLabel(item);
+      return { label: isVersion ? 'Quality / Version' : label, detail, category };
+    }).filter(row => panelLists[row.category].length);
+    const direct = panelCats.some(row => row.category === col);
+    panelCol = direct ? col : panelCats[0].category;
+    panelOpener = osdCol;
+    panelPage = direct ? 'direct' : 'categories';
     adjusting = false;
-    panelOpen = true;
-    toggleClass(el, 'drawer-open', true);
+    toggleClass(el, 'options-open', true);
     panel.setAttribute('aria-hidden', 'false');
     hideOsd();
     renderPanel();
   }
 
   function closePanel(restore = true) {
-    if (!panelOpen) return;
-    panelOpen = false;
+    if (!panelPage) return;
+    panelPage = null;
+    visibleList = null;
     subSearch = null;
     adjusting = false;
-    toggleClass(el, 'drawer-open', false);
+    toggleClass(el, 'options-open', false);
     panel.setAttribute('aria-hidden', 'true');
     if (!restore) return;
     osdCol = panelOpener;
@@ -1317,49 +1340,54 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       toast(link ? 'Already watching together' : 'Watch together starts from the title page');
       return;
     }
-    if (btn === ppBtn || btn === morePill) { openPanel(!together && (neighbors.next || neighbors.prev) ? 4 : 5); return; }
+    if (btn === ppBtn || btn === morePill) { openPanel(); return; }
     openPanel(btn === audioPill ? 0 : btn === subPill ? 1 : btn === qualPill ? 2 : 3);
   }
 
-  function categoryName(i) {
-    return i === 2 && panelLists[i].some(opt => opt.version != null) ? 'Quality / Version' : PANEL_CATEGORIES[i];
-  }
-
   function renderPanel() {
-    if (!panelOpen) return;
-    panelCategories.innerHTML = '';
-    panelCats.forEach(i => {
-      const current = i === panelCol;
-      const row = h('div', 'opts-category', panelCategories);
-      toggleClass(row, 'current', current);
-      toggleClass(row, 'focus', current && inCategories);
-      h('div', 'opts-label', row).textContent = categoryName(i);
-      const chosen = panelLists[i].find(opt => opt.on);
-      if (chosen) h('div', 'opts-detail', row).textContent = chosen.label;
-    });
+    if (!panelPage) return;
+    const categories = panelPage === 'categories';
+    const categoryIndex = panelCats.findIndex(row => row.category === panelCol);
+    const list = categories ? panelCats : subSearch ? subSearch.rows : panelLists[panelCol];
+    const index = categories ? categoryIndex : subSearch ? subSearch.index : panelIndex[panelCol];
+    const icon = categories ? icons.quality : PANEL_ICONS[panelCol];
+    if (headingIcon !== icon) {
+      panelIcon.innerHTML = icon;
+      headingIcon = icon;
+    }
+    setText(panelHead, categories ? 'Options' : subSearch ? subSearch.title : panelCats[categoryIndex].label);
+    toggleClass(panel, 'opts-categories', categories);
 
-    const list = subSearch ? subSearch.rows : panelLists[panelCol];
-    const index = subSearch ? subSearch.index : panelIndex[panelCol];
-    setText(panelHead, subSearch ? subSearch.title : categoryName(panelCol));
-    // Keep a full window of rows around the cursor, including at the list ends.
-    // Versions are 96px tall; ordinary choices are 72px. Both leave 8px between rows.
-    const strides = [0];
-    list.forEach(opt => strides.push(strides[strides.length - 1] + (opt.detail ? 104 : 80)));
-    const end = Math.max(0, strides[list.length] - 8 - 848);
-    const shift = Math.min(end, Math.max(0, strides[index] - 340));
+    // Measure the list once per view. Recycle the visible rows as focus moves.
+    if (list !== visibleList) {
+      visibleList = list;
+      rowOffsets = [0];
+      list.forEach(opt => {
+        const height = !categories && opt.detail ? OPTION_DETAIL_ROW_H : OPTION_ROW_H;
+        rowOffsets.push(rowOffsets[rowOffsets.length - 1] + height + OPTION_ROW_GAP);
+      });
+      listHeight = Math.min(OPTION_LIST_MAX_H, rowOffsets[list.length] - OPTION_ROW_GAP);
+      panelClip.style.height = listHeight + 'px';
+      listShift = 0;
+    }
+    const end = rowOffsets[index + 1] - OPTION_ROW_GAP;
+    listShift = Math.min(rowOffsets[index], Math.max(listShift, end - listHeight));
+    setText(panelCount, rowOffsets[list.length] - OPTION_ROW_GAP > listHeight ? (index + 1) + ' / ' + list.length : '');
     let first = index;
-    while (first > 0 && strides[first] > shift) first--;
+    while (first > 0 && rowOffsets[first] > listShift) first--;
     panelRows.forEach((row, i) => {
       const at = first + i;
       const opt = list[at];
-      toggleClass(row.el, 'hidden', !opt);
-      if (!opt) return;
-      setTransform(row.el, 'translateY(' + (strides[at] - shift) + 'px)');
+      const visible = opt && rowOffsets[at] < listShift + listHeight &&
+        rowOffsets[at + 1] - OPTION_ROW_GAP > listShift;
+      toggleClass(row.el, 'hidden', !visible);
+      toggleClass(row.el, 'focus', visible && at === index);
+      if (!visible) return;
+      setTransform(row.el, 'translateY(' + (rowOffsets[at] - listShift) + 'px)');
       setText(row.label, opt.label);
       setText(row.detail, opt.detail || '');
-      toggleClass(row.el, 'two-line', !!opt.detail);
+      toggleClass(row.el, 'two-line', !categories && !!opt.detail);
       toggleClass(row.el, 'on', !!opt.on);
-      toggleClass(row.el, 'focus', !inCategories && at === index);
       toggleClass(row.el, 'adjusting', adjusting && at === index);
     });
   }
@@ -1505,16 +1533,17 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         setSubOffset(subStream.id, subOff);
         panelLists[panelCol][panelIndex[panelCol]].label = timingLabel();
       }
-    } else if (action === 'back') {
-      closePanel();
-      return true;
-    } else if (inCategories) {
+    } else if (panelPage === 'categories') {
+      if (action === 'back') { closePanel(); return true; }
       const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
-      const at = panelCats.indexOf(panelCol);
-      panelCol = panelCats[Math.max(0, Math.min(panelCats.length - 1, at + dir))];
-      if (action === 'right' || action === 'enter') inCategories = false;
+      const at = panelCats.findIndex(row => row.category === panelCol);
+      panelCol = panelCats[Math.max(0, Math.min(panelCats.length - 1, at + dir))].category;
+      if (action === 'right' || action === 'enter') panelPage = 'choices';
+    } else if (action === 'back') {
+      if (panelPage === 'direct') { closePanel(); return true; }
+      panelPage = 'categories';
     } else if (action === 'left') {
-      inCategories = true;
+      panelPage = 'categories';
     } else if (action === 'enter') {
       const opt = panelLists[panelCol][panelIndex[panelCol]];
       if (opt.offset) adjusting = true;
@@ -1553,7 +1582,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return (dir > 0 ? list[0] : list[list.length - 1]) || null;
   }
 
-  // For the Episode column and the ⏮ ⏭ keys, looked up once playback runs.
+  // For the Episodes list and the ⏮ ⏭ keys, looked up once playback runs.
   function loadNeighbors() {
     if (item.type !== 'episode') return;
     if (shuffleState) {
@@ -1935,7 +1964,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         else if (postplayPicker.isOpen && (action === 'up' || action === 'down' || action === 'enter')) postplayPicker.onKey(action);
         return true;
       }
-      if (panelOpen) return panelKey(action);
+      if (panelPage) return panelKey(action);
       switch (action) {
         case 'enter':
           if (seekTarget != null) commitSeek();

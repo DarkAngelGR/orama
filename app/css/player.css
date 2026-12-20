@@ -107,14 +107,13 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 .player.has-skip .subs { bottom: 160px; }
 .osd-on .subs, .osd-on.has-skip .subs { bottom: 392px; }
 .player.seeking .subs { bottom: 448px; }
-.drawer-open .subs { left: 80px; right: 960px; }
+.options-open .subs:not(.subs-top) { right: 712px; }
 .in-lobby .subs { bottom: 160px; }
 .player.guarded .subs { left: 80px; right: 800px; }
 /* Translated signs (anime) sit at the top, clear of the OSD title */
 .subs.subs-top, .osd-on .subs.subs-top { top: 70px; bottom: auto; }
 .osd-on .subs.subs-top { top: 246px; }
 .player.paused .subs.subs-top { right: 450px; }
-.drawer-open.paused .subs.subs-top { right: 960px; }
 /* Subtitle size / background (Settings), as classes on <html> */
 html.subs-s .subs { font-size: 38px; }
 html.subs-l .subs { font-size: 56px; }
@@ -138,56 +137,65 @@ html.subs-bg .subs-text {
   font: 700 var(--fs-body)/64px var(--font); white-space: nowrap;
 }
 .osd-on .skip { bottom: 220px; }
-.player:not(.paused):not(.seeking):not(.picker-open):not(.drawer-open):not(.guarded) .skip:not(.idle) {
+.player:not(.paused):not(.seeking):not(.picker-open):not(.options-open):not(.guarded) .skip:not(.idle) {
   background: var(--focus); color: var(--on-focus);
 }
-.seeking .skip, .drawer-open .skip, .guarded .skip, .in-lobby .skip { visibility: hidden; }
+.seeking .skip, .options-open .skip, .guarded .skip, .in-lobby .skip { visibility: hidden; }
 
-/* Options drawer. A single recycled value pane also hosts subtitle search. */
-.options-drawer {
-  position: absolute; z-index: 6; right: 0; top: 0; width: 880px; height: 1080px;
-  background: rgba(25, 27, 31, .96); contain: strict;
-  transform: translateX(100%); visibility: hidden; will-change: transform;
-  transition: transform var(--t-sheet-out) var(--ease), visibility 0s var(--t-sheet-out);
+/* The same recycled list displays categories, choices, and subtitle search. */
+.options-menu {
+  position: absolute; z-index: 6; right: 80px; bottom: 80px; width: 600px; padding: 16px;
+  background: rgba(25, 27, 31, .98); border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: var(--r-card); contain: layout paint;
+  transform: translateY(8px); opacity: 0; visibility: hidden;
 }
-.drawer-open .options-drawer {
-  transform: translateX(0); visibility: visible;
-  transition: transform var(--t-sheet-in) var(--ease);
+.options-open .options-menu {
+  transform: translateY(0); opacity: 1; visibility: visible;
+  transition: transform 140ms var(--ease), opacity 140ms var(--ease);
 }
-.opts-title { position: absolute; left: 32px; top: 48px; font: 700 var(--fs-h2)/1.1 var(--font); }
-.opts-categories, .opts-heading, .opts-values { position: absolute; }
-.opts-categories { top: 164px; left: 32px; width: 280px; }
+.opts-header {
+  height: 46px; margin-bottom: 8px; padding: 0 12px;
+  display: flex; align-items: center;
+}
+.opts-icon { flex: 0 0 26px; margin-right: 12px; color: var(--text-2); }
+.opts-icon svg { display: block; width: 26px; height: 26px; }
 .opts-heading {
-  top: 120px; right: 32px; width: 504px; font: 700 var(--fs-label)/30px var(--font); color: var(--text-2);
+  flex: 1; min-width: 0; font: 700 30px/36px var(--font);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.opts-values { top: 164px; right: 32px; width: 504px; height: 848px; overflow: hidden; }
-.opts-track { position: relative; }
-.opts-category, .opts-row { border-radius: var(--r-control); }
-.opts-category {
-  height: 88px; margin-bottom: 8px; padding: 0 16px;
-  display: flex; flex-direction: column; justify-content: center;
+.opts-count {
+  flex: none; margin-left: 12px; color: var(--text-2);
+  font: 600 var(--fs-micro)/28px var(--font); font-variant-numeric: tabular-nums;
 }
-.opts-category.current { background: var(--surface-2); box-shadow: inset 4px 0 var(--gold); }
-.opts-label { font: 600 var(--fs-body)/36px var(--font); }
-.opts-detail { color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
+.opts-count:empty { display: none; }
+.opts-list { position: relative; overflow: hidden; }
+.opts-label { font: 600 var(--fs-body)/34px var(--font); }
+.opts-detail { color: var(--text-2); font: 600 var(--fs-label)/28px var(--font); }
 .opts-label, .opts-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Row heights match the recycled list in player.js. */
 .opts-row {
-  position: absolute; top: 0; left: 0; width: 100%; height: 72px; padding: 0 16px 0 44px;
-  display: flex; flex-direction: column; justify-content: center;
+  position: absolute; top: 0; left: 0; width: 100%; height: 58px; padding: 0 14px;
+  display: flex; align-items: center; border-radius: var(--r-control);
 }
-.opts-row:not(.two-line) .opts-detail { display: none; }
-.opts-row.two-line { height: 96px; }
-.opts-row.on::before {
-  content: '✓'; position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-  color: var(--gold); font: 800 var(--fs-label)/30px var(--font);
+.opts-content { flex: 1; min-width: 0; }
+.options-menu:not(.opts-categories) .opts-row:not(.two-line) .opts-detail { display: none; }
+.opts-row.two-line { height: 74px; }
+.opts-categories .opts-content { display: flex; align-items: baseline; justify-content: space-between; }
+.opts-categories .opts-label { flex: none; margin-right: 16px; }
+.opts-mark { display: none; flex: 0 0 24px; height: 24px; margin-left: 12px; }
+.opts-check svg { display: block; width: 24px; height: 24px; }
+.opts-row.on .opts-mark { display: block; color: var(--gold); }
+.opts-categories .opts-mark { display: flex; align-items: center; justify-content: center; }
+.opts-categories .opts-check { display: none; }
+.opts-categories .opts-mark::after {
+  content: ''; width: 9px; height: 9px; border: solid currentColor; border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
 }
-.opts-row.focus, .opts-category.focus { background: var(--focus); color: var(--on-focus); }
-.opts-row.focus .opts-detail, .opts-category.focus .opts-detail { color: var(--on-focus); }
-.opts-category.current.focus { box-shadow: inset 4px 0 var(--gold-deep); }
-.opts-row.on.focus::before { color: var(--gold-deep); }
+.opts-row.focus { background: var(--focus); color: var(--on-focus); }
+.opts-row.focus .opts-detail { color: var(--on-focus); }
+.opts-row.on.focus .opts-mark { color: var(--gold-deep); }
 .opts-row.adjusting .opts-label::after { content: '  ‹ ›'; white-space: pre; }
-html.no-motion .options-drawer, html.no-motion .drawer-open .options-drawer { transition: none; }
+html.fast .options-open .options-menu, html.no-motion .options-open .options-menu { transition: none; }
 
 .upnext, .player-error {
   position: absolute; z-index: 5; right: 80px; bottom: 80px; width: 640px; padding: 32px;
