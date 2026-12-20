@@ -4,6 +4,7 @@ import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { Picker } from '../ui/picker.js';
 import { Rail, mountCrumb } from '../ui/rail.js';
+import { dress } from '../ui/season.js';
 import { notice, hideNotice } from '../ui/notice.js';
 import * as icons from '../ui/icons.js';
 import * as router from '../router.js';
@@ -836,6 +837,7 @@ export function ServerScreen() {
       if (!mediadash.allowed()) { router.back(); return; }
       covered = false;
       ambience.restore();
+      dress(el);
       rail.paintWho();
       rail.syncServer();
       loadSections();
