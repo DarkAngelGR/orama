@@ -2,7 +2,7 @@
 // so this is the requests this TV sent through watchlist-sync. Download
 // progress comes from the same companion; without it the list still shows.
 import { h, setText, toggleClass } from '../util/dom.js';
-import { Rail, mountClock } from '../ui/rail.js';
+import { Rail } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail, openItem, openCatalog } from '../nav.js';
 import { Grid, GRID_LAYOUT } from '../ui/grid.js';
@@ -35,7 +35,6 @@ function indexMatches(list) {
 export function WatchlistScreen() {
   const el = h('div', 'screen library');
   const rail = Rail(el, { current: 'watchlist', onActivate: activateRail });
-  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
   const ambience = useAmbience();
   const picker = new Picker(el);
   const head = h('header', 'lib-head', el);
@@ -246,7 +245,6 @@ export function WatchlistScreen() {
     destroy() {
       generation++;
       reqGen++;
-      stopClock();
       rail.destroy();
       if (unsub) unsub();
       if (unsubReq) unsubReq();

@@ -11,7 +11,7 @@
   box-shadow: inset 0 0 0 4px var(--moat), 0 0 0 2px var(--moat);
   opacity: 0; pointer-events: none;
   will-change: transform, opacity;
-  transition: transform var(--t-ring) var(--ease), opacity var(--t-ring) ease;
+  transition: transform var(--t-ring) var(--ease-even);
 }
 .ring.on { opacity: 1; }
 .ring.round { border-radius: 50%; }

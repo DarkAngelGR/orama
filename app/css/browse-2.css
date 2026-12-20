@@ -10,9 +10,7 @@
 .row-track { top: 10px; left: 10px; }
 .row-track > .ring, .grid-track > .ring, .search-bar > .ring {
   border-radius: calc(var(--r-tile) + var(--ring-out));
-  box-shadow: inset 0 0 0 4px var(--moat), 0 0 0 2px var(--moat);
   z-index: 1;
-  transition: transform var(--t-ring) var(--ease-even);
 }
 .row-track > .ring { left: -8px; top: -8px; transition: none; }
 .row-person .row-track > .ring { border-radius: 50%; }

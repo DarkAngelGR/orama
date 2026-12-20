@@ -1,5 +1,5 @@
 /* A 2×2 WebGL canvas stretched by the compositor. */
-.ambience { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; background: var(--rd-bg, var(--bg)); }
+.ambience { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; background: var(--bg); }
 .amb-layer { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; will-change: opacity; }
 .amb-layer { opacity: 0; transition: opacity 700ms ease; }
 .amb-layer.on { opacity: 1; }
@@ -20,11 +20,11 @@
 }
 .aperture .hero-fade::before {
   top: 0; width: 320px; height: 720px;
-  background: linear-gradient(90deg, var(--rd-bg, var(--bg)), transparent);
+  background: linear-gradient(90deg, var(--bg), transparent);
 }
 .aperture .hero-fade::after {
   bottom: 0; width: 1280px; height: 240px;
-  background: linear-gradient(transparent, var(--rd-bg, var(--bg)));
+  background: linear-gradient(transparent, var(--bg));
 }
 html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 

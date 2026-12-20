@@ -1,9 +1,9 @@
 /* Design tokens. Legacy tokens keep their values until integration.
-   --rd-bg holds the redesign #000000 until integration replaces --bg (#07080A). */
+   --rd-bg holds the redesign #000000 until integration replaces --bg (#000000). */
 
 :root {
   /* legacy: remove in integration */
-  --bg: #07080A;
+  --bg: #000000;
   --raised: #1C1D21;
   --accent: #F5C451;
   --cream: #F2F2F4;

@@ -113,7 +113,7 @@ const { LetterPicker } = await import('../app/js/ui/picker.js');
 const router = await import('../app/js/router.js');
 const { HeroArt } = await import('../app/js/ui/backdrop.js');
 const { Row } = await import('../app/js/ui/row.js');
-const { migrateContinueWatching } = await import('../app/js/screens/home.js');
+const { migrateContinueWatching } = await import('../app/js/util/migrations.js');
 
 test('mountCrumb formats origin and hides when empty', () => {
   const parent = makeEl('div');

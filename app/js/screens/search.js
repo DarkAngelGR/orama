@@ -1,7 +1,7 @@
 // Search across the server. Focusing the input brings up the TV keyboard
 // (Samsung IME or the webOS virtual keyboard); results update as you type.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
-import { Rail, mountClock } from '../ui/rail.js';
+import { Rail } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail } from '../nav.js';
 import { Row } from '../ui/row.js';
@@ -30,7 +30,6 @@ const EMPTY_KEY = 'searchHistory';
 export function SearchScreen() {
   const el = h('div', 'screen search');
   const rail = Rail(el, { current: 'search', onActivate: activateRail });
-  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
   const ambience = useAmbience();
   const bar = h('div', 'search-bar', el);
   const icon = h('div', 'search-icon', bar);
@@ -429,6 +428,6 @@ export function SearchScreen() {
       }
       return false;
     },
-    destroy() { clearTimeout(timer); generation++; stopClock(); rail.destroy(); },
+    destroy() { clearTimeout(timer); generation++; rail.destroy(); },
   };
 }

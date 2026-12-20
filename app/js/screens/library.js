@@ -4,7 +4,7 @@
 // one). All three are remembered per library and profile. CH▲/CH▼ jump by letter
 // (title sort) or by page. Hold OK opens the title menu.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
-import { Rail, mountClock } from '../ui/rail.js';
+import { Rail } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail } from '../nav.js';
 import * as store from '../util/store.js';
@@ -62,7 +62,6 @@ function saveView(section, view) {
 export function LibraryScreen(section) {
   const el = h('div', 'screen library');
   const rail = Rail(el, { current: String(section.key), onActivate: activateRail });
-  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
   h('h1', 'lib-title', head).textContent = section.title;
@@ -703,7 +702,7 @@ export function LibraryScreen(section) {
     name: 'library',
     crumb: section.title,
     onShow() { ambience.restore(); rail.paintWho(); rail.syncServer(); dress(el); },
-    destroy() { generation++; clearTimeout(retryTimer); clearPageRetries(); stopClock(); rail.destroy(); },
+    destroy() { generation++; clearTimeout(retryTimer); clearPageRetries(); rail.destroy(); },
     wantsHold() {
       return !onSort && !picker.isOpen && !letterPicker.isOpen && !rail.isOpen() && libraryItem(grid.current());
     },

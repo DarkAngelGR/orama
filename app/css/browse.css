@@ -27,14 +27,3 @@
 .home-rows { position: absolute; left: 0; top: 468px; right: 0; bottom: 0; overflow: hidden; }
 .home-empty { position: absolute; left: 80px; top: 468px; color: var(--text-2); font: 600 var(--fs-body)/36px var(--font); }
 .home-empty .btn { margin-top: 16px; }
-
-/* The pre-integration rail overlaps browse frames when closed. Its mark
-   stays visible above content and the full rail is shown when opened. */
-.home > .rail:not(.topbar):not(.open),
-.library > .rail:not(.topbar):not(.open),
-.search > .rail:not(.topbar):not(.open) { width: 140px; height: 96px; padding: 26px 0 0 74px; }
-.home-status {
-  position: absolute; top: 52px; right: 180px; max-width: 400px; padding: 5px 16px;
-  background: var(--surface); border-radius: var(--r-control);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}

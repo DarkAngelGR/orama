@@ -7,9 +7,8 @@
 /* Behind an open picker, the control that opened it goes back to its idle
    look, so only the picker row looks focused. */
 .picker-open .btn.focus, .picker-open .osd-pill.focus { background: var(--control); color: var(--text); box-shadow: none; }
-.picker-open .opt.focus, .picker-open .lib-sort.focus { background: var(--control); color: var(--text-2); box-shadow: none; }
-.picker-open .opt.focus .opt-value, .picker-open .lib-sort.focus b, .picker-open .osd-pill.focus b { color: var(--text); }
-.picker-open .lib-sort.on.focus { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
+.picker-open .opt.focus { background: var(--control); color: var(--text-2); box-shadow: none; }
+.picker-open .opt.focus .opt-value, .picker-open .osd-pill.focus b { color: var(--text); }
 .picker-open .pill.focus { background: none; color: var(--text-3); box-shadow: none; }
 .picker-open .pill.current.focus { color: var(--text); box-shadow: inset 0 -4px 0 var(--gold); }
 .picker-open .topbar-tab.focus { background: none; color: var(--text-2); }
@@ -27,18 +26,13 @@
 /* The bar takes the keys: content keeps no focus look behind it. */
 .rail-open .ring.on, .rail-open .row.active .ring { opacity: 0; }
 .rail-open .tile.hot .tile-frame { transform: none; }
-.rail-open .tile-grid.hot .tile-cap, .rail-open .tile-grid.hot .tile-sub { opacity: 0; }
 .rail-open .btn.focus { background: var(--control); color: var(--text); box-shadow: none; }
-.rail-open .lib-sort.focus { background: var(--control); color: var(--text-2); box-shadow: none; }
-.rail-open .lib-sort.focus b { color: var(--text); }
-.rail-open .lib-sort.on.focus { color: var(--text); box-shadow: inset 0 -3px 0 var(--gold); }
 .rail-open .scat.focus { background: none; color: var(--text-2); }
 .rail-open .scat.cur.focus { background: var(--surface-2); color: var(--text); }
 .rail-open .scat.cur.focus::before { background: var(--gold); }
 .rail-open .srow.focus, .rail-open .setting.focus { background: var(--surface); color: var(--text); }
 .rail-open .srow.focus .v, .rail-open .srow.focus .srow-sub,
 .rail-open .setting.focus .setting-value, .rail-open .setting.focus .server-sub { color: var(--text-2); }
-.search.in-input.rail-open .search-bar { box-shadow: none; }
 
 .choice-head {
   margin-bottom: 24px;

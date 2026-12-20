@@ -92,9 +92,6 @@
   position: absolute; z-index: 10; right: var(--safe-x); top: 40px; pointer-events: none;
   font: 600 var(--fs-body)/30px var(--font); color: var(--text-2); font-variant-numeric: tabular-nums;
 }
-/* Avoid duplicate legacy clock / kids badge while B migrates bar screens. */
-.screen.home > .clock, .screen.library > .clock, .screen.watchlist > .clock, .screen.search > .clock,
-.topbar ~ .clock, .topbar ~ .kids-badge { display: none; }
 
 /* ---------- leftover brand art / kids badge (non-topbar callers) ---------- */
 

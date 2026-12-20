@@ -1,3 +1,4 @@
+import './util/migrations.js';  // Must precede modules that initialize persistent data.
 // Boot: restore the session and go straight to Home when we can; otherwise sign in.
 import { DEV, DEV_HOST, DEV_PLEX_URL, VERSION } from './config.js';
 import * as router from './router.js';

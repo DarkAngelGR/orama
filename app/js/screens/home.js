@@ -28,7 +28,7 @@ import { currentRequests, describeRequest, subscribeRequests, tracked } from '..
 import { arm, homeEnter, homeReady } from '../util/perf.js';
 import { enabled as kidsOn, filterHubs, playbackBlocked } from '../util/kids.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
-import { Rail, mountClock } from '../ui/rail.js';
+import { Rail } from '../ui/rail.js';
 import { dress, seasonOn } from '../ui/season.js';
 
 // Once per app start, a few seconds after home appears: is there a newer
@@ -47,24 +47,6 @@ function checkForUpdate() {
 }
 
 const TASTE_ROW = 'orama.for-you';
-
-// Home is imported by app.js before boot can start sign-in or setup.
-export function migrateContinueWatching() {
-  if (store.get('cwRedesignMigrated')) return;
-  const saved = store.get('cwOpens');
-  if (saved !== 'play' && saved !== 'page') {
-    try {
-      let prior = false;
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.indexOf('ss.') === 0) { prior = true; break; }
-      }
-      store.set('cwOpens', prior ? 'page' : 'play');
-    } catch (e) { return; }
-  }
-  store.set('cwRedesignMigrated', true);
-}
-if (typeof Storage !== 'undefined') migrateContinueWatching();
 
 export { libraryItem };
 
@@ -157,8 +139,6 @@ export function HomeScreen() {
   let worthSignature = '';
 
   const rail = Rail(el, { current: 'home', onActivate: activateRail });
-  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
-  const legacyStatus = rail.setStatus ? null : h('div', 'home-status key-hint hidden', el);
   let kidsWas = kidsOn();
 
   function paintMeta(parts) {
@@ -616,11 +596,7 @@ export function HomeScreen() {
     let text = a ? a.title || 'Updating library' : '';
     if (a && a.progress >= 0) text += ' · ' + Math.round(a.progress) + '%';
     if (list.length > 1) text += ' · +' + (list.length - 1);
-    if (rail.setStatus) rail.setStatus(text);
-    else {
-      setText(legacyStatus, text);
-      toggleClass(legacyStatus, 'hidden', !text);
-    }
+    rail.setStatus(text);
   }
 
   // New or removed media shows up by itself: reload the rows (keeping focus)
@@ -800,7 +776,6 @@ export function HomeScreen() {
       clearTimeout(serverTimer);
       serverGen++;
       rail.destroy();
-      stopClock();
       unsubscribe();
       if (unsubDownloads) unsubDownloads();
       if (unsubRequests) unsubRequests();
