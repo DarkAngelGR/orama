@@ -8,16 +8,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CSS_DIR = path.join(ROOT, 'app', 'css');
 const JS_DIR = path.join(ROOT, 'app', 'js');
 
-// Pre-existing Chromium 68 CSS exceptions from before the redesign.
-// Each owner removes its entries when replacing those rules; this list must be
-// empty at integration. The test fails on any new hit and on any listed
-// exception that no longer exists.
-const CSS_EXCEPTIONS = [
-  { file: 'title-2.css', check: 'gap', selector: '.detail-meta', owner: 'C' },
-  { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-down', owner: 'C' },
-  { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-up', owner: 'C' },
-  { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-up.more-down', owner: 'C' },
-];
+const CSS_EXCEPTIONS = [];
 
 const CSS_RULES = [
   { check: 'gap', re: /(?:^|[\s;{])(?:row-|column-)?gap\s*:/ },

@@ -1,19 +1,5 @@
-/* Design tokens. Legacy tokens keep their values until integration.
-   --rd-bg holds the redesign #000000 until integration replaces --bg (#000000). */
-
 :root {
-  /* legacy: remove in integration */
   --bg: #000000;
-  --raised: #1C1D21;
-  --accent: #F5C451;
-  --cream: #F2F2F4;
-  --dim: rgba(242, 242, 244, 0.62);
-  --faint: rgba(255, 255, 255, 0.08);
-  --display: 'Manrope', 'SamsungOneUI', sans-serif;
-  --body: 'Manrope', 'SamsungOneUI', sans-serif;
-
-  /* redesign tokens (§1) */
-  --rd-bg: #000000;
   --surface: #191B1F;
   --surface-2: #262A30;
   --control: rgba(255, 255, 255, 0.14);
@@ -70,7 +56,6 @@
 
 /* Christmas replaces the gold accent. The focus ring stays white. */
 html.xmas {
-  --accent: #E5484D; /* legacy: remove in integration */
   --gold: #E5484D;
   --pine: #2F9E6B;
 }

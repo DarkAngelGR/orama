@@ -11,15 +11,15 @@ const {
   playbackMode, audioDirectOk, resumeAt, openIsStale, nextSeekCount, seekStepMs, clampSeek,
   markerAt, isFinalCredits, skipTarget, chosenMedia, preloadedUsable, matchTextTrack,
   replacementSub, nextSubtitle, togetherNeedsSeek, isEmbeddedText, isSidecarText,
-  shouldBurnSubtitle, subtitleForcesConversion,
+  shouldBurnSubtitle, subtitleForcesConversion, conversionReason,
   burnSubtitleId, hlsSessionKeeps, hlsCueBase, plexBurnQuery, remapStream,
 } = await import('../app/js/player/decide.js');
 const { pickTracks, SUBTITLE_OFF, plexSubtitleId } = await import('../app/js/player/tracks.js');
-const { textSubRank } = await import('../app/js/player/options.js');
+const { cwOpens, cycleCwOpens, textSubRank } = await import('../app/js/player/options.js');
 const { preferredSub } = await import('../app/js/player/subprefs.js');
 const { parseSubtitles, subtitleFormat } = await import('../app/js/player/subtitles.js');
 const { toPlex } = await import('../app/js/plex/jellyfin.js');
-const { set: storeSet } = await import('../app/js/util/store.js');
+const { get: storeGet, set: storeSet } = await import('../app/js/util/store.js');
 
 const original = { id: 'original' };
 const capped = { id: '1080p-8', kbps: 8000 };
@@ -36,6 +36,28 @@ const pgs = { id: 12, codec: 'pgs', index: 1 };
 function mode(over) {
   return playbackMode(Object.assign({ quality: original, media: file, audio: aac, sub: null, forced: false, refused: false }, over));
 }
+
+test('Continue Watching saves both choices explicitly', () => {
+  storeSet('cwOpens', undefined);
+  assert.equal(cwOpens(), 'page');
+  cycleCwOpens();
+  assert.equal(storeGet('cwOpens'), 'play');
+  cycleCwOpens();
+  assert.equal(storeGet('cwOpens'), 'page');
+  storeSet('cwOpens', undefined);
+});
+
+test('the detail card explains exactly the conversions playbackMode makes', () => {
+  const cases = [{}, { audio: null }, { sub: srt }, { sub: ass }, { quality: capped }, { quality: capped, forced: true },
+    { media: { ...file, container: 'iso' } }, { media: { ...file, videoCodec: 'HEVC' } }, { audio: dts }, { sub: pgs },
+    { refused: true }, { forced: true, audio: dts, sub: pgs }, { forced: true, refused: true }];
+  for (const over of cases) {
+    const ctx = Object.assign({ quality: original, media: file, audio: aac, sub: null, forced: false, refused: false }, over);
+    assert.equal(conversionReason(ctx) !== '', playbackMode(ctx) === 'hls', JSON.stringify(over));
+  }
+  assert.match(conversionReason(Object.assign({ quality: original, media: file, audio: dts, sub: null }, {})), /DCA audio/);
+  assert.match(conversionReason({ quality: original, media: file, audio: aac, sub: pgs }), /Picture subtitles/);
+});
 
 test('direct play when the TV can decode the file, and transcode otherwise', () => {
   assert.equal(mode(), 'direct');

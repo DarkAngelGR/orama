@@ -1,3 +1,3 @@
-/* The lobby hint only shows while OK really starts playback. */
-.player.seeking .together-lobby-hint, .player.picker-open .together-lobby-hint { display: none; }
-.player.guarded .together-lobby { display: none; }
+/* Show the hint only while OK starts playback. */
+.player.seeking .together-lobby-hint, .player.picker-open .together-lobby-hint,
+.player.drawer-open .together-lobby-hint, .player.guarded .together-lobby { display: none; }

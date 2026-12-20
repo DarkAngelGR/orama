@@ -1,8 +1,8 @@
 .together-lobby {
-  position: absolute; left: 460px; top: 380px; width: 1000px; padding: 44px 56px; border-radius: 28px;
-  background: rgba(7, 8, 10, 0.88); text-align: center;
+  position: absolute; left: 640px; top: 50%; width: 640px; padding: 32px; transform: translateY(-50%);
+  border-radius: var(--r-card); background: var(--surface); text-align: center;
 }
-.together-lobby-title { font: 600 44px var(--display); color: var(--cream); }
-.together-lobby-people { margin-top: 18px; font: 500 28px var(--body); color: var(--dim); }
-.together-lobby-hint { margin-top: 28px; font: 600 28px/1 var(--body); color: var(--accent); }
+.together-lobby-title { font: 700 var(--fs-h2)/1.1 var(--font); }
+.together-lobby-people { margin-top: 16px; font: 600 var(--fs-body)/36px var(--font); color: var(--text-2); }
+.together-lobby-hint { margin-top: 24px; font: 600 var(--fs-body)/36px var(--font); }
 .in-lobby .pause-big { display: none; }

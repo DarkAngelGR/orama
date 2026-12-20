@@ -270,7 +270,7 @@ export function cwOpens() {
 }
 
 export function cycleCwOpens() {
-  store.set('cwOpens', cwOpens() === 'play' ? undefined : 'play');
+  store.set('cwOpens', cwOpens() === 'play' ? 'page' : 'play');
 }
 
 // Files the TV refused to play directly (by Plex part id), so next time they
