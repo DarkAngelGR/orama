@@ -334,8 +334,8 @@ test('rowsFor orders Needs attention, Media server (and existing service groups)
     actions_enabled: true,
     problems: [{ id: 'sonarr', name: 'Sonarr', status: 'down', text: 'Not reachable' }],
     services: [
-      { id: 'plex', name: 'Plex', status: 'ok', text: 'Idle' },
       { id: 'radarr', name: 'Radarr', status: 'ok', text: 'Up', group: 'Automation' },
+      { id: 'plex', name: 'Plex', status: 'ok', text: 'Idle', group: 'Watching' },
       { id: 'sonarr', name: 'Sonarr', status: 'down', text: 'Not reachable', group: 'Automation' },
     ],
     downloads: [{ id: 'dl-1', title: 'Movie', client: 'SABnzbd', progress: 0.4 }],
@@ -429,21 +429,14 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     assert.equal(refreshBtn.classList.contains('focus'), true);
     assert.equal(updateAllBtn.classList.contains('focus'), false);
 
-    // Navigating down into the list lands on Try again; pressing Down to Update all row and Enter is blocked (no confirm pushed).
+    // Stale data remains readable, with no update actions.
     screen.onKey('down');
     const srows = screen.el.querySelectorAll('.srow');
     assert.equal(srows[0].querySelector('.srow-label').textContent, 'Try again');
-    assert.equal(srows[0].classList.contains('focus'), true);
-    const updateIdx = srows.findIndex(r => r.querySelector('.srow-label').textContent.indexOf('update available') >= 0);
-    assert.ok(updateIdx > 0);
-    for (let i = 0; i < updateIdx; i++) screen.onKey('down');
-    assert.equal(srows[updateIdx].classList.contains('focus'), true);
-    screen.onKey('enter');
-    assert.equal(router.top(), screen);
+    assert.ok(!srows.some(r => r.querySelector('.srow-value').textContent === 'Update all'));
+    assert.ok(!srows.some(r => r.querySelector('.srow-label').textContent === 'Check for updates'));
 
-    // Recover via Try again (navigating back up to Try again, or Refresh), focus Update all in header, then fail -> focus moves to Refresh.
     fetchMode = 'ok';
-    for (let i = 0; i < updateIdx; i++) screen.onKey('up');
     assert.equal(srows[0].classList.contains('focus'), true);
     screen.onKey('enter');
     await new Promise(resolve => setImmediate(resolve));
@@ -469,5 +462,35 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     mediadash.setManualUrl('');
     mediadash.setMode('auto');
     container.remove();
+  }
+});
+
+test('Server keeps header or offline list focus during repeated cold failures', async () => {
+  const container = makeEl('div');
+  router.init(container, () => false);
+  const prevServer = session.server;
+  const prevFetch = globalThis.fetch;
+  session.server = { owned: true, sections: async () => [] };
+  mediadash.setManualUrl('http://127.0.0.1:8765');
+  globalThis.fetch = async () => { throw new Error('Offline'); };
+  const screen = ServerScreen();
+  try {
+    router.reset(screen);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(screen.el.querySelector('.server-title').textContent, 'Offline');
+    assert.ok(screen.el.querySelector('.server-actions .btn').classList.contains('focus'));
+    screen.onKey('down');
+    screen.onKey('down');
+    const settings = screen.el.querySelectorAll('.srow')[1];
+    assert.equal(settings.querySelector('.srow-label').textContent, 'Server settings');
+    screen.onShow();
+    assert.ok(settings.classList.contains('focus'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(settings.classList.contains('focus'));
+  } finally {
+    screen.destroy();
+    session.server = prevServer;
+    globalThis.fetch = prevFetch;
+    mediadash.setManualUrl('');
   }
 });

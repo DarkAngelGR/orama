@@ -128,7 +128,8 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
   }
 
   input.addEventListener('keydown', e => {
-    if (e.keyCode === IME_DONE || e.keyCode === 13) save();
+    // Enter goes through input.js, which suppresses held OK across prompts.
+    if (e.keyCode === IME_DONE) save();
     else if (e.keyCode === IME_CANCEL) blurInput();
   });
 

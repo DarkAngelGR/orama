@@ -227,6 +227,9 @@ test('PromptScreen blurs first on Back while editing, stays open with visible Ca
   });
   router.push(prompt4);
   const input4 = prompt4.el.querySelector('.prompt-input');
+  // A repeat rejected by input.js can still reach the new input element.
+  input4.dispatch('keydown', { keyCode: 13, repeat: true });
+  assert.equal(router.top(), prompt4);
   input4.dispatch('keydown', { keyCode: 65376 }); // IME_DONE
   assert.deepEqual(done, ['10.0.0.2', 'abc']);
   assert.equal(router.top(), base);

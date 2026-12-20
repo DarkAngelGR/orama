@@ -270,15 +270,21 @@ export function rowsFor(data) {
     });
   }
 
-  const rest = services.filter(s => s && !problemIds.has(s.id));
-  if (rest.length) {
-    let group = null;
-    rest.forEach(s => {
-      const g = s.group || 'Media server';
-      if (g !== group) { group = g; head(g); }
+  // MediaDash labels streaming services "Watching" (older versions used "Media").
+  const groups = new Map([['Media server', []]]);
+  services.forEach(s => {
+    if (!s || problemIds.has(s.id)) return;
+    const group = !s.group || /^(Watching|Media|Streaming)$/i.test(s.group) ? 'Media server' : s.group;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(s);
+  });
+  groups.forEach((items, group) => {
+    if (!items.length) return;
+    head(group);
+    items.forEach(s => {
       rows.push({ kind: 'service', name: s.name || s.id || 'Service', value: s.text || '', status: s.status, service: s });
     });
-  }
+  });
 
   const downloads = asList(data.downloads);
   if (downloads.length) {
@@ -579,8 +585,7 @@ export function ServerScreen() {
     setText(title, 'Offline');
     title.className = 'server-title bad';
     setText(meta, msg);
-    zone = 'list';
-    focusKey = 'retry';
+    rememberFocus();
     rows = offlineRows();
     paintList();
   }
@@ -594,7 +599,10 @@ export function ServerScreen() {
     setText(meta, staleLine(freshAt));
     toggleClass(meta, 'stale', true);
     toggleClass(updateAllBtn, 'hidden', true);
-    if (!rows.some(r => r.kind === 'retry')) rows = [{ kind: 'retry', label: 'Try again' }].concat(rows);
+    if (!rows.some(r => r.kind === 'retry')) {
+      rows = offlineRows().concat(rows.filter(r => r.kind !== 'update_all' && r.kind !== 'check'));
+      if (rows[rows.length - 1].kind === 'head') rows.pop();
+    }
     if (zone === 'list') {
       const currentKey = focusables[index] ? rowKey(focusables[index]) : focusKey;
       focusKey = focusAfterStale(currentKey, rows);
@@ -618,8 +626,6 @@ export function ServerScreen() {
       toggleClass(meta, 'stale', false);
       toggleClass(updateAllBtn, 'hidden', true);
       setText(meta, '');
-      zone = 'head';
-      headIdx = 0;
       render();
     }
     try {
