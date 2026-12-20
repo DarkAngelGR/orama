@@ -40,8 +40,23 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
   input.setAttribute('autocapitalize', 'off');
 
   const hintEl = h('div', 'prompt-hint', card);
+  const actions = h('div', 'modal-actions', card);
+  const cancelBtn = h('div', 'btn', actions);
+  h('span', '', cancelBtn).textContent = 'Cancel';
+  const okBtn = h('div', 'btn primary', actions);
+  h('span', '', okBtn).textContent = 'OK';
+
+  let editing = true;
+  let btnIdx = 0; // 0 Cancel, 1 OK
+  let done = false;
+  let hiding = false;
+  let focusTimer = 0;
+
   const paintHint = typing => {
-    setText(hintEl, (hint ? hint + ' · ' : '') + (typing ? 'OK to save' : 'OK to type') + ', Back to cancel');
+    setText(
+      hintEl,
+      (hint ? hint + ' · ' : '') + (typing ? 'OK to save · Back to stop typing' : 'Up to type · Back to cancel'),
+    );
   };
 
   function paintBoxes(focused) {
@@ -56,60 +71,107 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
     });
   }
 
-  paintHint(true);
-  paintBoxes(true);
+  function render() {
+    paintHint(editing);
+    if (ring) toggleClass(ring, 'on', editing);
+    paintBoxes(editing);
+    toggleClass(cancelBtn, 'focus', !editing && btnIdx === 0);
+    toggleClass(okBtn, 'focus', !editing && btnIdx === 1);
+  }
 
-  input.addEventListener('input', () => paintBoxes(document.activeElement === input));
+  function focusInput() {
+    if (done || hiding) return;
+    editing = true;
+    input.focus();
+    render();
+  }
+
+  function blurInput() {
+    clearTimeout(focusTimer);
+    editing = false;
+    btnIdx = 0;
+    input.blur();
+    render();
+  }
+
+  render();
+
+  input.addEventListener('input', () => paintBoxes(editing));
   input.addEventListener('focus', () => {
-    paintHint(true);
-    if (ring) toggleClass(ring, 'on', true);
-    paintBoxes(true);
+    if (done || hiding) return;
+    editing = true;
+    render();
   });
   input.addEventListener('blur', () => {
-    paintHint(false);
-    if (ring) toggleClass(ring, 'on', false);
-    paintBoxes(false);
+    if (done || hiding) return;
+    editing = false;
+    btnIdx = 0;
+    render();
   });
 
-  let done = false;
-  let focusTimer = 0;
   function save() {
     if (done) return;
     done = true;
+    clearTimeout(focusTimer);
     input.blur();
     router.back();
     onDone(input.value.trim());
   }
 
+  function cancel() {
+    if (done) return;
+    done = true;
+    clearTimeout(focusTimer);
+    input.blur();
+    router.back();
+    if (onCancel) onCancel();
+  }
+
   input.addEventListener('keydown', e => {
     if (e.keyCode === IME_DONE || e.keyCode === 13) save();
-    else if (e.keyCode === IME_CANCEL) input.blur();
+    else if (e.keyCode === IME_CANCEL) blurInput();
   });
 
   return {
     el,
     name: 'prompt',
     onShow() {
+      hiding = false;
       ambience.restore();
-      input.focus();
       clearTimeout(focusTimer);
-      focusTimer = setTimeout(() => input.focus(), 50);
+      focusInput();
+      focusTimer = setTimeout(focusInput, 50);
     },
-    onHide() { clearTimeout(focusTimer); input.blur(); },
-    destroy() { clearTimeout(focusTimer); },
+    onHide() {
+      hiding = true;
+      clearTimeout(focusTimer);
+      editing = false;
+      input.blur();
+    },
+    destroy() {
+      hiding = true;
+      clearTimeout(focusTimer);
+    },
     onKey(action) {
+      if (editing) {
+        if (action === 'enter') { save(); return true; }
+        if (action === 'back' || action === 'down') { blurInput(); return true; }
+        return true;
+      }
+      if (action === 'up') { focusInput(); return true; }
+      if (action === 'left') { btnIdx = 0; render(); return true; }
+      if (action === 'right') { btnIdx = 1; render(); return true; }
       if (action === 'enter') {
-        if (document.activeElement === input) save();
-        else input.focus();
+        if (btnIdx === 0) cancel();
+        else save();
         return true;
       }
       if (action === 'back') {
-        input.blur();
+        clearTimeout(focusTimer);
         // The router pops after this returns. onCancel must not pop again.
         if (onCancel && !done) { done = true; onCancel(); }
         return false;
       }
-      if (action === 'up' || action === 'down') { input.focus(); return true; }
       return true;
     },
   };
