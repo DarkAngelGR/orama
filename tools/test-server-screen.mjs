@@ -136,6 +136,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = noop;
 
 const router = await import('../app/js/router.js');
+const { hideNotice } = await import('../app/js/ui/notice.js');
 const { session } = await import('../app/js/session.js');
 const mediadash = await import('../app/js/plex/mediadash.js');
 const { railItemKey, railFocusIndex } = await import('../app/js/ui/rail.js');
@@ -379,8 +380,8 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     });
   };
 
+  const screen = ServerScreen();
   try {
-    const screen = ServerScreen();
     router.reset(screen);
 
     const buttons = screen.el.querySelectorAll('.server-actions .btn');
@@ -407,7 +408,7 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
         updates: { available: ['radarr'] },
       }),
     });
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(resolve => setImmediate(resolve));
 
     assert.equal(refreshBtn.classList.contains('focus'), true);
     assert.equal(updateAllBtn.classList.contains('hidden'), false);
@@ -415,7 +416,7 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     // Press Refresh while focused on Refresh, and make the request fail -> stale payload.
     fetchMode = 'fail';
     assert.equal(screen.onKey('enter'), true);
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(resolve => setImmediate(resolve));
 
     // Focus must stay on Refresh (not jump to Try again), and Update all must be hidden/guarded.
     assert.equal(refreshBtn.classList.contains('focus'), true);
@@ -445,7 +446,7 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     for (let i = 0; i < updateIdx; i++) screen.onKey('up');
     assert.equal(srows[0].classList.contains('focus'), true);
     screen.onKey('enter');
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(resolve => setImmediate(resolve));
 
     // Back in list on row 0; move up to Refresh, then right to Update all.
     screen.onKey('up');
@@ -454,16 +455,15 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     screen.onKey('right');
     assert.equal(updateAllBtn.classList.contains('focus'), true);
 
-    // Trigger refresh from list or via Refresh? Simulate failing refresh by pressing Left -> Enter on Refresh, or moving to Refresh after Update all disappears on next refresh:
     // Verify Update all focus moves to Refresh when markStale hides Update all.
     fetchMode = 'fail';
     screen.onShow(); // runs refresh(true) while Update all is focused
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(updateAllBtn.classList.contains('hidden'), true);
     assert.equal(refreshBtn.classList.contains('focus'), true);
-
-    screen.destroy();
   } finally {
+    hideNotice();
+    screen.destroy();
     session.server = prevServer;
     globalThis.fetch = prevFetch;
     mediadash.setManualUrl('');
