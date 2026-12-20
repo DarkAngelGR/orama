@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 120 120">
+  <title>Orama Beta</title>
+  <rect width="120" height="120" fill="#F5C451"/>
+  <!-- The launcher uses Orama's two arrows in reverse contrast. -->
+  <path d="M29 23 55 45 29 67Z M65 23 91 45 65 67Z" fill="#141519" stroke="#141519" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Outline the letters so the launcher artwork is independent of installed fonts. -->
+  <path fill="#141519" fill-rule="evenodd" d="
+    M30 82H37.7C44.4 82 44.6 88.6 41.1 90 45.3 91.2 44.8 98 37.9 98H30Z
+    M34 85.2V88.4H37.2C40 88.4 40 85.2 37.2 85.2Z
+    M34 91.4V94.8H37.6C40.6 94.8 40.6 91.4 37.6 91.4Z
+    M47 82H59V85.4H51V88.3H58.2V91.5H51V94.6H59V98H47Z
+    M62 82H76V85.6H71V98H67V85.6H62Z
+    M76 98 82 82H87L93 98H88.6L87.6 94.8H81.4L80.4 98Z
+    M82.5 91.5H86.5L84.5 85.8Z"/>
+</svg>
