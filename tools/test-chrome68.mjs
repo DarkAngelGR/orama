@@ -17,10 +17,6 @@ const CSS_EXCEPTIONS = [
   { file: 'browse-2.css', check: 'gap', selector: '.hero-meta', owner: 'B' },
   { file: 'browse-2.css', check: 'gap', selector: '.hero-actions', owner: 'B' },
   { file: 'browse-2.css', check: 'gap', selector: '.lib-letters', owner: 'B' },
-  { file: 'title-2.css', check: 'gap', selector: '.detail-meta', owner: 'C' },
-  { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-down', owner: 'C' },
-  { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-up', owner: 'C' },
-  { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-up.more-down', owner: 'C' },
 ];
 
 const CSS_RULES = [

@@ -47,6 +47,30 @@ export function playbackMode({ quality, media, audio, sub, forced, refused }) {
   return directOk && subsOk ? 'direct' : 'hls';
 }
 
+// Why playbackMode() converts, in one sentence, from the same inputs. '' when
+// it plays directly (or Force direct play has the last word).
+export function conversionReason({ quality, media, audio, sub, forced, refused }) {
+  if (quality.kbps) return 'Quality is set to ' + quality.label + ', so the server converts the picture.';
+  if (dvWithoutFallback(media)) return 'Dolby Vision without an HDR fallback: the server converts the picture for this TV.';
+  if (forced) return '';
+  if (refused) return 'This TV refused the file before, so the server converts it.';
+  const webos = isWebOS();
+  const caps = webos ? webosDirect() : DIRECT;
+  const up = s => String(s || '?').toUpperCase();
+  if (!caps.container[media.container]) return 'This TV can\'t open ' + up(media.container) + ' files directly.';
+  if (!caps.video[media.videoCodec]) return 'This TV can\'t decode ' + up(media.videoCodec) + ' video.';
+  if (!audioDirectOk(audio)) return up(audio.codec) + ' audio is set to convert (Settings › Audio formats).';
+  if (webos && audio && !webosAudioSwitch()) {
+    const all = streamsOf(media && media.Part && media.Part[0], 2);
+    if (all.length > 1 && all[0] !== audio) return 'This TV plays only the first audio track directly.';
+  }
+  if (sub && !isSidecarText(sub)) {
+    if (isEmbeddedText(sub)) { if (webos) return 'This TV can\'t show subtitles inside the file, so the server adds them.'; }
+    else return 'Picture subtitles are burned into the video.';
+  }
+  return '';
+}
+
 // Picture subtitles have to be burned into the picture. Text, including text
 // inside the file, is drawn by Orama, so a conversion for audio, quality, a
 // refused file or Dolby Vision can still copy the video.

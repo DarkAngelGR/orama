@@ -47,7 +47,6 @@ import {
 } from '../player/sleep.js';
 
 const OSD_HIDE_MS = 4000;
-const SEEK_COMMIT_MS = 900;
 const TIMELINE_MS = 10000;
 const TOAST_MS = 1800;
 const SUB_OFFSET_STEP = 250;
@@ -120,7 +119,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // ⏮ and ⏭ flank Play/Pause for episodes, for remotes without those keys.
   const prevBtn = h('div', 'osd-pill osd-ep hidden', actions);
   prevBtn.innerHTML = icons.skipPrev;
-  const ppBtn = h('div', 'btn osd-pp', actions);   // white only when focused, like the pills
+  const ppBtn = h('div', 'osd-pill osd-ep osd-pp', actions);
   const nextBtn = h('div', 'osd-pill osd-ep hidden', actions);
   nextBtn.innerHTML = icons.skipNext;
   const audioPill = h('div', 'osd-pill', actions);
@@ -135,20 +134,35 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   const qualB = h('b', '', qualPill);
   const chapPill = h('div', 'osd-pill hidden', actions);   // shown once the file has chapters
   h('span', '', chapPill).textContent = 'Chapters';
+  const chapB = h('b', '', chapPill);
+  const morePill = h('div', 'osd-pill osd-ep osd-more', actions);
+  morePill.setAttribute('aria-label', 'More options');
+  morePill.textContent = '⋯';
   // Watch Together starts from the title page; a pill here could only show a message.
   const togetherPill = h('div', 'osd-pill hidden', actions);
   h('span', '', togetherPill).textContent = 'Watch together';
-  const osdBtns = [prevBtn, ppBtn, nextBtn, audioPill, subPill, qualPill, chapPill, togetherPill];
+  const osdBtns = [prevBtn, ppBtn, nextBtn, audioPill, subPill, qualPill, chapPill, morePill, togetherPill];
   let osdCol = -1;   // -1: the bar (seek). Otherwise an index into osdBtns.
   const ppCol = osdBtns.indexOf(ppBtn);
 
   const skipBtn = h('div', 'skip hidden', el);
   const toastEl = h('div', 'toast', el);
-  const panel = h('div', 'tracks hidden', el);
+  const panel = h('div', 'options-drawer', el);
+  panel.setAttribute('aria-hidden', 'true');
+  h('h2', 'opts-title', panel).textContent = 'Options';
+  const panelCategories = h('div', 'opts-categories', panel);
+  const panelHead = h('div', 'opts-heading', panel);
+  const panelClip = h('div', 'opts-values', panel);
+  const panelTrack = h('div', 'opts-track', panelClip);
+  const panelRows = [];
+  for (let i = 0; i < 16; i++) {
+    const row = h('div', 'opts-row hidden', panelTrack);
+    panelRows.push({ el: row, label: h('div', 'opts-label', row), detail: h('div', 'opts-detail', row) });
+  }
   const upnext = h('div', 'upnext hidden', el);
   const guardEl = h('div', 'upnext hidden', el);
   const postplayPicker = new Picker(el);
-  const subPicker = new Picker(el);
+  postplayPicker.el.classList.add('osd-postplay');
   const tasteKey = activeTasteKey();
   let postplay;
   let ended = false;
@@ -186,7 +200,6 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let seekTarget = null;
   let seekCount = 0;
   let lastSeekAt = 0;
-  let seekTimer = 0;
   let osdTimer = 0;
   let timelineTimer = 0;
   let subTimer = 0;
@@ -287,8 +300,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     setText(tNow, clock(ms));
     setText(tLeft, '−' + clock(Math.max(0, duration - ms)));
     const ci = chapterIndex(chapters, ms);
-    setText(tInfo, ci >= 0 ? chapters[ci].title : '');
-    setText(osdWhen, timeOfDay(new Date(now)) + '  ·  ends ' + timeOfDay(new Date(now + Math.max(0, duration - ms))));
+    const chapter = ci >= 0 ? chapters[ci].title : '';
+    setText(tInfo, chapter);
+    setText(chapB, clipPill(chapter));
+    setText(osdWhen, timeOfDay(new Date(now)) + '  ·  Ends ' + timeOfDay(new Date(now + Math.max(0, duration - ms))));
   }
 
   // Ticks only. A chapter at the start sits under the bar's rounded cap.
@@ -319,13 +334,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function showOsd(sticky) {
-    if (playbackFailed()) return;   // the error message owns the screen
+    if (playbackFailed() || panelOpen) return;   // the error or drawer owns the screen
     toggleClass(el, 'osd-on', true);
     paintReadout(seekTarget != null ? seekTarget : position, true);
     clearTimeout(osdTimer);
     // A focused pill must not vanish while it is being used.
     if (osdCol >= 0) sticky = true;
-    if (!sticky && !paused) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
+    if (!sticky && !paused && seekTarget == null) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
   }
 
   function playbackFailed() { return !errorEl.classList.contains('hidden'); }
@@ -333,11 +348,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // The error message replaces the controls: nothing left to focus.
   function showFailure(text) {
     toggleClass(spinner, 'on', false);
+    stopSubtitleFetch();
+    showCue(NO_CUE);
     cancelSubtitleSearch('hide');   // its answer must not reopen a picker over the error
-    panel.classList.add('hidden');
-    if (subPicker.isOpen) subPicker.close();
+    closePanel(false);
     activeMarker = null;
     toggleClass(skipBtn, 'hidden', true);
+    toggleClass(el, 'has-skip', false);
     hideOsd();
     errorEl.classList.remove('hidden');
     setText(errorEl, text);
@@ -350,7 +367,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function paintOsdFocus() {
-    osdBtns.forEach((b, i) => toggleClass(b, 'focus', i === osdCol));
+    osdBtns.forEach((b, i) => toggleClass(b, 'focus', !panelOpen && i === osdCol));
     toggleClass(skipBtn, 'idle', osdCol >= 0);
     paintLobbyHint();
   }
@@ -376,13 +393,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const ep = item.type === 'episode';
     toggleClass(prevBtn, 'hidden', !ep || !neighbors.prev || !!together);
     toggleClass(nextBtn, 'hidden', !ep || (together ? !together.syncplay : !neighbors.next));
-    // Room for the two buttons comes out of the pill labels, clear of Skip intro.
-    toggleClass(actions, 'has-ep', !prevBtn.classList.contains('hidden') || !nextBtn.classList.contains('hidden'));
     if (osdCol >= 0 && osdBtns[osdCol].classList.contains('hidden')) { osdCol = ppCol; paintOsdFocus(); }
   }
 
   function paintTransport() {
-    ppBtn.innerHTML = (paused ? icons.play : icons.pause) + '<span>' + (paused ? 'Play' : 'Pause') + '</span>';
+    ppBtn.innerHTML = paused ? icons.play : icons.pause;
+    ppBtn.setAttribute('aria-label', paused ? 'Play' : 'Pause');
   }
 
   function clipPill(s) {
@@ -395,7 +411,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     toggleClass(audioPill, 'hidden', !!part && !streamsOf(part, 2).length);   // a video-only file has no Audio choice
     setText(subB, clipPill(subStream ? subtitleLabel(subStream) : 'Off'));
     const versions = (item.Media || []).length > 1;
-    setText(qualName, versions ? 'Version' : 'Quality');
+    setText(qualName, versions ? 'Quality / Version' : 'Quality');
     setText(qualB, clipPill(versions && media ? versionTitle(media) : (quality && quality.label) || ''));
     paintTransport();
   }
@@ -547,8 +563,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function renderTitles() {
-    const sub = item.type === 'episode' ? episodeLabel(item) + '   ' + item.title : String(item.year || '');
-    setText(osdTitle, item.type === 'episode' ? item.grandparentTitle : item.title);
+    const sub = item.type === 'episode' ? [episodeLabel(item), item.title].filter(Boolean).join(' · ') : String(item.year || '');
+    setText(osdTitle, item.type === 'episode' ? item.grandparentTitle || item.title : item.title);
     setText(osdSub, [sub, versionNote()].filter(Boolean).join('   ·   '));
     if (session.server) showLogo(osdLogo, osdTitle, item, p => session.server.image(p, 560, 140, { format: 'png' }));
     paintPills();
@@ -581,6 +597,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (m === activeMarker) return;
     activeMarker = m;
     toggleClass(skipBtn, 'hidden', !m);
+    toggleClass(el, 'has-skip', !!m);
     if (m) setText(skipBtn, skipLabel(m));
   }
 
@@ -602,6 +619,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!m) return;
     activeMarker = null;
     toggleClass(skipBtn, 'hidden', true);
+    toggleClass(el, 'has-skip', false);
     log('skip', m.type, clock(m.startTimeOffset), '→', clock(m.endTimeOffset));
     if (isFinalCredits(m, duration)) { finished(); return; }
     seekTarget = skipTarget(m, duration);
@@ -1048,12 +1066,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     renderProgress(seekTarget);
     showThumb(seekTarget);
     showOsd(true);
-    clearTimeout(seekTimer);
-    seekTimer = setTimeout(commitSeek, SEEK_COMMIT_MS);
   }
 
   async function commitSeek() {
-    clearTimeout(seekTimer);
     if (seekTarget == null || ended) return;   // after the end, Up next owns OK
     const target = seekTarget;
     seekTarget = null;
@@ -1206,20 +1221,30 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
   }
 
-  // --- Audio / subtitle picker ------------------------------------------
+  // --- Playback options drawer ------------------------------------------
 
-  const PANEL_COLS = [
-    { name: 'Audio', icon: icons.audio },
-    { name: 'Subtitles', icon: icons.subtitles },
-    { name: 'Quality', icon: icons.quality },
-    { name: 'Episode', icon: icons.tv },
-    { name: 'Sleep', icon: icons.sleep },
-  ];
-  const CHAPTER_COL = { name: 'Chapters', icon: icons.film };
-  let panelCols = PANEL_COLS.slice(0, 3); // Episode only for episodes with neighbours
+  const PANEL_CATEGORIES = ['Audio', 'Subtitles', 'Quality', 'Chapters', 'Episodes', 'Sleep'];
+  let panelOpen = false;
+  let panelOpener = -1;
   let panelCol = 0;
-  let panelIndex = [0, 0, 0];
-  let panelLists = [[], [], []];
+  let panelIndex = [];
+  let panelLists = [];
+  let panelCats = [];
+  let inCategories = false;
+  let adjusting = false;
+  let subSearch = null;
+
+  // Present the subtitle search steps in the drawer's value pane.
+  const subPicker = {
+    get isOpen() { return !!subSearch; },
+    onClose: null,
+    open(title, rows, onPick, onClose) {
+      subSearch = { title, rows, onPick, index: Math.max(0, rows.findIndex(r => r.on)) };
+      this.onClose = onClose;
+      renderPanel();
+    },
+    close() { subSearch = null; renderPanel(); },
+  };
 
   // With more than one version, the Quality column starts with them; the
   // conversions listed under them apply to the version playing.
@@ -1229,7 +1254,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return versionRows(medias).map((r, i) => ({ label: r.label, detail: r.detail, version: i, on: i === mediaIdx }));
   }
 
-  function openPanel() {
+  function openPanel(col, from = osdCol) {
     const audios = streamsOf(part, 2);
     const texts = streamsOf(part, 3);
     panelLists = [
@@ -1245,94 +1270,95 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const eps = [];
     if (neighbors.prev) eps.push({ label: 'Previous  ·  ' + episodeLabel(neighbors.prev) + '  ' + neighbors.prev.title, episode: neighbors.prev });
     if (neighbors.next) eps.push({ label: 'Next  ·  ' + episodeLabel(neighbors.next) + '  ' + neighbors.next.title, episode: neighbors.next });
-    panelCols = PANEL_COLS.slice(0, 3);
-    if (chapters.length) {
-      const cur = chapterIndex(chapters, seekTarget != null ? seekTarget : position);
-      panelLists.push(chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })));
-      panelCols.push(CHAPTER_COL);
-    }
-    // Watching together, these would leave the group: ⏭ is group-aware instead.
-    if (eps.length && !together) { panelLists.push(eps); panelCols.push(PANEL_COLS[3]); }
+    const cur = chapterIndex(chapters, position);
+    panelLists.push(chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })));
+    // Watching together, these would leave the group. The Next control is group-aware.
+    panelLists.push(together ? [] : eps);
     const curSleep = sleepMode();
     panelLists.push(sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })));
-    panelCols.push(PANEL_COLS[4]);
-    if (panelLists[2].some(o => o.version != null)) panelCols[2] = { name: 'Version', icon: icons.versions };
-    toggleClass(panel, 'tracks-4', panelCols.length === 4);
-    toggleClass(panel, 'tracks-5', panelCols.length === 5);
-    toggleClass(panel, 'tracks-6', panelCols.length >= 6);
     // External subtitle files are drawn by us, so their timing can be nudged.
     if (isSidecarText(subStream)) panelLists[1].push({ offset: true, label: timingLabel() });
     panelLists[1].push({ label: 'Search subtitles…', search: true });
     panelIndex = panelLists.map(l => Math.max(0, l.findIndex(x => x.on)));
-    panelFirst = panelLists.map(() => 0);
-    panelCol = Math.max(0, panelLists.findIndex(l => l.length));
-    renderPanel();
-    panel.classList.remove('hidden');
+    panelCats = panelLists.map((rows, i) => rows.length ? i : -1).filter(i => i >= 0);
+    panelCol = panelCats.includes(col) ? col : panelCats[0];
+    panelOpener = from;
+    inCategories = false;
+    adjusting = false;
+    panelOpen = true;
+    toggleClass(el, 'drawer-open', true);
+    panel.setAttribute('aria-hidden', 'false');
     hideOsd();
+    renderPanel();
   }
 
-  // A pill opens the panel on its own column. There is no Watch Together
-  // column: that session is started from the title page, before playback.
+  function closePanel(restore = true) {
+    if (!panelOpen) return;
+    panelOpen = false;
+    subSearch = null;
+    adjusting = false;
+    toggleClass(el, 'drawer-open', false);
+    panel.setAttribute('aria-hidden', 'true');
+    if (!restore) return;
+    osdCol = panelOpener;
+    if (osdCol >= 0 && osdBtns[osdCol].classList.contains('hidden')) osdCol = ppCol;
+    paintOsdFocus();
+    showOsd();
+  }
+
   function openOsdCol(col) {
     const btn = osdBtns[col];
     if (btn === prevBtn) { prevEpisode(); return; }
     if (btn === nextBtn) { nextEpisode(); return; }
-    if (!part) return;
-    if (btn === ppBtn || !btn) { openPanel(); return; }
+    if (!part || !started || playbackFailed()) return;
     if (btn === togetherPill) {
       toast(link ? 'Already watching together' : 'Watch together starts from the title page');
       return;
     }
-    if (btn === chapPill && !chapters.length) { toast('No chapters'); return; }
-    const want = btn === audioPill ? 'Audio' : btn === subPill ? 'Subtitles' : btn === qualPill ? 'Quality' : 'Chapters';
-    openPanel();
-    const i = panelCols.findIndex(c => c.name === want || (want === 'Quality' && c.name === 'Version'));
-    if (i > 0) { panelCol = i; renderPanel(); }
+    if (btn === ppBtn || btn === morePill) { openPanel(!together && (neighbors.next || neighbors.prev) ? 4 : 5); return; }
+    openPanel(btn === audioPill ? 0 : btn === subPill ? 1 : btn === qualPill ? 2 : 3);
   }
 
-  // Long lists (30 subtitle tracks...) scroll so the focused or chosen row is
-  // always visible, with a row of context above and below. Rows have a fixed
-  // height, so nothing needs measuring.
-  const PANEL_ROW = 68;      // .tracks-opt height + margin
-  const PANEL_VISIBLE = 11;  // rows that fit under the column heading
-  let panelFirst = [];
-
-  function scrollPanel(c) {
-    const n = panelLists[c].length;
-    if (n <= PANEL_VISIBLE) { panelFirst[c] = 0; return; }
-    const i = panelIndex[c];
-    let first = panelFirst[c] || 0;
-    if (i < first + 1) first = i - 1;
-    if (i > first + PANEL_VISIBLE - 2) first = i - PANEL_VISIBLE + 2;
-    panelFirst[c] = Math.max(0, Math.min(first, n - PANEL_VISIBLE));
+  function categoryName(i) {
+    return i === 2 && panelLists[i].some(opt => opt.version != null) ? 'Quality / Version' : PANEL_CATEGORIES[i];
   }
 
   function renderPanel() {
-    panel.innerHTML = '';
-    panelCols.forEach((spec, c) => {
-      const col = h('div', 'tracks-col', panel);
-      const head = h('div', 'tracks-head', col);
-      head.innerHTML = spec.icon;
-      h('span', '', head).textContent = spec.name;
-      scrollPanel(c);
-      const clip = h('div', 'tracks-list', col);
-      const listEl = h('div', 'tracks-track', clip);
-      const first = panelFirst[c];
-      const n = panelLists[c].length;
-      toggleClass(clip, 'more-up', first > 0);
-      toggleClass(clip, 'more-down', first + PANEL_VISIBLE < n);
-      if (first) setTransform(listEl, 'translateY(' + (-first * PANEL_ROW) + 'px)');
-      panelLists[c].forEach((opt, i) => {
-        const row = h('div', 'tracks-opt' + (opt.offset ? ' tracks-adjust' : '') + (opt.detail ? ' two-line' : ''), listEl);
-        if (opt.detail) {
-          h('div', 'tracks-opt-label', row).textContent = opt.label;
-          h('div', 'tracks-opt-detail', row).textContent = opt.detail;
-        } else {
-          row.textContent = opt.label;
-        }
-        toggleClass(row, 'on', opt.on);
-        toggleClass(row, 'focus', c === panelCol && i === panelIndex[c]);
-      });
+    if (!panelOpen) return;
+    panelCategories.innerHTML = '';
+    panelCats.forEach(i => {
+      const current = i === panelCol;
+      const row = h('div', 'opts-category', panelCategories);
+      toggleClass(row, 'current', current);
+      toggleClass(row, 'focus', current && inCategories);
+      h('div', 'opts-label', row).textContent = categoryName(i);
+      const chosen = panelLists[i].find(opt => opt.on);
+      if (chosen) h('div', 'opts-detail', row).textContent = chosen.label;
+    });
+
+    const list = subSearch ? subSearch.rows : panelLists[panelCol];
+    const index = subSearch ? subSearch.index : panelIndex[panelCol];
+    setText(panelHead, subSearch ? subSearch.title : categoryName(panelCol));
+    // Keep a full window of rows around the cursor, including at the list ends.
+    // Versions are 96px tall; ordinary choices are 72px. Both leave 8px between rows.
+    const strides = [0];
+    list.forEach(opt => strides.push(strides[strides.length - 1] + (opt.detail ? 104 : 80)));
+    const end = Math.max(0, strides[list.length] - 8 - 848);
+    const shift = Math.min(end, Math.max(0, strides[index] - 340));
+    let first = index;
+    while (first > 0 && strides[first] > shift) first--;
+    panelRows.forEach((row, i) => {
+      const at = first + i;
+      const opt = list[at];
+      toggleClass(row.el, 'hidden', !opt);
+      if (!opt) return;
+      setTransform(row.el, 'translateY(' + (strides[at] - shift) + 'px)');
+      setText(row.label, opt.label);
+      setText(row.detail, opt.detail || '');
+      toggleClass(row.el, 'two-line', !!opt.detail);
+      toggleClass(row.el, 'on', !!opt.on);
+      toggleClass(row.el, 'focus', !inCategories && at === index);
+      toggleClass(row.el, 'adjusting', adjusting && at === index);
     });
   }
 
@@ -1340,7 +1366,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const server = session.server;
     if (opt.sleep != null) {
       const picked = setSleep(opt.sleep, Date.now());
-      panel.classList.add('hidden');
+      closePanel();
       relabelSkip();   // "Next episode" depends on sleeping at the end
       toast(picked === 'off' ? 'Sleep off' : 'Sleep: ' + opt.label);
       return;
@@ -1349,7 +1375,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     // Chapter starts are milliseconds. 0 is a real chapter, so this is != null.
     // CH and prev/next already toggle subtitles and change episode.
     if (opt.chapter != null) {
-      panel.classList.add('hidden');
+      closePanel();
       if (!started) return;
       seekTarget = opt.chapter;
       toast(opt.label);
@@ -1358,12 +1384,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       return;
     }
     if (col === 2 && opt.version != null) {
-      panel.classList.add('hidden');
+      closePanel();
       if (opt.version !== mediaIdx) switchVersion(opt.version);
       return;
     }
     if (col === 2) {
-      panel.classList.add('hidden');
+      closePanel();
       if (opt.quality === quality) return;
       cancelSubtitleSearch('replaced');
       quality = opt.quality;
@@ -1375,13 +1401,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       return;
     }
     if (opt.search) {
-      panel.classList.add('hidden');
       const audio = audioStream;
       openSubtitleSearch({
         picker: subPicker, server, item, mediaId: media && media.id,
         audioLang: lang.ofStream(audio),
         alive: () => alive && !ended,
-        onCancel() { if (alive && !ended) focusSubtitleRow(); },
+        onCancel: renderPanel,
         onAdded: found => applyDownloadedSubtitle(found),
       });
       return;
@@ -1400,7 +1425,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (col === 0) rememberShowTracks(showKeyOf(item), { audio: langOf(audioStream) });
     else rememberShowTracks(showKeyOf(item), { sub: subStream ? langOf(subStream) : null, subForced: !!(subStream && subStream.forced) });
     rememberStreams();
-    panel.classList.add('hidden');
+    closePanel();
     const wanted = decideMode();
     const nextBurn = burnSubtitleId(subStream, burnText);
     const sessionBurn = opening ? openingBurn : hlsBurnId;
@@ -1450,49 +1475,51 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     await choose(1, { stream: live });
   }
 
-  function focusSubtitleRow() {
-    if (!alive || !part) return;
-    openPanel();
-    const col = panelCols.findIndex(c => c.name === 'Subtitles');
-    if (col < 0) return;
-    panelCol = col;
-    const row = panelLists[col].findIndex(x => x.search);
-    if (row >= 0) panelIndex[col] = row;
-    renderPanel();
-  }
-
   function timingLabel() {
-    return '‹  Timing ' + offsetLabel(subOff) + '  ›';
+    return 'Timing · ' + offsetLabel(subOff);
   }
 
   function panelKey(action) {
-    if (action === 'back' || action === 'up' && panelIndex[panelCol] === 0) { panel.classList.add('hidden'); return true; }
-    const cur = panelLists[panelCol][panelIndex[panelCol]];
-    if (cur && cur.offset) {
-      // On the timing row, left/right adjust instead of switching columns.
+    if (action === 'stop') { exit(); return true; }
+    if (subSearch) {
+      if (action === 'back' || action === 'left') {
+        const cancel = subPicker.onClose;
+        if (cancel) cancel();
+      } else if (action === 'enter') {
+        const opt = subSearch.rows[subSearch.index];
+        if (opt) subSearch.onPick(opt.value);
+      } else {
+        const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
+        subSearch.index = Math.max(0, Math.min(subSearch.rows.length - 1, subSearch.index + dir));
+        renderPanel();
+      }
+      return true;
+    }
+    if (adjusting) {
+      if (action === 'back' || action === 'enter') adjusting = false;
       if (action === 'left' || action === 'right') {
         const step = action === 'right' ? SUB_OFFSET_STEP : -SUB_OFFSET_STEP;
         subOff = Math.max(-SUB_OFFSET_MAX, Math.min(SUB_OFFSET_MAX, subOff + step));
         setSubOffset(subStream.id, subOff);
-        cur.label = timingLabel();
-        renderPanel();
-        return true;
+        panelLists[panelCol][panelIndex[panelCol]].label = timingLabel();
       }
-      if (action === 'enter') { panel.classList.add('hidden'); return true; }
-    }
-    if (action === 'left' || action === 'right') {
-      // Skip empty columns (a file with no audio tracks), so a row always has focus.
-      const dir = action === 'left' ? -1 : 1;
-      for (let c = panelCol + dir; c >= 0 && c < panelCols.length; c += dir) {
-        if (panelLists[c] && panelLists[c].length) { panelCol = c; break; }
-      }
-    }
-    if (action === 'up') panelIndex[panelCol]--;
-    if (action === 'down') panelIndex[panelCol] = Math.min(panelLists[panelCol].length - 1, panelIndex[panelCol] + 1);
-    if (action === 'enter') {
-      const opt = panelLists[panelCol][panelIndex[panelCol]];
-      if (opt) choose(panelCol, opt);
+    } else if (action === 'back') {
+      closePanel();
       return true;
+    } else if (inCategories) {
+      const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
+      const at = panelCats.indexOf(panelCol);
+      panelCol = panelCats[Math.max(0, Math.min(panelCats.length - 1, at + dir))];
+      if (action === 'right' || action === 'enter') inCategories = false;
+    } else if (action === 'left') {
+      inCategories = true;
+    } else if (action === 'enter') {
+      const opt = panelLists[panelCol][panelIndex[panelCol]];
+      if (opt.offset) adjusting = true;
+      else { choose(panelCol, opt); return true; }
+    } else {
+      const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
+      panelIndex[panelCol] = Math.max(0, Math.min(panelLists[panelCol].length - 1, panelIndex[panelCol] + dir));
     }
     renderPanel();
     return true;
@@ -1619,16 +1646,16 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     stopSubtitleFetch();
     position = duration;
     activeMarker = null;
+    showCue(NO_CUE);
     toggleClass(skipBtn, 'hidden', true);
+    toggleClass(el, 'has-skip', false);
     report('stopped');
     clearInterval(timelineTimer);
     hideOsd();
     // Nothing from playback may still look focused over Up next or the picks.
-    clearTimeout(seekTimer);
     seekTarget = null;
     toggleClass(el, 'seeking', false);
-    panel.classList.add('hidden');
-    if (subPicker.isOpen) subPicker.close();
+    closePanel(false);
     player.close();
     if (link && together && together.syncplay) {
       // A local up-next or "Still watching?" would leave the group behind.
@@ -1691,16 +1718,14 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     clearInterval(upnextTimer);
     clearInterval(guardTimer);
     upnext.classList.add('hidden');
-    panel.classList.add('hidden');
+    closePanel(false);
     // The card takes every key: nothing behind it may still look focused.
     if (seekTarget != null) {   // a pending seek would bring the OSD back over the card
-      clearTimeout(seekTimer);
       seekTarget = null;
       toggleClass(el, 'seeking', false);
       renderProgress(position);
     }
     cancelSubtitleSearch('hide');
-    if (subPicker.isOpen) subPicker.close();
     if (postplayPicker.isOpen) postplayPicker.close();
     hideOsd();
     toggleClass(el, 'guarded', true);
@@ -1842,7 +1867,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       };
     }
     if (started && position < duration) report('stopped');
-    [seekTimer, osdTimer, subTimer, signTimer, toastTimer].forEach(clearTimeout);
+    [osdTimer, subTimer, signTimer, toastTimer].forEach(clearTimeout);
     dropThumbs();
     clearInterval(timelineTimer);
     clearInterval(upnextTimer);
@@ -1893,8 +1918,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     },
     onKey(action) {
       if (guard) return guardKey(action);
-      if (subPicker.isOpen) return subPicker.onKey(action);
-      noteActivity();
+        noteActivity();
       if (!upnext.classList.contains('hidden')) {
         if (action === 'enter') { playNext(false); return true; }
         if (action === 'back' || action === 'stop') { exit(); return true; }
@@ -1905,7 +1929,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         else if (postplayPicker.isOpen && (action === 'up' || action === 'down' || action === 'enter')) postplayPicker.onKey(action);
         return true;
       }
-      if (!panel.classList.contains('hidden')) return panelKey(action);
+      if (panelOpen) return panelKey(action);
       switch (action) {
         case 'enter':
           if (seekTarget != null) commitSeek();
@@ -1938,7 +1962,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           if (!part || !started || playbackFailed()) return true;
           if (seekTarget != null) return true;   // OK still commits the seek: keep the bar focused
           if (osdCol < 0) { osdCol = ppCol; paintOsdFocus(); showOsd(true); return true; }
-          if (osdCol === ppCol) { openPanel(); return true; }
+          if (osdCol === ppCol) { openOsdCol(osdCol); return true; }
           if (osdBtns[osdCol] === prevBtn || osdBtns[osdCol] === nextBtn) return true;
           openOsdCol(osdCol); return true;
         // Green on remotes that have colour keys; CH ▲/▼ on the ones that don't.

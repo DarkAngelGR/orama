@@ -2,15 +2,13 @@
 // library items (with file details) and catalog items (not on your server).
 // Up/Down scroll the page; Back closes it.
 import { h, setText, setTransform } from '../util/dom.js';
-import { HeroArt } from '../ui/backdrop.js';
-import { session } from '../session.js';
+import { mountClock, mountCrumb } from '../ui/rail.js';
 import { metaLine, duration, episodeLabel } from '../util/format.js';
 import { scores } from '../util/ratings.js';
 import * as router from '../router.js';
 import { versionRows } from '../player/options.js';
 
-const VIEW_H = 752;  // visible height of the scrolling area (.info-view)
-const STEP = 320;    // px per Up/Down press
+const STEP = 240;    // px per Up/Down press
 const CAST_MAX = 24;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
@@ -101,33 +99,52 @@ export function facts(item) {
 
 export function InfoScreen(item) {
   const el = h('div', 'screen info');
-  const art = new HeroArt(el, 'hero-art info-art');
+  const crumb = mountCrumb(el);
+  const stopClock = mountClock(el);
   const head = h('div', 'info-head', el);
   const title = h('h1', 'info-title', head);
   const meta = h('div', 'info-meta', head);
   const view = h('div', 'info-view', el);
   const track = h('div', 'info-track', view);
-  const left = h('div', 'info-left', track);
-  const right = h('div', 'info-right', track);
   const hint = h('div', 'info-hint', el);
-
   let offset = 0;
-  let maxOffset = -1; // measured on first scroll, once the page is laid out
+  let maxOffset = 0;
 
   const isEpisode = item.type === 'episode';
-  setText(title, isEpisode ? item.grandparentTitle || item.title : item.title);
+  const name = isEpisode ? item.grandparentTitle || item.title : item.title || item.name;
+  setText(title, name);
   setText(meta, metaLine(item));
-  const artPath = isEpisode ? (item.grandparentArt || item.art) : item.art;
-  if (artPath && session.server) art.set(session.server.image(artPath, 1920, 1080));
 
-  if (item.tagline) h('div', 'info-tagline', left).textContent = item.tagline;
-  if (isEpisode && item.title) h('div', 'info-tagline', left).textContent = episodeLabel(item) + '   ' + item.title;
-  h('p', 'info-summary', left).textContent = item.summary || 'No description available.';
+  function section(label, cls) {
+    const node = h('section', 'info-section' + (cls ? ' ' + cls : ''), track);
+    h('h2', '', node).textContent = label;
+    return node;
+  }
 
+  const overview = section('Overview');
+  if (item.tagline) h('div', 'info-tagline', overview).textContent = item.tagline;
+  if (isEpisode && item.title) h('div', 'info-tagline', overview).textContent = episodeLabel(item) + ' · ' + item.title;
+  h('p', 'info-summary', overview).textContent = item.summary || 'No description available.';
+
+  const crewLabels = ['Director', 'Directors', 'Written by', 'Produced by'];
+  const fileLabels = ['File', 'Versions', 'Audio', 'Subtitles'];
+  const details = facts(item);
+  function showFacts(parent, entries) {
+    const list = h('div', 'info-facts', parent);
+    entries.forEach(([label, value]) => {
+      const row = h('div', 'info-fact', list);
+      if (label !== 'File') h('div', 'info-label', row).textContent = label;
+      h('div', 'info-value', row).textContent = String(value);
+    });
+  }
+  showFacts(overview, details.filter(([label]) => !crewLabels.includes(label) && !fileLabels.includes(label)));
+
+  const crew = details.filter(([label]) => crewLabels.includes(label));
   const cast = (item.Role || []).slice(0, CAST_MAX);
-  if (cast.length) {
-    h('div', 'info-label info-section', left).textContent = 'Cast';
-    const grid = h('div', 'info-cast', left);
+  if (crew.length || cast.length) {
+    const people = section('Cast & crew');
+    if (crew.length) showFacts(people, crew);
+    const grid = h('div', 'info-cast', people);
     cast.forEach(r => {
       const c = h('div', 'info-person', grid);
       h('div', 'info-name', c).textContent = r.tag;
@@ -135,20 +152,11 @@ export function InfoScreen(item) {
     });
   }
 
-  facts(item).forEach(([label, value]) => {
-    const f = h('div', 'info-fact', right);
-    h('div', 'info-label', f).textContent = label;
-    h('div', 'info-value', f).textContent = String(value);
-  });
-
-  function measure() {
-    if (maxOffset < 0) maxOffset = Math.max(0, track.offsetHeight - VIEW_H);
-    return maxOffset;
-  }
+  const files = details.filter(([label]) => fileLabels.includes(label));
+  if (files.length) showFacts(section('File', 'info-file'), files);
 
   function scroll(dir) {
-    const max = measure();
-    const next = Math.max(0, Math.min(max, offset + dir * STEP));
+    const next = Math.max(0, Math.min(maxOffset, offset + dir * STEP));
     if (next === offset) return;
     offset = next;
     setTransform(track, 'translate3d(0,' + -offset + 'px,0)');
@@ -156,14 +164,19 @@ export function InfoScreen(item) {
   }
 
   function renderHint() {
-    const max = measure();
-    setText(hint, max === 0 ? '' : offset >= max ? '▲  Scroll up' : offset === 0 ? '▼  More below' : '▲ ▼  Scroll');
+    setText(hint, maxOffset === 0 ? '' : offset >= maxOffset ? '▲  Scroll up' : offset === 0 ? '▼  More below' : '▲ ▼  Scroll');
   }
 
   return {
     el,
     name: 'info',
-    onShow() { renderHint(); },
+    crumb: item.title || item.name,
+    onShow(screen) {
+      crumb.set(screen && screen.from);
+      maxOffset = Math.max(0, track.offsetHeight - view.clientHeight);
+      renderHint();
+    },
+    destroy: stopClock,
     onKey(action) {
       if (action === 'down' || action === 'right') { scroll(1); return true; }
       if (action === 'up' || action === 'left') { scroll(-1); return true; }

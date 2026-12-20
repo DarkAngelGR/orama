@@ -1,16 +1,89 @@
-.detail-art {
-  left: 0; top: 0; width: 1920px; height: 1080px;
-  transition: opacity 400ms ease; will-change: opacity;
+/* Shared title header, mounted directly by Catalog and on the Detail track. */
+.title-head {
+  position: absolute; left: 80px; top: 120px; width: 960px; height: 660px;
+  contain: strict;
 }
-.detail-art .hero-fade {
-  background: linear-gradient(90deg, #07080a 0, rgba(7, 8, 10, 0.9) 38%, rgba(7, 8, 10, 0.2) 70%),
-    linear-gradient(0deg, #07080a 0, rgba(7, 8, 10, 0.95) 40%, rgba(7, 8, 10, 0) 70%);
+.title-head .detail-eyebrow, .title-head .catalog-eyebrow, .play-card-title, .ep-label {
+  height: 28px; color: var(--text-2);
+  font: 700 var(--fs-micro)/28px var(--font); letter-spacing: .14em; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.detail.shifted .detail-art { opacity: 0.55; }
-/* Scrolled down: the title sliding off the top fades out instead of being cut by the screen edge. */
-.detail::after {
-  content: ''; position: absolute; left: 0; top: 0; width: 1920px; height: 200px; pointer-events: none;
-  background: linear-gradient(180deg, #07080a 35%, rgba(7, 8, 10, 0));
-  opacity: 0; transition: opacity 250ms ease;
+.detail-titlebox {
+  position: absolute; left: 0; top: 44px; width: 100%; height: 160px;
+  display: flex; align-items: center;
 }
-.detail.shifted::after { opacity: 1; }
+.detail-logo { display: block; max-width: 640px; max-height: 140px; object-fit: contain; }
+.title-head .detail-title, .title-head .catalog-title {
+  font: 800 var(--fs-display)/1 var(--font); letter-spacing: -.03em;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  overflow-wrap: break-word; max-height: 160px;
+}
+.detail-meta, .detail-credits, .detail-summary, .detail-progress, .detail-buttons {
+  position: absolute; left: 0; width: 100%;
+}
+.detail-meta {
+  display: flex; align-items: center; top: 220px; height: 36px; overflow: hidden;
+  font: 600 var(--fs-body)/36px var(--font); color: var(--text-2); white-space: nowrap;
+}
+.detail-meta > span + span { margin-left: 12px; }
+.detail-meta .meta-bit + .meta-bit::before { content: '·'; margin-right: 12px; }
+.detail-credits {
+  top: 268px; height: 30px; font: 600 var(--fs-label)/30px var(--font);
+  color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.detail-summary {
+  top: 316px; height: 122px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.detail.show-like .detail-summary { height: 82px; -webkit-line-clamp: 2; }
+.detail-progress { top: 446px; width: 520px; }
+.detail-progress.off { display: none; }
+.detail-progress-text {
+  display: block; margin-top: 8px; color: var(--text-2);
+  font: 600 var(--fs-label)/30px var(--font); font-variant-numeric: tabular-nums;
+}
+.detail-buttons { top: 506px; height: 72px; display: flex; }
+.detail-buttons .btn { flex: 0 1 auto; min-width: 0; padding: 0 24px; margin-right: 12px; box-shadow: none; }
+.detail-buttons .btn.primary svg { color: inherit; }
+.detail-buttons .btn.icon { flex: none; padding: 0; margin-right: 0; }
+.detail-buttons .btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.detail-viewport { position: absolute; left: 0; top: 104px; width: 1920px; height: 976px; overflow: hidden; }
+.detail-scroll {
+  position: absolute; left: 0; top: -104px; width: 1920px;
+  will-change: transform; transition: transform var(--t-track) var(--ease-even);
+}
+.detail-zones { position: absolute; left: 0; width: 1920px; }
+.detail-cast { position: relative; width: 1920px; margin-bottom: 32px; }
+.detail-art { will-change: opacity; transition: opacity var(--t-art) var(--ease); }
+.detail.shifted .detail-art { opacity: .22; }
+
+.play-card {
+  position: absolute; left: 1184px; top: 280px; width: 656px; height: 520px;
+  padding: 32px; border-radius: var(--r-card); background: var(--surface); contain: strict;
+}
+.play-card-rows { margin-top: 16px; }
+.play-card-row {
+  display: flex; align-items: center; height: 72px; padding: 0 16px;
+  border-radius: var(--r-control); border-bottom: 1px solid var(--line); white-space: nowrap;
+}
+.play-card-row:last-child { border-bottom-color: transparent; }
+.play-card-name, .play-card-chev { flex: none; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
+.play-card-value {
+  flex: 1; margin-left: 20px; font: 600 var(--fs-body)/36px var(--font);
+  text-align: right; overflow: hidden; text-overflow: ellipsis;
+}
+.play-card-chev { width: 12px; text-align: right; margin-left: 12px; }
+.detail:not(.picker-open) .play-card-row.focus { background: var(--focus); color: var(--on-focus); }
+.detail:not(.picker-open) .play-card-row.focus > span { color: var(--on-focus); }
+.play-card-foot {
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line);
+  font: 600 var(--fs-label)/26px var(--font); color: var(--text-2);
+}
+.play-card-state.ok { color: var(--ok); }
+.play-card-state.warn { color: var(--warn); }
+.play-card-reason {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+html.fast .detail-scroll { transition-duration: var(--t-track-fast); }
+html.no-motion .detail-scroll, html.no-motion .detail-art { transition: none; }

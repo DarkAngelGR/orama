@@ -1,60 +1,51 @@
-/* ---------- detail ---------- */
+/* Episodes. Clip margins leave 10px for the focus ring on every edge. */
+.ep-section { position: relative; width: 1920px; height: 930px; }
+.ep-label { position: absolute; top: 0; }
+.ep-label-seasons { left: 80px; }
+.ep-label-list { left: 528px; right: 80px; }
+.ep-seasons, .ep-list { position: absolute; top: 34px; height: 896px; overflow: hidden; }
+.ep-seasons { left: 70px; width: 420px; }
+.ep-list { left: 518px; width: 1332px; }
+.ep-seasons-track, .ep-list-track {
+  position: absolute; left: 10px; top: 10px; right: 10px; height: 100%;
+  will-change: transform; transition: transform var(--t-track) var(--ease-even);
+}
+.ep-season {
+  position: absolute; left: 0; top: 0; width: 100%; height: 72px;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px; border-radius: var(--r-control); background: var(--surface);
+  color: var(--text); font: 600 var(--fs-body)/36px var(--font);
+}
+.ep-season-name, .ep-title, .ep-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ep-season-side { flex: none; margin-left: 12px; font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
+.ep-season.cur { background: var(--surface-2); box-shadow: inset 4px 0 var(--gold); }
+.detail:not(.picker-open) .ep-season.focus { color: var(--on-focus); background: var(--focus); }
+.detail:not(.picker-open) .ep-season.focus .ep-season-side { color: var(--on-focus); }
+.detail:not(.picker-open) .ep-season.cur.focus { box-shadow: inset 4px 0 var(--gold-deep); }
 
-.detail-body {
-  position: absolute; left: 120px; top: 110px; width: 1680px;
-  will-change: transform; transition: transform 380ms var(--ease);
+.ep-card {
+  position: absolute; top: 0; left: 0; width: 100%; height: 176px; contain: strict;
+  display: flex; align-items: center; padding: 7px;
+  border-radius: var(--r-card); background: var(--surface);
 }
-.detail-eyebrow {
-  height: 28px; font: 700 22px/28px var(--body); letter-spacing: 0.18em;
-  color: var(--accent); text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.ep-still {
+  position: relative; width: 288px; height: 162px; overflow: hidden; flex: none;
+  border-radius: var(--r-tile); background: var(--surface-2);
 }
-.detail-logo { display: block; max-width: 720px; max-height: 180px; margin-top: 12px; object-fit: contain; object-position: left bottom; }
-.detail-title { font: 800 104px/0.95 var(--display); letter-spacing: -0.04em; max-width: 1100px; }
-.detail-sub { margin-top: 12px; min-height: 0; font: 600 26px var(--body); color: rgba(255, 255, 255, 0.72); }
-.detail-sub:empty { display: none; }
-.detail-meta {
-  display: flex; align-items: center; gap: 14px; margin-top: 16px; height: 36px; overflow: hidden;
-  font: 600 26px/36px var(--body); color: rgba(255, 255, 255, 0.75); white-space: nowrap;
+.ep-img { width: 100%; height: 100%; object-fit: cover; }
+.ep-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--moat); }
+.ep-bar i { display: block; width: 100%; height: 100%; background: var(--gold); transform-origin: 0 0; }
+.ep-text { flex: 1; min-width: 0; margin: 0 24px; }
+.ep-title { font: 700 var(--fs-h3)/40px var(--font); }
+.ep-meta, .ep-sum { color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
+.ep-meta, .ep-season-side { font-variant-numeric: tabular-nums; }
+.ep-sum {
+  height: 60px; margin-top: 4px; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; overflow: hidden;
 }
-.detail-credits {
-  margin-top: 14px; max-width: 1000px; height: 28px;
-  font: 500 22px/28px var(--body); color: rgba(255, 255, 255, 0.55);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.ep-list > .ep-ring {
+  left: 2px; top: 2px; width: 1328px; height: 192px;
+  border-radius: calc(var(--r-card) + var(--ring-out)); transition: transform var(--t-ring) var(--ease-even);
 }
-.detail-credits:empty { display: none; }
-.detail-summary {
-  margin-top: 18px; max-width: 900px; max-height: 126px;
-  font: 400 28px/1.5 var(--body); color: rgba(255, 255, 255, 0.72);
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-}
-.detail.show-like .detail-summary,
-.detail.show-like .detail-credits,
-.detail.show-like .detail-sub { display: none; }
-.detail-progress { margin-top: 22px; width: 520px; }
-.detail-progress-bar { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
-.detail-progress-bar i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: 0 0; }
-.detail-progress-text { margin-top: 10px; font: 600 20px/1 var(--body); color: rgba(255, 255, 255, 0.6); }
-.detail-buttons { margin-top: 34px; height: 80px; white-space: nowrap; }
-
-/* A catalog title (not on your server) on the detail layout */
-.catalog-badge {
-  display: inline-block; height: 40px; padding: 0 18px; margin-bottom: 18px; border-radius: 20px;
-  background: var(--accent); color: #fff; font: 600 21px/40px var(--body);
-}
-.catalog-note { margin-top: 14px; min-height: 34px; max-width: 1300px; font: 500 25px/34px var(--body); color: var(--cream); }
-
-/* Quality / audio / subtitle choices under the Play buttons */
-.detail-options { display: flex; max-width: 1680px; margin-top: 18px; height: 54px; white-space: nowrap; }
-.detail-options .opt { flex: 0 1 auto; min-width: 0; }   /* long values shrink, so the last option stays on screen */
-.detail-options .opt svg, .detail-options .opt-name { flex: none; }
-.detail-options .opt-value { min-width: 0; }
-
-.detail-seasons { position: relative; margin: 24px 0 0 -22px; height: 56px; width: 1702px; overflow: hidden; }   /* -22px: the pills' text lines up with the title; 4px of room for the focus ring */   /* -18px: the pills' text lines up with the title */
-.detail-seasons-track {
-  position: absolute; left: 4px; top: 4px; white-space: nowrap;
-  will-change: transform; transition: transform 260ms var(--ease);
-}
-
-.detail-episodes { position: relative; margin: 16px 0 0 -120px; width: 1920px; height: 360px; }
-.detail-cast { position: relative; margin: 40px 0 0 -120px; width: 1920px; }
+html.fast .ep-seasons-track, html.fast .ep-list-track, html.fast .ep-list > .ep-ring { transition-duration: var(--t-track-fast); }
+html.no-motion .ep-seasons-track, html.no-motion .ep-list-track, html.no-motion .ep-list > .ep-ring { transition: none; }
