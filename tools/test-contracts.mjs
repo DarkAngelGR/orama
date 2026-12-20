@@ -109,7 +109,7 @@ globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = noop;
 
 const { Rail, mountCrumb } = await import('../app/js/ui/rail.js');
-const { LetterPicker } = await import('../app/js/ui/picker.js');
+const { Picker, LetterPicker } = await import('../app/js/ui/picker.js');
 const router = await import('../app/js/router.js');
 const { HeroArt } = await import('../app/js/ui/backdrop.js');
 const { Row } = await import('../app/js/ui/row.js');
@@ -270,6 +270,125 @@ test('LetterPicker supports 6-column navigation, # bucket, and picker-open state
   assert.equal(closed, 1);
 
   parent.remove();
+});
+
+test('Picker supports mixed-height rows and scrolls 12 two-line rows so the last row stays visible', () => {
+  const parent = makeEl('div');
+  rootDoc.body.appendChild(parent);
+  const picker = new Picker(parent);
+
+  const parseY = t => {
+    const m = /translateY\((-?\d+(?:\.\d+)?)px\)/.exec(String(t || ''));
+    return m ? Number(m[1]) : 0;
+  };
+
+  // 12 two-line rows (96px each, total 1152px, viewport 836px).
+  const twoLine = Array.from({ length: 12 }, (_, i) => ({
+    label: 'Version ' + (i + 1),
+    detail: '1080p · Direct Play',
+    value: i,
+    on: i === 0,
+  }));
+  picker.open('Versions', twoLine, () => {});
+  for (let i = 0; i < 11; i++) picker.onKey('down');
+  assert.equal(picker.index, 11);
+  const lastTwoLineY = 11 * 96;
+  const scroll12 = -parseY(picker.list.style.transform);
+  assert.ok(lastTwoLineY - scroll12 >= 0, 'last row top must be inside viewport');
+  assert.ok(lastTwoLineY + 92 - scroll12 <= 836, 'last row bottom must be inside 836px viewport');
+
+  // Mixed single-line (76px) and two-line (96px) rows.
+  const mixed = [
+    { label: 'Auto', value: 'auto', on: true },
+    { label: 'Original', detail: '4K HEVC', value: 'orig' },
+    { label: 'English', value: 'en' },
+    { label: 'Greek', detail: 'SRT · External', value: 'el' },
+    { label: 'French', value: 'fr' },
+    { label: 'German', detail: 'ASS · Forced', value: 'de' },
+    { label: 'Spanish', value: 'es' },
+    { label: 'Italian', value: 'it' },
+    { label: 'Japanese', detail: 'TrueHD 7.1', value: 'ja' },
+    { label: 'Korean', value: 'ko' },
+    { label: 'Portuguese', detail: 'AAC 5.1', value: 'pt' },
+  ];
+  picker.open('Mixed', mixed, () => {});
+  let y = 0;
+  for (let i = 0; i < mixed.length; i++) {
+    const rowH = mixed[i].detail ? 96 : 76;
+    const bodyH = mixed[i].detail ? 92 : 72;
+    const scroll = -parseY(picker.list.style.transform);
+    assert.ok(y - scroll >= 0, `row ${i} top visible`);
+    assert.ok(y + bodyH - scroll <= 836, `row ${i} bottom visible`);
+    y += rowH;
+    if (i < mixed.length - 1) picker.onKey('down');
+  }
+
+  picker.close();
+  parent.remove();
+});
+
+test('Rail invalidates stale pushAsync destination when reselecting current tab or same library', async () => {
+  const container = makeEl('div');
+  rootDoc.body.appendChild(container);
+  router.init(container, () => false);
+  let railHome = null;
+  let railLib = null;
+
+  try {
+    const home = { el: makeEl('div'), name: 'home', crumb: 'Home' };
+    router.reset(home);
+
+    // Case 1: on Home, trigger slow Search, then reselect Home in bar before Search resolves.
+    let resolveSearch;
+    const pendingSearch = new Promise(r => { resolveSearch = r; });
+    let searchDestroyed = false;
+    const searchPromise = router.pushAsync(
+      () => pendingSearch,
+      { destination: true },
+    );
+
+    railHome = Rail(home.el, { current: 'home', onActivate: () => {} });
+    railHome.setSections([{ key: '1', title: 'Movies', type: 'movie' }]);
+    railHome.openRail();
+    assert.equal(railHome.onKey('enter'), 'closed'); // reselects Home
+
+    resolveSearch({ el: makeEl('div'), name: 'search', destroy() { searchDestroyed = true; } });
+    await searchPromise;
+    assert.equal(searchDestroyed, true);
+    assert.equal(router.top(), home);
+    railHome.destroy();
+    railHome = null;
+
+    // Case 2: on Library Movies (section 1), trigger slow Search, then reselect Movies in Libraries picker.
+    const movies = { el: makeEl('div'), name: 'library', sectionKey: '1', crumb: 'Movies' };
+    router.setDestination(movies);
+
+    let resolveSearch2;
+    const pendingSearch2 = new Promise(r => { resolveSearch2 = r; });
+    let search2Destroyed = false;
+    const searchPromise2 = router.pushAsync(
+      () => pendingSearch2,
+      { destination: true },
+    );
+
+    railLib = Rail(movies.el, { current: '1', onActivate: () => {} });
+    railLib.setSections([
+      { key: '1', title: 'Movies', type: 'movie' },
+      { key: '2', title: 'Shows', type: 'show' },
+    ]);
+    railLib.openRail();
+    railLib.openLibrariesPicker();
+    assert.equal(railLib.onKey('enter'), true); // reselects Movies (section 1)
+
+    resolveSearch2({ el: makeEl('div'), name: 'search', destroy() { search2Destroyed = true; } });
+    await searchPromise2;
+    assert.equal(search2Destroyed, true);
+    assert.equal(router.top(), movies);
+  } finally {
+    if (railHome) railHome.destroy();
+    if (railLib) railLib.destroy();
+    container.remove();
+  }
 });
 
 test('router captures screen.from on push/pushAsync, keeps on replace, replaces single destination, and drops stale async loads', async () => {

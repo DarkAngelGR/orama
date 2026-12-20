@@ -2,8 +2,9 @@
 // screen routes keys to onKey() while isOpen.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 
-const VISIBLE = 11; // rows that fit in .choice-list
-const ROW = 76;     // .choice-picker .tracks-opt height + margin
+const VIEW = 836;       // .choice-list height
+const ROW_H = 76;       // .choice-picker .tracks-opt height + margin
+const TWO_LINE_H = 96;  // .choice-picker .tracks-opt.two-line height + margin
 
 export class Picker {
   constructor(parent) {
@@ -14,6 +15,7 @@ export class Picker {
     this.list = h('div', 'choice-track', viewport);
     this.options = [];
     this.index = 0;
+    this.totalH = 0;
     this.onPick = null;
     this.onClose = null;
   }
@@ -30,6 +32,7 @@ export class Picker {
     this.onClose = onClose || null;
     this.index = Math.max(0, options.findIndex(o => o.on));
     this.list.innerHTML = '';
+    let y = 0;
     options.forEach(o => {
       o.el = h('div', 'tracks-opt' + (o.detail ? ' two-line' : ''), this.list);
       if (o.detail) {
@@ -39,7 +42,11 @@ export class Picker {
         o.el.textContent = o.label;
       }
       toggleClass(o.el, 'on', !!o.on);
+      o.y = y;
+      o.h = o.detail ? TWO_LINE_H : ROW_H;
+      y += o.h;
     });
+    this.totalH = y;
     this.el.classList.remove('hidden');
     if (this.parent) {
       toggleClass(this.parent, 'picker-open', true);
@@ -63,20 +70,29 @@ export class Picker {
 
   render() {
     this.options.forEach((o, i) => toggleClass(o.el, 'focus', i === this.index));
-    const first = Math.max(0, Math.min(this.index - (VISIBLE >> 1), this.options.length - VISIBLE));
-    setTransform(this.list, 'translateY(' + (-first * ROW) + 'px)');
+    const cur = this.options[this.index];
+    if (!cur) {
+      setTransform(this.list, 'translateY(0px)');
+      return;
+    }
+    const maxScroll = Math.max(0, this.totalH - VIEW);
+    const target = cur.y + (cur.h >> 1) - (VIEW >> 1);
+    const scrollY = Math.max(0, Math.min(target, maxScroll));
+    setTransform(this.list, 'translateY(' + (-scrollY) + 'px)');
   }
 
   onKey(action) {
-    if (action === 'up') this.index = Math.max(0, this.index - 1);
-    else if (action === 'down') this.index = Math.min(this.options.length - 1, this.index + 1);
-    else if (action === 'back' || action === 'left') {
+    if (action === 'back' || action === 'left') {
       const fn = this.onClose;
       this.onClose = null;
       this.close();
       if (fn) fn();
       return true;
-    } else if (action === 'enter') {
+    }
+    if (!this.options.length) return true;
+    if (action === 'up') this.index = Math.max(0, this.index - 1);
+    else if (action === 'down') this.index = Math.min(this.options.length - 1, this.index + 1);
+    else if (action === 'enter') {
       const o = this.options[this.index];
       this.onClose = null;
       this.close();
