@@ -3,6 +3,7 @@
 // to the screen. Libraries opens a right-side Picker; Profile opens Who's watching.
 import { h, setText, toggleClass } from '../util/dom.js';
 import { Picker } from './picker.js';
+import * as router from '../router.js';
 import { session, onOwned } from '../session.js';
 import * as mediadash from '../plex/mediadash.js';
 import { enabled as kidsOn, onChange as onKids } from '../util/kids.js';
@@ -249,6 +250,7 @@ export function Rail(parent, { current, onActivate }) {
     if (!opts.length) return;
     librariesPicker.open('Libraries', opts, section => {
       if (!section || String(section.key) === String(current)) {
+        if (section) router.cancelAsync();
         render();
         return;
       }
@@ -279,6 +281,7 @@ export function Rail(parent, { current, onActivate }) {
         return true;
       }
       if (!n || isCurrent(n)) {
+        if (n) router.cancelAsync();
         closeRail();
         return 'closed';
       }

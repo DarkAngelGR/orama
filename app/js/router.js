@@ -45,6 +45,7 @@ function reveal(screen, dir) {
 }
 
 export function push(screen) {
+  ticket++;
   const top = stack[stack.length - 1];
   if (screen.from === undefined) screen.from = top && top.crumb ? String(top.crumb) : '';
   if (top) hide(top);
@@ -56,6 +57,9 @@ export function push(screen) {
 // Open a screen whose code loads on first use: `make` resolves to the screen.
 // Dropped if you've moved on (pressed Back, opened something else) meanwhile.
 let ticket = 0;
+export function cancelAsync() {
+  ticket++;
+}
 export function pushAsync(make, opts) {
   const from = stack[stack.length - 1];
   const mine = ++ticket;
@@ -145,8 +149,9 @@ export function back() {
 // Drop every screen above the one named `name` (the rail's Home).
 export function popTo(name) {
   const at = stack.findIndex(s => s.name === name);
-  if (at < 0 || at === stack.length - 1) return false;
+  if (at < 0) return false;
   ticket++;
+  if (at === stack.length - 1) return false;
   while (stack.length - 1 > at) destroy(stack.pop());
   reveal(stack[at], 'back');
   return true;
