@@ -14,7 +14,14 @@
 .hero-fade { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .hero-art.aperture { left: 640px; top: 0; width: 1280px; height: 720px; contain: strict; }
 .aperture .hero-img { transition-duration: var(--t-art); }
-.aperture .hero-fade { background: none; }
+/* Keep the end of each summary legible over light backgrounds. */
+.aperture .hero-fade {
+  background: linear-gradient(90deg, rgba(0,0,0,.68) 320px, transparent 620px);
+}
+.detail .aperture .hero-fade, .catalog .aperture .hero-fade {
+  background: linear-gradient(90deg, rgba(0,0,0,.68) 400px, transparent 710px),
+              linear-gradient(rgba(0,0,0,.72), transparent 160px);
+}
 .aperture .hero-fade::before, .aperture .hero-fade::after {
   content: ''; position: absolute; left: 0;
 }

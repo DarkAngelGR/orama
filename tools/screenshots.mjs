@@ -206,6 +206,8 @@ async function shoot(page, base) {
   await pressKey('Enter');
   await page.waitForSelector(detail + ' .hero-img.on');
   await page.waitForSelector(detail + ' .ep-card:not(.hidden) .ep-title');
+  await page.waitForSelector(detail + ' .play-card-row.can');
+  await assertRingFits(page, detail + ' .detail-buttons .primary.focus', '.screen');
   await pressKey('ArrowDown');
   if (await page.locator(detail + ' .ep-season.focus').count()) await pressKey('ArrowRight');
   await capture('8-show-episodes', detail, '.ep-ring.on', '.ep-list');

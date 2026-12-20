@@ -104,6 +104,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let seasonTimer = 0;      // the season focus rests before its episodes load
   let enterEpisodes = false; // Right on a season whose episodes are still loading
   const seasonEpisode = new Map();   // season key -> the episode last focused there
+  let resolvingFirstEpisode = initial.type === 'show' || initial.type === 'season';
   let loadedOnce = false;   // load() ran before: a reload keeps your place
   let epItems = [];         // the selected season's episodes
   let zone = 'buttons';
@@ -189,6 +190,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   function target() {
     // What Play acts on: the item itself, or for a show the next episode.
     // Top rated is sorted for browsing. Play still follows season and episode order.
+    if (item.type === 'season') return null;
     if (!isShowLike()) return item;
     if (item.onDeck && (initial.type !== 'season' || String(item.onDeck.parentRatingKey) === String(initial.ratingKey))) return item.onDeck;
     if (!episodes || epDone !== epGen) return null;
@@ -382,6 +384,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const t = target();
     const wanted = [];
     if (t) wanted.push({ key: 'play', icon: icons.play, label: playLabel(t, isShowLike()), run: () => play(t, t.viewOffset || 0), primary: true });
+    // Reserve Play while episodes load. Otherwise Shuffle takes initial focus
+    // and stays selected after Play appears.
+    else if (resolvingFirstEpisode || epDone !== epGen) {
+      wanted.push({ key: 'play', icon: icons.play, label: 'Loading…', run: () => {}, primary: true });
+    }
     const restart = t && t.viewOffset ? { key: 'restart', icon: icons.restart, label: 'From the start', run: () => play(t, 0) } : null;
     if (restart) wanted.push(restart);
     if (isShowLike()) wanted.push({ key: 'shuffle', icon: icons.shuffle, label: 'Shuffle', run: () => { shuffleShow(); } });
@@ -545,7 +552,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   // focusable when it has a choice (Subtitles always: it can search).
   function renderCard() {
     const t = target();
-    const pending = !loadedOnce || (isShowLike() && epDone !== epGen);
+    const pending = resolvingFirstEpisode || !loadedOnce || (isShowLike() && epDone !== epGen);
     show(card, !!t || pending);
     const keep = cardRows[cardIndex] && cardRows[cardIndex].name;
     cardRowsEl.innerHTML = '';
@@ -1255,7 +1262,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       let preferSeason = null;
       if (item.type === 'season') { preferSeason = item.ratingKey; key = item.parentRatingKey; }
       const full = await session.server.metadata(key);
-      if (!alive || gen !== viewGen || !full) return;
+      if (!alive || gen !== viewGen) return;
+      if (!full) throw new Error('No metadata');
       item = full;
       rememberShowGenres(full);   // anime? decides the default audio/subtitles
       // Fresh metadata carries the server's current track selection (which
@@ -1321,6 +1329,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         }
       }
       if (!alive || gen !== viewGen) return;
+      resolvingFirstEpisode = false;
       renderButtons();
       if (autoplay) {
         autoplay = false;
@@ -1331,6 +1340,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       prepareChoice(true).catch(e => error('play options failed', e));
     } catch (e) {
       if (!alive || gen !== viewGen) return;
+      if (resolvingFirstEpisode) {
+        resolvingFirstEpisode = false;
+        renderButtons();
+      }
       error('detail load failed', e);
       setText(summary, 'Couldn\'t load details.');
     }
