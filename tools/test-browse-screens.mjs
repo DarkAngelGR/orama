@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+
+// The screen tests drive their normal key handlers in Node without a TV or a
+// browser. This DOM tracks focus, classes and text used by the assertions.
+const noop = () => {};
+class Element {
+  children = [];
+  style = {};
+  dataset = {};
+  className = '';
+  text = '';
+  classList = {
+    contains: name => this.className.split(' ').includes(name),
+    toggle: (name, on) => {
+      const classes = new Set(this.className.split(' ').filter(Boolean));
+      if (on ?? !classes.has(name)) classes.add(name);
+      else classes.delete(name);
+      this.className = [...classes].join(' ');
+    },
+    add: name => this.classList.toggle(name, true),
+    remove: name => this.classList.toggle(name, false),
+  };
+  appendChild(el) { this.children.push(el); el.parent = this; return el; }
+  insertBefore(el) { return this.appendChild(el); }
+  remove() { this.parent.children = this.parent.children.filter(el => el !== this); }
+  set textContent(text) { this.text = text; this.children = []; }
+  get textContent() { return this.text + this.children.map(el => el.textContent).join(''); }
+  set innerHTML(text) { this.textContent = ''; }
+  setAttribute = noop;
+  removeAttribute = noop;
+  addEventListener = noop;
+  getContext(kind) { return kind === '2d' ? { createImageData: () => ({ data: new Uint8Array(16) }), putImageData: noop } : null; }
+  focus() { document.activeElement = this; }
+  blur() { if (document.activeElement === this) document.activeElement = null; }
+  querySelectorAll(selector) {
+    return this.children.flatMap(el => [
+      ...(selector.slice(1).split('.').every(name => el.classList.contains(name)) ? [el] : []),
+      ...el.querySelectorAll(selector),
+    ]);
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0]; }
+}
+
+globalThis.document = {
+  documentElement: new Element(), body: new Element(), activeElement: null,
+  createElement: () => new Element(), getElementById: () => null, querySelectorAll: () => [],
+  addEventListener: noop, removeEventListener: noop,
+};
+globalThis.window = { addEventListener: noop, removeEventListener: noop };
+globalThis.MutationObserver = class { observe = noop; disconnect = noop; };
+globalThis.localStorage = new Map();
+localStorage.getItem = key => localStorage.get(key) ?? null;
+localStorage.setItem = (key, value) => localStorage.set(key, value);
+localStorage.removeItem = key => localStorage.delete(key);
+
+const { session } = await import('../app/js/session.js');
+const { set } = await import('../app/js/util/store.js');
+const notifications = await import('../app/js/plex/notifications.js');
+const { setManualUrl } = await import('../app/js/plex/watchlist.js');
+const { JellyfinServer } = await import('../app/js/plex/jellyfin.js');
+const { Server } = await import('../app/js/plex/server.js');
+const { SearchScreen } = await import('../app/js/screens/search.js');
+const { HomeScreen } = await import('../app/js/screens/home.js');
+const { LibraryScreen } = await import('../app/js/screens/library.js');
+const { CatalogScreen } = await import('../app/js/screens/catalog.js');
+
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  localStorage.clear();
+  session.server = null;
+  session.user = null;
+  globalThis.fetch = originalFetch;
+});
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const movie = (title, extra) => ({ ratingKey: title, type: 'movie', title, ...extra });
+const hub = (hubIdentifier, title, ...items) => ({ hubIdentifier, title, Metadata: items });
+const keys = (screen, ...actions) => actions.forEach(action => screen.onKey(action));
+const focusedChoice = screen => screen.el.querySelector('.search-choice.focus')?.textContent;
+
+function jellyfin() {
+  session.server = new JellyfinServer({ id: 'media', userId: 'viewer' });
+  session.user = { uuid: 'viewer' };
+  return session.server;
+}
+
+test('Search moves across Try and Recent searches by row and column', t => {
+  session.server = { id: 'media' };
+  session.user = { uuid: 'viewer' };
+  set('searchHistory', { 'media:viewer:adult': ['First', 'Second', 'Third', 'Fourth'] });
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  keys(screen, 'down', 'right');
+  assert.equal(focusedChoice(screen), '80s horror');
+  keys(screen, 'down');
+  assert.equal(focusedChoice(screen), 'Second');
+  keys(screen, 'down');
+  assert.equal(focusedChoice(screen), 'Second');
+  keys(screen, 'up');
+  assert.equal(focusedChoice(screen), '80s horror');
+  keys(screen, 'up');
+  assert.equal(focusedChoice(screen), undefined);
+  assert.ok(screen.el.querySelector('.ring.on'));
+});
+
+test('Kids smart Search filters before displaying results and chips, and Retry is reachable with partial results', async t => {
+  set('kids', { on: true, level: 'pg', libraries: ['family', 'removed'] });
+  const server = jellyfin();
+  server.sections = async () => [{ key: 'family', type: 'movie' }, { key: 'adult', type: 'movie' }];
+  server.genreNames = async () => [];
+  let searches = 0;
+  server.search = async () => {
+    searches++;
+    if (searches === 1) throw new Error('test server unavailable');
+    return [];
+  };
+  let includeAllowed = true;
+  const queried = [];
+  server.req = async (path, { params }) => {
+    queried.push([params.ParentId, params.MaxOfficialRating]);
+    const raw = (Name, OfficialRating) => ({ Id: Name, Name, Type: 'Movie', OfficialRating });
+    return { Items: params.ParentId === 'family' ? [raw('Unrated family'), raw('Adult in family', 'R')]
+      .filter(item => includeAllowed || item.OfficialRating) : [raw('Rated adult', 'R'), raw('Unrated outside')] };
+  };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  keys(screen, 'down', 'enter');
+  await settle();
+  assert.deepEqual(queried, [[undefined, 'PG'], ['family', undefined]]);
+  assert.match(screen.el.textContent, /Unrated family/);
+  assert.doesNotMatch(screen.el.textContent, /Rated adult|Unrated outside|Adult in family/);
+  assert.ok(screen.el.querySelector('.search-chip'));
+  assert.match(screen.el.textContent, /Some results couldn’t load/);
+  keys(screen, 'down');
+  assert.equal(focusedChoice(screen), 'Retry');
+  keys(screen, 'down');
+  assert.ok(screen.el.querySelector('.row.active'));
+  keys(screen, 'up');
+  assert.equal(focusedChoice(screen), 'Retry');
+  includeAllowed = false;
+  keys(screen, 'enter');
+  await settle();
+  assert.equal(searches, 2);
+  assert.equal(screen.el.querySelector('.search-chip'), undefined);
+  assert.match(screen.el.textContent, /Nothing found/);
+});
+
+test('Plex smart Search retains unrated matches only from marked sections', async t => {
+  set('kids', { on: true, level: 'g', libraries: ['1'] });
+  const server = new Server({ id: 'media' });
+  session.server = server;
+  server.sections = async () => [{ key: '1', type: 'movie' }, { key: '2', type: 'movie' }];
+  server.genreNames = async () => [];
+  const ratings = [];
+  server.get = async (path, params) => {
+    if (path === '/hubs/search') return { Hub: [] };
+    ratings.push(params.contentRating);
+    return { Metadata: path.includes('/1/') ? [movie('Unrated family'), movie('Rated adult', { contentRating: 'R' })]
+      : [movie('Unrated outside'), movie('Rated child', { contentRating: 'G' })] };
+  };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  keys(screen, 'down', 'enter');
+  await settle();
+  assert.deepEqual(ratings, [undefined, 'G,TV-Y,TV-G']);
+  assert.match(screen.el.textContent, /Unrated family/);
+  assert.match(screen.el.textContent, /Rated child/);
+  assert.doesNotMatch(screen.el.textContent, /Unrated outside|Rated adult/);
+});
+
+test('Kids Home shows the library and episode slate while excluding cached acquisition rows and calls', async t => {
+  set('kids', { on: true, level: 'pg' });
+  setManualUrl('companion.test');
+  const calls = [];
+  globalThis.fetch = async url => { calls.push(url); return Response.json({}); };
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  const server = { id: 'media', image: () => '', sections: async () => [] };
+  session.server = server;
+  const sunny = movie('Sunny', { type: 'episode', grandparentTitle: 'Bright Days', contentRating: 'G', summary: 'Hidden plot', audienceRating: 9 });
+  const hubs = [
+    hub('flexplex.discover.top', 'Trending', movie('Rated catalog', { contentRating: 'G' })),
+    hub('orama.requests', 'Requests', movie('Rated request', { contentRating: 'PG' })),
+    hub('orama.worth-requesting', 'Worth requesting', movie('Rated pick', { contentRating: 'G' })),
+    hub('flexplex.upcoming', 'Coming up', movie('Rated upcoming', { contentRating: 'G' })),
+    hub('flexplex.downloads', 'Downloading', movie('Rated download', { contentRating: 'G' })),
+    hub('home.continue', 'Continue Watching', sunny, movie('Sparse catalog', { catalog: true, contentRating: 'G' })),
+  ];
+  set('homeCache', { server: server.id, hubs });
+  server.hubs = async () => hubs;
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  const assertLibraryOnly = () => {
+    assert.deepEqual(screen.el.querySelectorAll('.row-title').map(el => el.textContent), ['Continue Watching']);
+    assert.equal(screen.el.querySelector('.home-title').textContent, 'Bright Days');
+    assert.match(screen.el.querySelector('.home-meta').textContent, /Sunny/);
+    assert.doesNotMatch(screen.el.querySelector('.home-meta').textContent, /\bG\b|★/);
+    assert.doesNotMatch(screen.el.textContent, /Hidden plot|Sparse catalog/);
+  };
+  assertLibraryOnly();
+  await settle();
+  assertLibraryOnly();
+  assert.deepEqual(calls.filter(url => !url.endsWith('/api/tv/log')), []);
+});
+
+test('Home shows Retry only once an empty load has settled', async t => {
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  let resolveHubs;
+  let loads = 0;
+  session.server = { sections: async () => [], hubs: () => { loads++; return new Promise(r => { resolveHubs = r; }); } };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  const retry = screen.el.querySelector('.home-empty').querySelector('.btn');
+  assert.match(screen.el.textContent, /Loading Home/);
+  assert.ok(retry.classList.contains('hidden'));
+  keys(screen, 'enter');
+  assert.equal(loads, 1);
+  resolveHubs([]);
+  await settle();
+  assert.ok(!retry.classList.contains('hidden'));
+  keys(screen, 'enter');
+  assert.equal(loads, 2);
+  assert.ok(retry.classList.contains('hidden'));
+  resolveHubs([]);
+  await settle();
+});
+
+test('Library Jump keeps safe Jellyfin offsets for accents and disjoint # and letter runs', async t => {
+  const server = jellyfin();
+  const names = ['2 Bees', 'Apple', 'Zulu', 'Éclair', '東京', 'Étoile'];
+  server.req = async (path, { params }) => {
+    assert.equal(params.SortBy, 'SortName');
+    return { TotalRecordCount: names.length, Items: names.map(Name => ({ Id: Name, Type: 'Movie', Name, SortName: Name })) };
+  };
+  const screen = LibraryScreen({ key: 'family', title: 'Movies', type: 'movie' });
+  t.after(() => screen.destroy());
+  await settle();
+  assert.ok(!screen.el.querySelector('.lib-jump').classList.contains('hidden'));
+  keys(screen, 'up', 'right', 'right', 'right', 'right', 'enter');
+  const picker = screen.el.querySelector('.letter-picker');
+  assert.deepEqual(picker.querySelectorAll('.letter-cell').map(el => el.textContent), ['#', 'A', 'Z', 'E']);
+  const focus = screen.el.querySelector('.lib-focus');
+  keys(screen, 'right', 'right', 'right', 'enter');
+  assert.equal(focus.textContent, 'Éclair');
+  keys(screen, 'pagedown');
+  assert.equal(focus.textContent, '東京');
+  assert.equal(screen.el.querySelector('.lib-letters').querySelector('.on').textContent, '#');
+  keys(screen, 'pagedown');
+  assert.equal(focus.textContent, 'Étoile');
+});
+
+test('Catalog Check again retries a failed availability inspection', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  let checks = 0;
+  server.findPlayable = () => {
+    checks++;
+    if (checks === 1) throw new Error('test availability error');
+    return Promise.resolve({ status: 'missing' });
+  };
+  globalThis.fetch = async url => Response.json(url.includes('/lookup?')
+    ? { items: [{ tmdb: 42, kind: 'movie', title: 'Sunny', status: 'none' }] } : { items: [] });
+  const screen = CatalogScreen(movie('Sunny', { arr: true, tmdb: 42, arrStatus: 'none' }));
+  t.after(() => screen.destroy());
+  await settle();
+  const action = () => screen.el.querySelector('.catalog-actions').querySelector('.focus').textContent;
+  assert.equal(action(), 'Check again');
+  assert.equal(screen.el.querySelector('.catalog-availability').textContent, 'Availability unavailable');
+  keys(screen, 'enter', 'enter');
+  assert.equal(action(), 'Checking availability…');
+  await settle();
+  assert.equal(checks, 2);
+  assert.equal(action(), 'Request');
+});

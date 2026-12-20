@@ -56,6 +56,8 @@ export function CatalogScreen(initial) {
   let trailerOwner = null;
   let loadGen = 0;
   let checked = null;
+  let checking = true;
+  let checkFailed = false;
   let canSearch = false;
   let unsubRequests;
   const id = initial.ratingKey; // the 24-hex catalog id (Plex) or 'movie:TMDB' / 'show:TVDB'
@@ -98,7 +100,11 @@ export function CatalogScreen(initial) {
     if (busy) add(icons.uncheck, 'One moment…', () => {});
     else if (arr) {
       if (playable) add(icons.play, 'Ready to play', () => openItem(playable));
-      if (!locked && checked && checked.source) {
+      if (!locked && checking && !playable) {
+        add(icons.uncheck, 'Checking availability…', () => {});
+      } else if (!locked && checkFailed) {
+        add(icons.uncheck, 'Check again', load, playable ? 'check' : 'acquire');
+      } else if (!locked && !checking && checked && checked.source) {
         if (!playable && item.arrStatus === 'none' && (!item.tasteReason || checked.availability.status === 'missing')) {
           add(icons.download, 'Request', () => requestIt(false));
         }
@@ -108,7 +114,7 @@ export function CatalogScreen(initial) {
         if (!buttons.length) add(icons.check, item.arrStatus === 'have' ? 'Waiting for library'
           : item.arrStatus === 'none' ? 'Check again' : 'Requested', load);
       } else if (!locked && !playable) {
-        add(icons.uncheck, checked ? 'Check again' : 'Checking availability…', load);
+        add(icons.uncheck, 'Check again', load);
       }
     }
     else if (!locked && listed) add(icons.check, 'On your Watchlist  ·  Remove', remove);
@@ -230,16 +236,20 @@ export function CatalogScreen(initial) {
   async function load() {
     const gen = ++loadGen;
     if (arr) {
+      checking = true;
+      checkFailed = false;
+      showDownload();
       const [result, capabilities] = await Promise.all([
         requests.inspectRequest(item, { fresh: true }).catch(e => { warn('availability failed', e.message); return null; }),
         watchlist.info().catch(() => null),
       ]);
       if (!alive || gen !== loadGen) return;
-      if (!result) { setText(availability, 'Availability unavailable'); return; }
+      checking = false;
+      checkFailed = !result;
+      if (!result) { showDownload(); return; }
       checked = result;
       canSearch = !!(capabilities && capabilities.search_again);
       if (result.source) { item = Object.assign({}, item, result.source); renderInfo(); }
-      renderButtons();
       showDownload();
       return;
     }
@@ -264,8 +274,9 @@ export function CatalogScreen(initial) {
       const label = playable ? 'Ready'
         : d && d.status === 'downloading' ? downloads.describe(d)
         : record || item.arrStatus === 'requested' ? 'Requested'
-        : !checked ? 'Checking…'
-        : checked.availability.status === 'unknown' ? 'Availability unconfirmed' : 'Not available';
+        : checkFailed ? 'Availability unavailable'
+        : checking ? 'Checking…'
+        : !checked || checked.availability.status === 'unknown' ? 'Availability unconfirmed' : 'Not available';
       setText(availability, label);
       loadTrailer(playable);
       renderButtons();
@@ -282,7 +293,7 @@ export function CatalogScreen(initial) {
         toggleClass(dlBar, 'on', progress > 0);
         setTransform(dlFill, 'scaleX(' + Math.max(0.01, progress).toFixed(3) + ')');
         toggleClass(dl, 'failed', !!d && d.status === 'failed');
-      }
+      } else toggleClass(dl, 'on', false);
       return;
     }
     setText(availability, d ? downloads.describe(d) : listed ? 'On Watchlist' : listed == null ? 'Checking…' : 'Not available');

@@ -13,7 +13,7 @@ import { parse as parseSmart, label as smartLabel, matches as smartMatches } fro
 import { error, warn } from '../util/log.js';
 import * as icons from '../ui/icons.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { enabled as kidsOn, filterHubs } from '../util/kids.js';
+import { enabled as kidsOn, filterHubs, filterItems } from '../util/kids.js';
 import { Picker } from '../ui/picker.js';
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import { notice } from '../ui/notice.js';
@@ -51,7 +51,8 @@ export function SearchScreen() {
   let rowIndex = -1; // -1 = input
   let timer = 0;
   let suggestions = [];
-  let suggestion = -1;
+  let choiceRow = -1;
+  let choiceCol = 0;
   let retry = false;
   let query = '';
   let generation = 0;
@@ -59,15 +60,16 @@ export function SearchScreen() {
   function paintChoices() {
     choices.textContent = '';
     suggestions = [];
-    suggestion = -1;
+    choiceRow = -1;
+    choiceCol = 0;
     const add = (title, items) => {
       const row = h('div', 'search-choice-row', choices);
       if (title) h('h2', '', row).textContent = title;
       items.forEach(item => {
         item.el = h('div', 'btn search-choice', row);
         item.el.textContent = item.label;
-        suggestions.push(item);
       });
+      suggestions.push(items);
     };
     if (retry) {
       add('', [{ label: 'Retry', run: () => run(query) }]);
@@ -100,27 +102,34 @@ export function SearchScreen() {
     paintChoices();
     chips.textContent = '';
     if (changed || q.length < 2) setRows([]);
+    else render();
     if (q.length < 2) { setText(status, ''); return; }
     setText(status, 'Searching…');
 
+    const kids = kidsOn();
+    let failed = false;
+    const groupFailed = (label, fallback) => e => {
+      warn(label, e.message);
+      failed = true;
+      return fallback;
+    };
     const filterOnly = genreList && (p => p && !p.personGuess)(parseSmart(q, genreList));
-    const catalog = kidsOn() || filterOnly ? Promise.resolve([])
-      : (isJellyfin() ? arrSearch(q) : discover.search(q)).catch(e => { warn('catalog search failed', e.message); return []; });
-    const smart = smartRow(q).catch(e => { warn('smart search failed', e.message); return null; });
-    const people = peopleRow(q).catch(e => { warn('people search failed', e.message); return null; });
+    const catalog = kids || filterOnly ? Promise.resolve([])
+      : (isJellyfin() ? arrSearch(q, groupFailed) : discover.search(q)).catch(groupFailed('catalog search failed', []));
+    const smart = smartRow(q).catch(groupFailed('smart search failed', null));
+    const people = peopleRow(q).catch(groupFailed('people search failed', null));
     let groups = [];
     let sm = null;
     let person = null;
     let elsewhere = null;
-    let failed = false;
     const publish = () => {
-      if (gen !== generation) return;
+      if (gen !== generation || kids !== kidsOn()) return;
       const hubs = [sm].concat(groups, [person, elsewhere]).filter(Boolean);
       setRows(hubs);
       if (sm && !chips.children.length) {
         sm.chips.forEach(label => h('span', 'search-chip', chips).textContent = label);
       }
-      if (hubs.length) setText(status, '');
+      if (hubs.length && !retry) setText(status, '');
     };
     const smartDone = smart.then(result => { sm = result; publish(); });
     const peopleDone = people.then(result => { person = result; publish(); });
@@ -163,7 +172,7 @@ export function SearchScreen() {
     if (failed) {
       retry = true;
       paintChoices();
-      setText(status, 'Search failed');
+      setText(status, rows.length ? 'Some results couldn’t load' : 'Search failed');
       render();
     } else if (!rows.length) setText(status, 'Nothing found for “' + q + '”');
   }
@@ -224,7 +233,7 @@ export function SearchScreen() {
       if (f.personRole === undefined && person.role) f.personRole = person.role;
     }
     const seen = new Set();
-    let items = (await server.smartSearch(f, person)).filter(it => {
+    let items = filterItems(await server.smartSearch(f, person)).filter(it => {
       if (seen.has(it.ratingKey) || !smartMatches(f, it)) return false;
       seen.add(it.ratingKey);
       return true;
@@ -242,11 +251,11 @@ export function SearchScreen() {
   }
 
   // Movies and shows from Radarr/Sonarr, alternating, minus what's downloaded.
-  async function arrSearch(q) {
+  async function arrSearch(q, groupFailed) {
     if (!watchlist.baseUrl()) return [];
     const [movies, shows] = await Promise.all([
-      watchlist.lookup('movie', { q }).catch(e => { warn('radarr lookup failed', e.message); return []; }),
-      watchlist.lookup('show', { q }).catch(e => { warn('sonarr lookup failed', e.message); return []; }),
+      watchlist.lookup('movie', { q }).catch(groupFailed('radarr lookup failed', [])),
+      watchlist.lookup('show', { q }).catch(groupFailed('sonarr lookup failed', [])),
     ]);
     const a = (movies || []).filter(m => m.arrStatus !== 'have');
     const b = (shows || []).filter(m => m.arrStatus !== 'have');
@@ -315,8 +324,10 @@ export function SearchScreen() {
 
   function render() {
     rows.forEach((r, i) => r.setActive(i === rowIndex));
-    suggestions.forEach((choice, i) => toggleClass(choice.el, 'focus', i === suggestion));
-    toggleClass(ring, 'on', rowIndex < 0 && suggestion < 0);
+    suggestions.forEach((cells, r) => cells.forEach((choice, c) => {
+      toggleClass(choice.el, 'focus', r === choiceRow && c === choiceCol);
+    }));
+    toggleClass(ring, 'on', rowIndex < 0 && choiceRow < 0);
     toggleClass(choices, 'search-retry', retry);
     toggleClass(clip, 'search-with-retry', retry);
     const y = rowIndex > 0 ? rows[rowIndex].y : 0;
@@ -365,11 +376,18 @@ export function SearchScreen() {
     toggleClass(el, 'rail-open', true);
   }
 
+  let shownProfile = profile();
   return {
     el,
     name: 'search',
     crumb: 'Search',
     onShow() {
+      const current = profile();
+      if (current !== shownProfile) {
+        shownProfile = current;
+        setRows([]);
+        run(input.value.trim());
+      }
       ambience.restore();
       rail.paintWho();
       rail.syncServer();
@@ -392,22 +410,24 @@ export function SearchScreen() {
         else if (action === 'enter' || action === 'down') finishEditing();
         return true;
       }
-      if (suggestion >= 0) {
+      if (choiceRow >= 0) {
         if (action === 'back') return false;
-        if (action === 'up') suggestion = -1;
-        else if (action === 'left') suggestion = Math.max(0, suggestion - 1);
-        else if (action === 'right') suggestion = Math.min(suggestions.length - 1, suggestion + 1);
-        else if (action === 'down' && rows.length) { suggestion = -1; rowIndex = 0; }
-        else if (action === 'down') suggestion = Math.min(suggestions.length - 1, suggestion + 1);
-        else if (action === 'enter') suggestions[suggestion].run();
+        if (action === 'up') choiceRow--;
+        else if (action === 'left') choiceCol = Math.max(0, choiceCol - 1);
+        else if (action === 'right') choiceCol = Math.min(suggestions[choiceRow].length - 1, choiceCol + 1);
+        else if (action === 'down') {
+          if (choiceRow < suggestions.length - 1) choiceRow++;
+          else if (rows.length) { choiceRow = -1; rowIndex = 0; }
+        } else if (action === 'enter') suggestions[choiceRow][choiceCol].run();
+        if (choiceRow >= 0) choiceCol = Math.min(choiceCol, suggestions[choiceRow].length - 1);
         render();
         return true;
       }
       if (rowIndex < 0) {
         if (action === 'up') openRail();
         else if (action === 'down' || action === 'right') {
-          if (rows.length) rowIndex = 0;
-          else if (suggestions.length) suggestion = 0;
+          if (suggestions.length && (action === 'down' || !rows.length)) { choiceRow = 0; choiceCol = 0; }
+          else if (rows.length) rowIndex = 0;
           render();
         } else if (action === 'enter') input.focus();
         else if (action === 'back') return false;
@@ -417,7 +437,11 @@ export function SearchScreen() {
       switch (action) {
         case 'left': row.move(-1); return true;
         case 'right': row.move(1); return true;
-        case 'up': rowIndex--; render(); return true;
+        case 'up':
+          rowIndex--;
+          if (rowIndex < 0 && retry) { choiceRow = 0; choiceCol = 0; }
+          render();
+          return true;
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': {

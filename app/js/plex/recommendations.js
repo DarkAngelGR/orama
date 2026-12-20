@@ -5,6 +5,7 @@ import { baseUrl, discover, info, recommend } from './watchlist.js';
 import { acquire, tracked } from './requests.js';
 import { matchMedia } from './availability.js';
 import { asList } from '../util/shape.js';
+import { enabled as kidsOn } from '../util/kids.js';
 
 export function activeTasteKey() {
   return profileKey(session.user, session.server);
@@ -58,7 +59,7 @@ export function prepareRecommendations(seed = null, hubs = null) {
   const profile = readTaste(key);
   const genres = topTasteGenres(profile);
   const searchGenres = [...new Set((seed ? tasteTitle(seed).genres : []).concat(genres))].slice(0, 3);
-  const companion = aiTasteEnabled(key) ? baseUrl() : '';
+  const companion = !kidsOn() && aiTasteEnabled(key) ? baseUrl() : '';
 
   let ranked;
   let pendingAI;
@@ -85,7 +86,7 @@ export function prepareRecommendations(seed = null, hubs = null) {
     }
     const candidates = [].concat(...pools).filter(item => item && !inProgress.has(String(item.ratingKey)));
     const local = rankLibraryCandidates(profile, seed, candidates).slice(0, 24);
-    if (companion && local.length > 1 && aiTasteEnabled(key) && companion === baseUrl()) {
+    if (companion && !kidsOn() && local.length > 1 && aiTasteEnabled(key) && companion === baseUrl()) {
       pendingAI = modelRanking(key, reset, companion, profile, seed, local).then(picks => {
         if (current()) ranked = applyRanking(local, picks);
       });
@@ -96,7 +97,7 @@ export function prepareRecommendations(seed = null, hubs = null) {
     async picks({ waitForAI = false } = {}) {
       const local = await available;
       if (waitForAI && pendingAI) await pendingAI;
-      return current() ? (aiTasteEnabled(key) && ranked || local) : [];
+      return current() ? (!kidsOn() && aiTasteEnabled(key) && ranked || local) : [];
     },
   };
 }
