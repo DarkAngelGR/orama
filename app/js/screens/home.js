@@ -50,6 +50,15 @@ const TASTE_ROW = 'orama.for-you';
 
 export { libraryItem };
 
+function acquisitionHub(hub) {
+  return /(?:^|[.])(?:discover|downloads|requests?|upcoming|worth-requesting|catalog)(?:[.]|$)/i.test(hub.hubIdentifier || '') ||
+    /^(?:discover|downloads?|downloading|requests?|coming up|worth requesting|not on your server)$/i.test(hub.title || '');
+}
+
+function acquisitionItem(item) {
+  return item.arr || item.catalog || item.request || item.download || item.upcoming;
+}
+
 function slimHub(hub) {
   // Keep the cache small: only fields the home screen renders.
   const keep = ['ratingKey', 'key', 'type', 'title', 'grandparentTitle', 'parentTitle', 'year', 'thumb', 'art',
@@ -92,10 +101,14 @@ export function HomeScreen() {
   const track = h('div', 'rows-track', rowsClip);
   const empty = h('div', 'home-empty', el);
   const emptyText = h('div', '', empty);
-  h('div', 'btn focus', empty).textContent = 'Retry';
-  function emptyState(message) {
+  const retryButton = h('div', 'btn focus', empty);
+  retryButton.textContent = 'Retry';
+  let loading = true;
+  let loadError = '';
+  function emptyState(message, canRetry) {
     setText(emptyText, message);
     toggleClass(empty, 'hidden', !message);
+    toggleClass(retryButton, 'hidden', !canRetry);
   }
   emptyState('Loading Home…');
   const picker = new Picker(el);
@@ -177,7 +190,9 @@ export function HomeScreen() {
     setText(heroTitle, item.type === 'episode' ? item.grandparentTitle || item.title : item.title);
     showLogo(heroLogo, heroTitle, item, p => server.image(p, 600, 104, { format: 'png' }));
     if (kidsOn()) {
-      paintMeta(slateMeta({ ...item, contentRating: undefined, rating: undefined, audienceRating: undefined, Rating: [] }));
+      const parts = slateMeta({ ...item, contentRating: undefined, rating: undefined, audienceRating: undefined, Rating: [] });
+      if (item.type === 'episode' && item.title) parts.unshift({ text: item.title });
+      paintMeta(parts);
       setText(heroSummary, '');
     } else if (item.request) {
       paintMeta([{ text: describeRequest(item.request) }]);
@@ -232,37 +247,43 @@ export function HomeScreen() {
   // row right after Continue Watching.
   // and a "Coming up" row after the recently added ones.
   function composed() {
+    const kids = kidsOn();
     let hubs = placeReady(plexHubs, readyItems);
+    if (kids) {
+      hubs = hubs.filter(hub => !acquisitionHub(hub)).map(hub => ({
+        ...hub, Metadata: (hub.Metadata || []).filter(item => item && !acquisitionItem(item)),
+      }));
+    }
     if (togetherItems.length) {
       hubs = [{ hubIdentifier: 'flexplex.together', title: 'Watch Together', type: 'movie', size: togetherItems.length, Metadata: togetherItems }].concat(hubs);
     }
     if (syncItems.length) {
       hubs = [{ hubIdentifier: 'orama.syncplay', title: 'Watch Together', type: 'movie', size: syncItems.length, Metadata: syncItems }].concat(hubs);
     }
-    const downloads = dlItems.filter(item => !tracked(item.download));
+    const downloads = kids ? [] : dlItems.filter(item => !tracked(item.download));
     if (downloads.length) {
       const at = hubs.findIndex(hb => !/continue|ondeck/i.test(hb.hubIdentifier));
       const i = at < 0 ? hubs.length : at;
       const row = { hubIdentifier: 'flexplex.downloads', title: 'Downloading', type: 'movie', size: downloads.length, Metadata: downloads };
       hubs = hubs.slice(0, i).concat([row], hubs.slice(i));
     }
-    if (requestItems.length) {
+    if (!kids && requestItems.length) {
       const at = hubs.findIndex(hb => !/continue|ondeck|downloads/i.test(hb.hubIdentifier));
       const i = at < 0 ? hubs.length : at;
       const row = { hubIdentifier: 'orama.requests', title: 'Requests', type: 'movie', size: requestItems.length, Metadata: requestItems };
       hubs = hubs.slice(0, i).concat([row], hubs.slice(i));
     }
-    if (upItems.length) {
+    if (!kids && upItems.length) {
       let last = -1;
       hubs.forEach((hb, i) => { if (/recentlyadded|downloads|continue|ondeck/i.test(hb.hubIdentifier)) last = i; });
       const row = { hubIdentifier: 'flexplex.upcoming', title: 'Coming up', type: 'show', size: upItems.length, Metadata: upItems };
       hubs = hubs.slice(0, last + 1).concat([row], hubs.slice(last + 1));
     }
-    if (discoverHubs.length && watchlist.discoverEnabled()) hubs = hubs.concat(discoverHubs);
+    if (!kids && discoverHubs.length && watchlist.discoverEnabled()) hubs = hubs.concat(discoverHubs);
     if (tasteItems.length) {
       hubs = hubs.concat([{ hubIdentifier: TASTE_ROW, title: 'For you', type: 'movie', size: tasteItems.length, Metadata: tasteItems }]);
     }
-    const worth = watchlist.discoverEnabled() ? worthItems.filter(item => !tracked(item)) : [];
+    const worth = !kids && watchlist.discoverEnabled() ? worthItems.filter(item => !tracked(item)) : [];
     if (worth.length) {
       hubs = hubs.concat([{ hubIdentifier: 'orama.worth-requesting', title: 'Worth requesting', type: 'movie', size: worth.length, Metadata: worth }]);
     }
@@ -273,6 +294,7 @@ export function HomeScreen() {
     const key = activeTasteKey();
     const profile = readTaste(key);
     const request = ++tasteRequest;
+    const kids = kidsOn();
     try {
       if (key !== shownTasteKey) {
         shownTasteKey = key;
@@ -284,7 +306,7 @@ export function HomeScreen() {
         return;
       }
       const picks = await prepareRecommendations(null, plexHubs).picks({ waitForAI: true });
-      if (request !== tasteRequest || key !== activeTasteKey()) return;
+      if (request !== tasteRequest || key !== activeTasteKey() || kids !== kidsOn()) return;
       tasteItems = picks.slice(0, 12).map(({ item, reason }) => ({ ...item, tasteReason: reason }));
       setHubs(composed());
       loadWorthRequesting();
@@ -294,6 +316,7 @@ export function HomeScreen() {
   }
 
   async function loadWorthRequesting() {
+    if (kidsOn()) return;
     const key = activeTasteKey();
     const profile = readTaste(key);
     if (!profile.length || !discoverHubs.length || !watchlist.discoverEnabled()) return;
@@ -302,7 +325,7 @@ export function HomeScreen() {
     worthSignature = signature;
     try {
       const picks = await requestablePicks(discoverHubs.map(hub => ({ items: hub.Metadata })));
-      if (signature !== worthSignature || key !== activeTasteKey() || !readTaste(key).length) return;
+      if (kidsOn() || signature !== worthSignature || key !== activeTasteKey() || !readTaste(key).length) return;
       worthItems = picks.slice(0, 8).map(({ item, reason }) => ({ ...item, tasteReason: reason }));
       setHubs(composed());
     } catch (e) {
@@ -437,7 +460,7 @@ export function HomeScreen() {
   // Trending and recommended titles you don't have, from Radarr/Sonarr via
   // watchlist-sync; OK opens their page with Request. Every 3 hours at most.
   async function loadDiscover() {
-    if (Date.now() - discoverLoadedAt < 3 * 3600000 || !watchlist.baseUrl() || !watchlist.discoverEnabled()) return;
+    if (kidsOn() || Date.now() - discoverLoadedAt < 3 * 3600000 || !watchlist.baseUrl() || !watchlist.discoverEnabled()) return;
     discoverLoadedAt = Date.now();
     try {
       const sections = await discoverySections();
@@ -469,7 +492,7 @@ export function HomeScreen() {
 
   // Once at start and every 30 minutes; quietly nothing without watchlist-sync.
   async function loadUpcoming() {
-    if (Date.now() - upLoadedAt < 30 * 60000 || !watchlist.baseUrl()) return;
+    if (kidsOn() || Date.now() - upLoadedAt < 30 * 60000 || !watchlist.baseUrl()) return;
     const gen = ++upcomingGen;
     upLoadedAt = Date.now();
     try {
@@ -550,7 +573,9 @@ export function HomeScreen() {
     rowIndex = kept >= 0 ? kept : Math.min(rowIndex, Math.max(0, rows.length - 1));
     layoutRows();
     renderRows();
-    emptyState(rows.length ? '' : 'Nothing here yet. Add some media to your server.');
+    if (rows.length) emptyState('');
+    else if (loading) emptyState('Loading Home…');
+    else emptyState(loadError || 'Nothing here yet. Add some media to your server.', true);
     toggleClass(info, 'hidden', !rows.length);
     toggleClass(holdHint, 'hidden', !rows.length);
     const cur = rows[rowIndex] && rows[rowIndex].current();
@@ -568,18 +593,27 @@ export function HomeScreen() {
     const user = session.user;
     const gen = ++loadGen;
     loadedAt = Date.now();
+    loading = true;
+    loadError = '';
+    if (!rows.length) emptyState('Loading Home…');
     if (!server) {
-      if (!rows.length) emptyState('Couldn\'t load your library. Press OK to retry.');
+      loading = false;
+      loadError = 'Couldn\'t load your library. Press OK to retry.';
+      if (!rows.length) emptyState(loadError, true);
       return;
     }
     try {
       const [sections, hubs] = await Promise.all([server.sections(), server.hubs()]);
       if (gen !== loadGen || session.server !== server || session.user !== user) return;
+      loading = false;
       rail.setSections(sections);
       plexHubs = hubs;
-      absorbReady();
+      if (!kidsOn()) absorbReady();
       setHubs(composed());
-      store.set('homeCache', { server: server.id, sections, hubs: hubs.map(slimHub) });
+      const cacheHubs = hubs.filter(hub => !acquisitionHub(hub)).map(hub => slimHub({
+        ...hub, Metadata: (hub.Metadata || []).filter(item => item && !acquisitionItem(item)),
+      }));
+      store.set('homeCache', { server: server.id, sections, hubs: cacheHubs });
       loadTaste();
       loadUpcoming();
       loadDiscover();
@@ -587,7 +621,10 @@ export function HomeScreen() {
       loadSync();
     } catch (e) {
       error('home load failed', e);
-      if (gen === loadGen && !rows.length) emptyState('Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.');
+      if (gen !== loadGen) return;
+      loading = false;
+      loadError = 'Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.';
+      if (!rows.length) emptyState(loadError, true);
     }
   }
 
@@ -655,17 +692,19 @@ export function HomeScreen() {
 
   function onDownloads(list) {
     showStatus();
+    if (kidsOn()) return;
     noteQueue(list);
     absorbReady();
     dlItems = list.map(d => Object.assign(downloads.asItem(d), { note: downloads.describe(d) }));
     setHubs(composed());
   }
-  let unsubDownloads = downloads.subscribe(onDownloads);
+  let unsubDownloads = kidsWas ? null : downloads.subscribe(onDownloads);
   function onRequests() {
+    if (kidsOn()) return;
     requestItems = currentRequests().map(row => ({ ...row.item, ratingKey: 'request-' + row.key, request: row, note: describeRequest(row) }));
     setHubs(composed());
   }
-  let unsubRequests = subscribeRequests(onRequests);
+  let unsubRequests = kidsWas ? null : subscribeRequests(onRequests);
 
   const cached = store.get('homeCache');
   if (cached && session.server && cached.server === session.server.id) {
@@ -741,10 +780,18 @@ export function HomeScreen() {
         serverAccount = account;
         serverKids = kids;
       }
-      if (!unsubDownloads) unsubDownloads = downloads.subscribe(onDownloads);
-      if (!unsubRequests) unsubRequests = subscribeRequests(onRequests);
+      if (kids !== kidsWas) {
+        kidsWas = kids;
+        stale = true;
+        tasteItems = [];
+        queueSnap = null;
+        setHubs(composed());
+      }
+      if (!kids) {
+        if (!unsubDownloads) unsubDownloads = downloads.subscribe(onDownloads);
+        if (!unsubRequests) unsubRequests = subscribeRequests(onRequests);
+      }
       ambience.restore();
-      if (kidsOn() !== kidsWas) { kidsWas = kidsOn(); stale = true; }
       checkForUpdate();
       noteServer();
       rail.syncServer();
@@ -810,7 +857,7 @@ export function HomeScreen() {
       const row = rows[rowIndex];
       if (!row) {
         if (action === 'up') { openRail(); return true; }
-        if (action === 'enter') { load(); return true; }
+        if (action === 'enter') { if (!loading) load(); return true; }
         return false;
       }
       if (['left', 'right', 'up', 'down', 'enter'].includes(action)) moved = true;

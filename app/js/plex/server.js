@@ -158,7 +158,7 @@ export class Server {
       if (kid) Object.assign(params, kid);
       try {
         const mc = await this.get('/library/sections/' + s.key + '/all', params, { timeout: 30000 });
-        return mc.Metadata || [];
+        return (mc.Metadata || []).map(item => item.librarySectionID ? item : { ...item, librarySectionID: s.key });
       } catch (e) {
         return [];
       }

@@ -33,14 +33,18 @@
 .catalog-actions .btn svg { flex: none; }
 .catalog-feedback { top: 602px; font: 600 var(--fs-label)/30px var(--font); }
 .catalog-card {
-  position: absolute; left: 1184px; top: 280px; width: 656px; height: 240px; padding: 32px;
-  contain: strict; color: var(--text); background: var(--surface); border-radius: var(--r-card);
+  position: absolute; left: 1184px; top: 280px; width: 656px; min-height: 240px; padding: 32px;
+  contain: layout paint; color: var(--text); background: var(--surface); border-radius: var(--r-card);
 }
 .catalog-card h2 { font: 700 var(--fs-h2)/1.1 var(--font); }
 .catalog-availability { margin-top: 20px; font: 600 var(--fs-body)/36px var(--font); }
 .catalog-dl { display: none; margin-top: 8px; }
 .catalog-dl.on { display: block; }
 .catalog-dl-text { font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
+.catalog-availability, .catalog-dl-text {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: break-word;
+}
 .catalog-dl.failed .catalog-dl-text { color: var(--danger); }
 .catalog-dl-bar { display: none; margin-top: 14px; }
 .catalog-dl-bar.on { display: block; }

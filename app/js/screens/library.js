@@ -381,13 +381,12 @@ export function LibraryScreen(section) {
         : plexLetterParams({ type, unwatched, filters, kids });
       const mc = await session.server.get('/library/sections/' + section.key + '/firstCharacter', params);
       const next = lettersIfCurrent(gen, generation, mc && mc.Directory);
-      if (next) {
-        const buckets = mc.Directory || [];
+      if (next && next.length) {
+        const buckets = mc.Directory;
+        if (buckets.some(bucket => !bucket || !Number.isSafeInteger(Number(bucket.size)) || Number(bucket.size) < 0)) return;
         indexedTotal = buckets.reduce((total, bucket) => total + (Number(bucket.size) || 0), 0);
-        letters = next.filter((l, i) => l.title && Number(buckets[i].size) > 0)
+        letters = next.filter((l, i) => Number(buckets[i].size) > 0)
           .map(l => ({ title: /^[a-z]$/i.test(l.title) ? l.title.toUpperCase() : '#', start: l.start }));
-        const unique = new Set(letters.map(l => l.title));
-        if (unique.size !== letters.length || (letters.length && letters[0].start !== 0)) letters = [];
       }
       if (gen === generation) paintLetters();
     } catch (e) { /* letter jump just won't work */ }
@@ -397,10 +396,25 @@ export function LibraryScreen(section) {
     return letters.length > 0 && grid.total > 0 && indexedTotal === grid.total;
   }
 
+  // The grid keeps every contiguous run in server order. The picker offers
+  // each label once, targeting its first run without shifting any offsets.
+  function jumpLetters() {
+    const seen = new Set();
+    return letters.filter(letter => {
+      if (seen.has(letter.title)) return false;
+      seen.add(letter.title);
+      return true;
+    });
+  }
+
+  function letterIndex() {
+    return letters.findIndex((l, i) => grid.index >= l.start && (!letters[i + 1] || grid.index < letters[i + 1].start));
+  }
+
   function paintLetters() {
     lettersEl.textContent = '';
     const valid = hasLetterIndex();
-    letterNodes = (valid ? letters : []).map(l => {
+    letterNodes = (valid ? jumpLetters() : []).map(l => {
       const s = h('span', '', lettersEl);
       s.textContent = l.title;
       return s;
@@ -413,10 +427,8 @@ export function LibraryScreen(section) {
 
   function markLetter() {
     if (!letterNodes.length || !grid) return;
-    const i = grid.index;
-    let li = letters.findIndex((l, k) => i >= l.start && (k === letters.length - 1 || i < letters[k + 1].start));
-    if (li < 0) li = 0;
-    letterNodes.forEach((n, k) => toggleClass(n, 'on', k === li));
+    const current = letters[letterIndex()];
+    letterNodes.forEach(node => toggleClass(node, 'on', !!current && node.textContent === current.title));
   }
 
   function paintControls() {
@@ -517,8 +529,8 @@ export function LibraryScreen(section) {
 
   function openJump() {
     if (!hasLetterIndex()) return;
-    const current = letters.find((l, i) => grid.index >= l.start && (!letters[i + 1] || grid.index < letters[i + 1].start));
-    letterPicker.open(letters, current, choice => {
+    const current = letters[letterIndex()];
+    letterPicker.open(jumpLetters(), current && current.title, choice => {
       setSortFocus(false);
       grid.focusIndex(choice.start);
     });
@@ -687,9 +699,7 @@ export function LibraryScreen(section) {
 
   function jump(dir) {
     if (hasLetterIndex()) {
-      const i = grid.index;
-      let li = letters.findIndex((l, k) => i >= l.start && (k === letters.length - 1 || i < letters[k + 1].start));
-      li = Math.max(0, Math.min(letters.length - 1, li + dir));
+      const li = Math.max(0, Math.min(letters.length - 1, letterIndex() + dir));
       grid.focusIndex(letters[li].start);
       markLetter();
     } else {

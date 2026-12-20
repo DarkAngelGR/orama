@@ -13,7 +13,7 @@ import { jellyfinTranscodeCodecs } from '../player/caps.js';
 import * as store from '../util/store.js';
 import { hasPlayableMedia, matchMedia, mediaKey, playbackState } from './availability.js';
 import { asList, asObj } from '../util/shape.js';
-import { listingFilter } from '../util/kids.js';
+import { listingFilter, read as readKids } from '../util/kids.js';
 import { jellyfinListingParams } from './filters.js';
 import { iso3 } from '../util/lang.js';
 import { mapJellyfinSubtitleSearch, subtitleItemId } from './subtitles.js';
@@ -402,11 +402,10 @@ export class JellyfinServer {
       { hubIdentifier: 'home.continue', title: 'Continue Watching', type: 'mixed', Metadata: plexList(resume && resume.Items) },
       { hubIdentifier: 'home.ondeck', title: 'Next Up', type: 'episode', Metadata: plexList(next && next.Items) },
     ];
-    const kid = listingFilter('jellyfin');
     views.forEach((v, i) => {
       const items = plexList(latest[i]);
       // Unrated titles in a marked kids library stay visible. Other hubs have no one library.
-      if (kid) items.forEach(it => { if (!it.librarySectionID) it.librarySectionID = v.key; });
+      items.forEach(it => { if (!it.librarySectionID) it.librarySectionID = v.key; });
       hubs.push({
         hubIdentifier: (v.type === 'movie' ? 'movie' : 'tv') + '.recentlyadded.' + v.key,
         title: 'Recently Added ' + v.title, type: v.type, Metadata: items,
@@ -472,8 +471,8 @@ export class JellyfinServer {
     } });
     const dirs = [];
     (r.Items || []).forEach(it => {
-      const c = String(it.SortName || it.Name || '').trim().charAt(0).toUpperCase();
-      const title = /[A-Z]/.test(c) ? c : '#';
+      const c = String(it.SortName || it.Name || '').trim().normalize('NFD').charAt(0);
+      const title = /^[A-Za-z]$/.test(c) ? c.toUpperCase() : '#';
       const last = dirs[dirs.length - 1];
       if (last && last.title === title) last.size++;
       else dirs.push({ title, size: 1 });
@@ -570,7 +569,7 @@ export class JellyfinServer {
   async smartSearch(f, person) {
     const SORT = { rating: ['CommunityRating,SortName', 'Descending'], newest: ['PremiereDate,SortName', 'Descending'], oldest: ['PremiereDate,SortName', 'Ascending'] };
     const [by, order] = SORT[f.sort] || SORT.rating;
-    const r = await this.req(this.u('/Items'), { timeout: 30000, params: {
+    const params = {
       Recursive: true, IncludeItemTypes: f.type === 'show' ? 'Series' : f.type === 'movie' ? 'Movie' : 'Movie,Series',
       Genres: f.genres.length ? f.genres[0].join('|') : undefined,   // any of the first wish's; the rest checked on the TV
       MinPremiereDate: f.yearFrom ? f.yearFrom + '-01-01T00:00:00Z' : undefined,
@@ -579,9 +578,27 @@ export class JellyfinServer {
       PersonIds: person && person.id ? person.id : undefined,
       PersonTypes: person && person.id && f.personRole === 'director' ? 'Director' : undefined,
       SortBy: by, SortOrder: order, Limit: f.limit || 300, Fields: LIST_FIELDS + ',Genres',
-      MaxOfficialRating: (listingFilter('jellyfin') || {}).MaxOfficialRating,
-    } });
-    return plexList(r && r.Items);
+    };
+    const query = async (parent, rating) => {
+      const r = await this.req(this.u('/Items'), { timeout: 30000, params: {
+        ...params, ParentId: parent, MaxOfficialRating: rating,
+      } });
+      const items = plexList(r && r.Items);
+      if (parent) items.forEach(item => { item.librarySectionID = parent; });
+      return items;
+    };
+    const kids = readKids();
+    const rated = listingFilter('jellyfin');
+    // The global rating query excludes unrated titles. Fetch marked libraries
+    // separately so their unrated titles can pass the client's Kids filter.
+    const scoped = kids.on && kids.libraries.length ? this.sections().then(sections => Promise.all(sections
+      .filter(section => kids.libraries.includes(String(section.key)) && (!f.type || section.type === f.type))
+      .map(section => query(section.key)))) : [];
+    const [global, local] = await Promise.all([
+      query(undefined, rated ? rated.MaxOfficialRating : undefined),
+      scoped,
+    ]);
+    return global.concat(...local);
   }
 
   async extras(id) {
