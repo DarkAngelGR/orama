@@ -16,7 +16,10 @@ import { decodePng, compareRgba, encodePng } from './pngdiff.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE = path.join(ROOT, 'tools', 'screens-baseline');
 const DIFF = path.join(ROOT, 'tools', 'screens-diff');
-const SHOTS = ['1-home', '2-home-next-row', '3-library', '4-library-last-column', '5-detail', '6-detail-options'];
+const SHOTS = [
+  '1-home', '1b-home-open-page', '2-home-next-row', '3-home-bar', '4-library',
+  '5-library-last-column', '6-detail', '7-detail-card', '8-show-episodes',
+];
 const TOL = 24;
 const MAX_FRACTION = 0.005;
 const HELP = [
@@ -73,11 +76,7 @@ async function press(page, key) {
   }));
 }
 
-// The focused ring is scaled. Its painted box (getBoundingClientRect includes
-// that scale) has to sit inside the clip and the 1920×1080 screen, or
-// overflow:hidden cuts the border. 1px slack absorbs the subpixel. The row
-// slide is a transition, so finish it first: the rect at rest is the one the
-// screenshot (animations disabled) will show.
+// Check focus after the track has settled, including the edges of its clip.
 async function assertRingFits(page, ringSel, clipSel) {
   const message = await page.evaluate(({ ringSel, clipSel }) => {
     const ring = document.querySelector(ringSel);
@@ -88,6 +87,7 @@ async function assertRingFits(page, ringSel, clipSel) {
         try { anim.finish(); } catch (e) { /* an infinite animation has no end */ }
       }
     }
+    if (getComputedStyle(ring).opacity === '0') return 'focus is invisible: ' + ringSel;
     const r = ring.getBoundingClientRect();
     const c = clip.getBoundingClientRect();
     const boxes = [
@@ -124,74 +124,90 @@ async function saveFailure(page, err) {
   writeFileSync(path.join(DIFF, 'failure.txt'), String(err && err.stack || err) + '\n\n' + text);
 }
 
-async function shoot(page) {
-  const png = opts => page.screenshot(Object.assign({ type: 'png', animations: 'disabled', caret: 'hide', scale: 'css' }, opts));
-  await page.waitForFunction(() => !document.getElementById('splash'));
-  await page.evaluate(() => (document.fonts && document.fonts.ready) || null);
-  await page.waitForFunction(() => {
-    const home = document.querySelector('.screen.home:not(.hidden)');
-    if (!home) return false;
-    const imgs = [...home.querySelectorAll('.tile-img')].filter(i => i.getAttribute('src'));
-    const hero = home.querySelector('.hero-img.on');
-    const mark = home.querySelector('.rail-mark svg');
-    return home.querySelectorAll('.row').length >= 3
-      && imgs.length >= 3 && imgs.every(i => i.complete && i.naturalWidth > 0)
-      && hero && hero.complete && hero.naturalWidth > 0
-      && !!mark;
-  });
+async function shoot(page, base) {
   const shots = new Map();
-  await assertRingFits(page, '.screen.home:not(.hidden) .row.active .ring', '.row-clip');
-  shots.set('1-home', await png());
-  await press(page, 'ArrowDown');
-  await page.waitForFunction(() => {
-    const rows = document.querySelectorAll('.screen.home:not(.hidden) .row');
-    return rows[1] && rows[1].classList.contains('active');
-  });
-  await assertRingFits(page, '.screen.home:not(.hidden) .row.active .ring', '.row-clip');
-  shots.set('2-home-next-row', await png());
-  // Back to the first row, open the rail, and pick the first library (Movies).
-  await press(page, 'ArrowUp');
-  await press(page, 'ArrowLeft');
-  await page.waitForFunction(() => !!document.querySelector('.screen.home:not(.hidden) .rail.open'));
-  await press(page, 'ArrowDown');
-  await press(page, 'Enter');
-  await page.waitForFunction(() => {
-    const lib = document.querySelector('.screen.library:not(.hidden)');
-    if (!lib) return false;
-    const imgs = [...lib.querySelectorAll('.tile-img')].filter(i => i.getAttribute('src'));
-    return imgs.length >= 7 && imgs.every(i => i.complete && i.naturalWidth > 0);
-  });
-  await assertRingFits(page, '.screen.library:not(.hidden) .grid .ring', '.grid');
-  shots.set('3-library', await png());
-  for (let i = 0; i < 6; i++) await press(page, 'ArrowRight');
-  await page.waitForFunction(() => {
-    const ring = document.querySelector('.screen.library:not(.hidden) .ring');
-    const m = ring && /translate\(([-\d.]+)px/.exec(ring.style.transform || '');
-    return m && Number(m[1]) > 1400;
-  });
-  await assertRingFits(page, '.screen.library:not(.hidden) .grid .ring', '.grid');
-  shots.set('4-library-last-column', await png());
-  await press(page, 'Escape');
-  await page.waitForFunction(() => {
-    const lib = document.querySelector('.screen.library');
-    const home = document.querySelector('.screen.home');
-    if (!home || home.classList.contains('hidden')) return false;
-    if (lib && !lib.classList.contains('hidden')) return false;
-    const imgs = [...home.querySelectorAll('.tile-img')].filter(i => i.getAttribute('src'));
-    return home.querySelectorAll('.row').length >= 3 && imgs.length >= 3 && imgs.every(i => i.complete && i.naturalWidth > 0);
-  });
-  // Back lands on the first row's first tile (Night Harbor).
-  await press(page, 'Enter');
-  await page.waitForFunction(() => {
-    const d = document.querySelector('.screen.detail:not(.hidden)');
-    if (!d || !d.querySelector('.detail-options .opt')) return false;
-    const hero = d.querySelector('.hero-img.on');
-    return hero && hero.complete && hero.naturalWidth > 0;
-  });
-  shots.set('5-detail', await png());
-  await press(page, 'ArrowDown');
-  await page.waitForFunction(() => !!document.querySelector('.screen.detail:not(.hidden) .detail-options .opt.focus'));
-  shots.set('6-detail-options', await png());
+  const pressKey = key => press(page, key);
+  const home = '.screen.home:not(.hidden)';
+  const lib = '.screen.library:not(.hidden)';
+  const detail = '.screen.detail:not(.hidden)';
+  async function capture(name, screen, focus, clip) {
+    await page.waitForSelector(screen + ' ' + focus);
+    await page.waitForFunction(sel => {
+      const root = document.querySelector(sel);
+      return root && [...root.querySelectorAll('.tile-img[src], .hero-img.on, .ep-img[src]')]
+        .every(i => i.complete && i.naturalWidth > 0);
+    }, screen);
+    await page.evaluate(() => document.fonts.ready);
+    await assertRingFits(page, screen + ' ' + focus, clip || '.screen');
+    shots.set(name, await page.screenshot({ animations: 'disabled', caret: 'hide', scale: 'css' }));
+  }
+  async function homeShot(mode, name, hint) {
+    await page.goto(base + '/seed?' + mode);
+    await page.waitForURL(/\/index\.html$/);
+    await page.waitForFunction(() => !document.getElementById('splash'));
+    await page.waitForSelector(home + ' .hero-img.on');
+    await page.waitForFunction(expected => {
+      const first = document.querySelector('.home .row');
+      return first && first.querySelector('.row-title').textContent === 'Continue Watching'
+        && first.querySelector('.hot .tile-cap')?.textContent === 'Night Harbor'
+        && document.querySelector('.home-hint').textContent.startsWith(expected);
+    }, hint);
+    await capture(name, home, '.row.active .ring.on', '.row-clip');
+  }
+  // Start the app before the fixture writes any account data. A seeded account
+  // with no saved preference would exercise the upgrade path instead.
+  await page.goto(base + '/index.html');
+  await page.waitForFunction(() => localStorage.getItem('ss.cwRedesignMigrated') === 'true');
+  await homeShot('fresh', '1-home', 'OK Resume');
+  await homeShot('page', '1b-home-open-page', 'OK Open page');
+  const firstArt = await page.locator(home + ' .hero-img.on').getAttribute('src');
+  await pressKey('ArrowDown');
+  await page.waitForFunction(src => document.querySelectorAll('.home .row')[1]?.classList.contains('active')
+    && document.querySelector('.home .hero-img.on')?.getAttribute('src') !== src, firstArt);
+  await capture('2-home-next-row', home, '.row.active .ring.on', '.row-clip');
+  await pressKey('ArrowUp');
+  await pressKey('ArrowUp');
+  await page.waitForFunction(src => document.querySelector('.home .hero-img.on')?.getAttribute('src') === src, firstArt);
+  await capture('3-home-bar', home, '.topbar-tab.cur.focus');
+  await pressKey('ArrowRight');
+  await pressKey('Enter');
+  await page.waitForSelector(home + ' .choice-picker .tracks-opt.focus');
+  await pressKey('Enter');
+  await page.waitForSelector(lib + ' .tile.hot .tile-img[src]');
+  await page.waitForSelector(lib + ' .lib-jump:not(.hidden)');
+  await capture('4-library', lib, '.grid .ring.on', '.grid');
+  for (let i = 0; i < 6; i++) await pressKey('ArrowRight');
+  await capture('5-library-last-column', lib, '.grid .ring.on', '.grid');
+  const box = await page.locator(lib + ' .grid .ring.on').boundingBox();
+  if (box.x < 1500) throw new Error('Last library column did not receive focus');
+  // Open a movie from the grid so OK always opens Detail.
+  await pressKey('Enter');
+  await page.waitForSelector(detail + ' .hero-img.on');
+  await page.waitForSelector(detail + ' .play-card-row.can');
+  await capture('6-detail', detail, '.detail-buttons .primary.focus');
+  const actions = await page.locator(detail + ' .detail-buttons .btn').count();
+  for (let i = 0; i < actions; i++) await pressKey('ArrowRight');
+  await capture('7-detail-card', detail, '.play-card-row.can.focus', '.play-card');
+  if (!await page.locator(detail + ' .play-card-row.can').first().evaluate(el => el.classList.contains('focus'))) {
+    throw new Error('Right did not reach the first actionable playback choice');
+  }
+  await pressKey('Escape');
+  await page.waitForSelector(lib + ' .grid .ring.on');
+  await pressKey('ArrowUp');
+  await pressKey('ArrowUp');
+  await page.waitForSelector(lib + ' .topbar-tab.cur.focus');
+  await pressKey('Enter');
+  await page.waitForSelector(lib + ' .choice-picker .tracks-opt.focus');
+  await pressKey('ArrowDown');
+  await pressKey('Enter');
+  await page.waitForFunction(() => document.querySelector('.library:not(.hidden) .lib-title')?.textContent === 'Shows');
+  await page.waitForSelector(lib + ' .tile.hot .tile-img[src]');
+  await pressKey('Enter');
+  await page.waitForSelector(detail + ' .hero-img.on');
+  await page.waitForSelector(detail + ' .ep-card:not(.hidden) .ep-title');
+  await pressKey('ArrowDown');
+  if (await page.locator(detail + ' .ep-season.focus').count()) await pressKey('ArrowRight');
+  await capture('8-show-episodes', detail, '.ep-ring.on', '.ep-list');
   return shots;
 }
 
@@ -215,6 +231,7 @@ async function main() {
     const context = await browser.newContext({
       viewport: { width: 1920, height: 1080 },
       deviceScaleFactor: 1,
+      timezoneId: 'UTC',
       reducedMotion: 'reduce',
     });
     page = await context.newPage();
@@ -224,9 +241,8 @@ async function main() {
       if (route.request().url().startsWith(base)) return route.continue();
       return route.abort();
     });
-    await page.goto(base + '/seed', { waitUntil: 'domcontentloaded' });
-    await page.waitForURL(/\/index\.html$/);
-    const shots = await shoot(page);
+    await page.clock.setFixedTime(new Date('2026-03-15T20:45:00Z'));
+    const shots = await shoot(page, base);
     if (update) {
       mkdirSync(BASELINE, { recursive: true });
       for (const name of SHOTS) writeFileSync(path.join(BASELINE, name + '.png'), shots.get(name));

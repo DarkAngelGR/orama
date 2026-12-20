@@ -37,9 +37,9 @@ const show = (name, i) => ({
   ChildCount: 3, RecursiveItemCount: 24, UserData: { UnplayedItemCount: 10 },
   DateCreated: new Date(EPOCH - i * DAY / 2).toISOString(),
 });
-const episode = (s, n) => ({
-  Id: 'e' + s.Id + '_' + n, Name: ['Pilot', 'The Crossing', 'Low Water', 'Undertow'][n % 4], Type: 'Episode', SeriesId: s.Id, SeriesName: s.Name,
-  SeasonId: s.Id + 'x1', SeasonName: 'Season 1', IndexNumber: n, ParentIndexNumber: 1, Overview: SUMMARY, RunTimeTicks: 48 * MIN,
+const episode = (s, n, season = 1) => ({
+  Id: 'e' + s.Id + 's' + season + 'e' + n, Name: ['Pilot', 'The Crossing', 'Low Water', 'Undertow'][n % 4], Type: 'Episode', SeriesId: s.Id, SeriesName: s.Name,
+  SeasonId: s.Id + 'x' + season, SeasonName: 'Season ' + season, IndexNumber: n, ParentIndexNumber: season, Overview: SUMMARY, RunTimeTicks: 48 * MIN,
   ImageTags: { Primary: 'p' }, SeriesPrimaryImageTag: 'p', ParentBackdropItemId: s.Id, ParentBackdropImageTags: ['b'],
   UserData: { PlaybackPositionTicks: n === 2 ? 14 * MIN : 0 },
 });
@@ -63,7 +63,7 @@ const sources = id => [{
 }];
 
 function svg(id, kind) {
-  const it = all.get(id) || all.get(String(id).replace(/^e(s\d+)_.*/, '$1')) || { Name: '' };
+  const it = all.get(id) || all.get(String(id).replace(/^e(s\d+)s\d+e\d+$/, '$1')) || { Name: '' };
   let h = 0;
   for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const [a, b] = PAL[h % PAL.length];
@@ -111,8 +111,10 @@ createServer((req, res) => {
   if (p === '/seed') {
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
     res.end(`<!DOCTYPE html><meta charset="utf-8"><script>
-localStorage.clear();
+if (location.search !== '?fresh') localStorage.clear();
 const S=(k,v)=>localStorage.setItem('ss.'+k,JSON.stringify(v));
+if (location.search === '?page') S('cwOpens','page');
+S('season','off');
 S('token','demo');
 S('user',{title:'Alex',uuid:'${U}'});
 S('server',{kind:'jellyfin',uri:location.origin,token:'demo',name:'Living room',id:'demo',userId:'${U}',admin:true});
@@ -141,6 +143,11 @@ location.href='/index.html';
   if (p === `/Users/${U}/Items`) {
     const pid = q.get('ParentId') || '';
     const types = q.get('IncludeItemTypes') || '';
+    if (q.get('searchTerm')) {
+      const term = q.get('searchTerm').toLowerCase();
+      const results = [...movies, ...shows].filter(item => item.Name.toLowerCase().includes(term));
+      return json(res, { Items: results, TotalRecordCount: results.length });
+    }
     if (types === 'BoxSet') {
       const sets = [
         { Id: 'box1', Name: 'Harbor Stories', Type: 'BoxSet', ProductionYear: 2018, ParentId: 'lib-m', ChildCount: 3, ImageTags: { Primary: 'p' }, Overview: SUMMARY },
@@ -165,12 +172,7 @@ location.href='/index.html';
       const items = [];
       for (let season = 1; season <= 3; season++) {
         for (let n = 1; n <= 8; n++) {
-          const ep = episode(s, n);
-          ep.Id = 'e' + pid + 's' + season + 'e' + n;
-          ep.ParentIndexNumber = season;
-          ep.IndexNumber = n;
-          ep.SeasonId = pid + 'x' + season;
-          ep.SeasonName = 'Season ' + season;
+          const ep = episode(s, n, season);
           if (n === 5) ep.CriticRating = 62 + season * 10;
           else if (n !== 8) ep.CommunityRating = Math.round((6 + ((season + n) % 4) * 0.8) * 10) / 10;
           items.push(ep);
@@ -180,10 +182,14 @@ location.href='/index.html';
     }
     if (/^s\d+$/.test(pid)) return json(res, { Items: [1, 2, 3].map(n => ({ Id: pid + 'x' + n, Name: 'Season ' + n, Type: 'Season', IndexNumber: n, SeriesId: pid, RecursiveItemCount: 8, ImageTags: { Primary: 'p' }, UserData: { UnplayedItemCount: 8 } })) });
     if (/x\d+$/.test(pid)) {
-      const s = all.get(pid.split('x')[0]);
-      return json(res, { Items: [1, 2, 3, 4, 5, 6, 7, 8].map(n => episode(s, n)) });
+      const [id, season] = pid.split('x');
+      return json(res, { Items: [1, 2, 3, 4, 5, 6, 7, 8].map(n => episode(all.get(id), n, Number(season))) });
     }
-    const list = pid === 'lib-s' ? shows : movies;
+    const list = (pid === 'lib-s' ? shows : movies).slice();
+    if (q.get('SortBy') === 'SortName') {
+      list.sort((a, b) => a.Name.localeCompare(b.Name, 'en'));
+      if (q.get('SortOrder') === 'Descending') list.reverse();
+    }
     const start = Number(q.get('StartIndex') || 0);
     const lim = Number(q.get('Limit') || 100);
     return json(res, { Items: list.slice(start, start + lim), TotalRecordCount: list.length });
@@ -193,12 +199,7 @@ location.href='/index.html';
     if (epId) {
       const s = all.get(epId[1]);
       if (!s) { res.writeHead(404); res.end(); return; }
-      const ep = episode(s, Number(epId[3]));
-      ep.Id = m[1];
-      ep.ParentIndexNumber = Number(epId[2]);
-      ep.IndexNumber = Number(epId[3]);
-      ep.SeasonId = epId[1] + 'x' + epId[2];
-      ep.SeasonName = 'Season ' + epId[2];
+      const ep = episode(s, Number(epId[3]), Number(epId[2]));
       return json(res, Object.assign({}, ep, { MediaSources: sources(ep.Id) }));
     }
     const it = all.get(m[1]);

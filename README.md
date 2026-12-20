@@ -278,6 +278,10 @@ From a clone of this repository, set `WEBOS_DEVICE=tv` in `.env` and run
 | Button | What it does |
 | --- | --- |
 | **Arrows** / **OK** | Move around / select |
+| **Up** from the top of a screen | Focus the navigation bar. Open Libraries to choose a library and press Down or Back to return to the screen |
+| **OK** on Continue Watching | Resume on new installs. Upgrades keep your previous behavior. Change it in Settings → Playback |
+| **Right** from the last title action | Choose version, quality, audio or subtitles in “How it plays on this TV” |
+| **Down** on a show page | Browse seasons and episodes. Left returns to the season list |
 | **Hold OK** on a poster | Play from the start, open the show or season, mark watched, remove from Continue Watching |
 | **Play / Pause** | Play whatever is focused; pause and resume |
 | **Back** | Go back. While watching, the first press hides the controls; on Home, it asks before exiting |
@@ -418,8 +422,9 @@ on first run and built into `--dev` builds.
 `node --test tools/test-*.mjs` runs the unit tests. The UI also runs in desktop Chrome:
 `./scripts/deploy.sh --build-only`, then serve `build/app/` with any static server.
 
-`node tools/screenshots.mjs` opens Home, a library and a title page against a mock Jellyfin
-server and compares them with `tools/screens-baseline`. Baselines are produced on Ubuntu (the CI
+`node tools/screenshots.mjs` uses a mock Jellyfin server to check both Continue Watching settings,
+the navigation bar, library grid, movie playback choices and episode list. It compares nine
+screenshots with `tools/screens-baseline`. Baselines are produced on Ubuntu (the CI
 workflow's "update baselines" option), since fonts and WebGL differ on other systems. Playwright
 is not a dependency of this repo: install it elsewhere and set `PLAYWRIGHT_MODULE` to its
 `index.js`.
