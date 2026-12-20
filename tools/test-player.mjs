@@ -8,7 +8,7 @@ localStorage.setItem = (key, value) => localStorage.set(key, value);
 localStorage.removeItem = key => localStorage.delete(key);
 
 const {
-  playbackMode, audioDirectOk, resumeAt, openIsStale, nextSeekCount, seekStepMs, clampSeek,
+  playbackMode, expectedPlaybackMode, audioDirectOk, resumeAt, openIsStale, nextSeekCount, seekStepMs, clampSeek,
   markerAt, isFinalCredits, skipTarget, chosenMedia, preloadedUsable, matchTextTrack,
   replacementSub, nextSubtitle, togetherNeedsSeek, isEmbeddedText, isSidecarText,
   shouldBurnSubtitle, subtitleForcesConversion, conversionReason,
@@ -45,6 +45,16 @@ test('Continue Watching saves both choices explicitly', () => {
   cycleCwOpens();
   assert.equal(storeGet('cwOpens'), 'page');
   storeSet('cwOpens', undefined);
+});
+
+test('the detail card waits for missing streams even when direct play is forced', () => {
+  const ctx = { quality: original, media: { ...file, Part: [{}] }, forced: true };
+  assert.equal(expectedPlaybackMode(ctx), null);
+  assert.equal(expectedPlaybackMode({ ...ctx, forced: false }), null);
+  assert.equal(expectedPlaybackMode({ ...ctx, quality: capped }), 'hls');
+  assert.equal(expectedPlaybackMode({ ...ctx, media: file }), 'direct');
+  ctx.media.Part[0].Stream = [{ streamType: 1, videoRangeType: 'DOVI' }];
+  assert.equal(expectedPlaybackMode(ctx), 'hls');
 });
 
 test('the detail card explains exactly the conversions playbackMode makes', () => {

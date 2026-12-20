@@ -347,6 +347,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   // The error message replaces the controls: nothing left to focus.
   function showFailure(text) {
+    seekTarget = null;
+    toggleClass(el, 'seeking', false);
     toggleClass(spinner, 'on', false);
     stopSubtitleFetch();
     showCue(NO_CUE);
@@ -1917,8 +1919,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       }, 1000);
     },
     onKey(action) {
+      if (playbackFailed()) {
+        if (action === 'back' || action === 'stop') exit();
+        return true;
+      }
       if (guard) return guardKey(action);
-        noteActivity();
+      noteActivity();
       if (!upnext.classList.contains('hidden')) {
         if (action === 'enter') { playNext(false); return true; }
         if (action === 'back' || action === 'stop') { exit(); return true; }

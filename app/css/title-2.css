@@ -32,7 +32,8 @@
   position: relative; width: 288px; height: 162px; overflow: hidden; flex: none;
   border-radius: var(--r-tile); background: var(--surface-2);
 }
-.ep-img { width: 100%; height: 100%; object-fit: cover; }
+.ep-img { width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
+.ep-img.in { visibility: visible; }
 .ep-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--moat); }
 .ep-bar i { display: block; width: 100%; height: 100%; background: var(--gold); transform-origin: 0 0; }
 .ep-text { flex: 1; min-width: 0; margin: 0 24px; }

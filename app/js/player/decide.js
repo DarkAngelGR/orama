@@ -47,6 +47,16 @@ export function playbackMode({ quality, media, audio, sub, forced, refused }) {
   return directOk && subsOk ? 'direct' : 'hls';
 }
 
+// The detail card must wait for stream metadata even when direct play is
+// forced. A Dolby Vision stream without a fallback still needs conversion.
+export function expectedPlaybackMode(ctx) {
+  const { quality, media } = ctx;
+  const part = media.Part && media.Part[0];
+  if (quality.kbps || dvWithoutFallback(media)) return 'hls';
+  if (!media.container || !media.videoCodec || !part || !Array.isArray(part.Stream)) return null;
+  return playbackMode(ctx);
+}
+
 // Why playbackMode() converts, in one sentence, from the same inputs. '' when
 // it plays directly (or Force direct play has the last word).
 export function conversionReason({ quality, media, audio, sub, forced, refused }) {

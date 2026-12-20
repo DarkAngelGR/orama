@@ -21,10 +21,10 @@ import * as downloads from '../plex/downloads.js';
 import * as themeMusic from '../ui/theme-music.js';
 import { error } from '../util/log.js';
 import {
-  streamsOf, audioLabel, subtitleLabel, qualitiesFor, effectiveQuality, defaultQuality, dvWithoutFallback,
+  streamsOf, audioLabel, subtitleLabel, qualitiesFor, effectiveQuality, defaultQuality,
   versionTitle, versionRows, rememberedVersion, rememberVersion, forceDirect, directRefused,
 } from '../player/options.js';
-import { subtitleForcesConversion, remapStream, playbackMode, conversionReason } from '../player/decide.js';
+import { subtitleForcesConversion, remapStream, expectedPlaybackMode, conversionReason } from '../player/decide.js';
 import { ConfirmScreen } from './confirm.js';
 import { pickTracks, rememberShowTracks, showKeyOf, langsOf, rememberShowGenres, learnShowGenres, SUBTITLE_OFF, plexSubtitleId } from '../player/tracks.js';
 import { ownsServer } from '../session.js';
@@ -589,18 +589,16 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         forced: forceDirect(), refused: !!(part && directRefused(part.id)),
       };
       const forced = ctx.forced ? 'Force direct play favors the original despite compatibility checks.' : '';
-      const confirmed = !!(media.container && media.videoCodec && Array.isArray(part.Stream));
-      const reason = conversionReason(ctx);
-      const knownConversion = q.kbps || dvWithoutFallback(media);
-      if (!confirmed && !knownConversion && !ctx.forced) {
+      const expected = expectedPlaybackMode(ctx);
+      if (!expected) {
         setText(cardState, 'Checking…');
         cardState.className = 'play-card-state';
         setText(cardReason, '');
       } else {
-        const direct = playbackMode(ctx) === 'direct';
+        const direct = expected === 'direct';
         setText(cardState, direct ? 'Expected: Direct play' : 'Expected: Conversion needed');
         cardState.className = 'play-card-state ' + (direct ? 'ok' : 'warn');
-        setText(cardReason, [direct ? '' : reason, forced].filter(Boolean).join(' '));
+        setText(cardReason, [direct ? '' : conversionReason(ctx), forced].filter(Boolean).join(' '));
       }
     }
     const kept = keep ? cardRows.findIndex(r => r.name === keep && r.open) : -1;

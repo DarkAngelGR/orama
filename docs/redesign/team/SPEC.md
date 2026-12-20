@@ -247,7 +247,7 @@ Back closes the IME first [Cx].
   (runs in the value list). OK on Timing enters adjustment, Left/Right adjust, Back returns to the
   Timing row. Back from nested subtitle search restores its row; Back from the drawer restores the
   invoking pill. Replaces the `.tracks-list` mask fades (§6 exceptions).
-- Skip intro/credits: bottom-right pill (right 80, bottom 140 with HUD / 80 without); white fill only
+- Skip intro/credits: bottom-right pill (right 80, bottom 220 with HUD / 80 without, hidden during seek preview); white fill only
   while it owns OK (existing OK-priority rules), neutral otherwise. Up next, Still watching/Sleep,
   error, postplay picks, Watch Together lobby: `--surface` cards r20, 640 wide, bottom-right (lobby
   centred). HDR: HUD + subs 85 %. App-drawn subtitles and top signs stay clear of every overlay;

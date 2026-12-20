@@ -137,11 +137,11 @@ html.subs-bg .subs-text {
   border-radius: var(--r-control); background: var(--control); color: var(--text);
   font: 700 var(--fs-body)/64px var(--font); white-space: nowrap;
 }
-.osd-on .skip { bottom: 140px; }
+.osd-on .skip { bottom: 220px; }
 .player:not(.paused):not(.seeking):not(.picker-open):not(.drawer-open):not(.guarded) .skip:not(.idle) {
   background: var(--focus); color: var(--on-focus);
 }
-.drawer-open .skip, .guarded .skip, .in-lobby .skip { visibility: hidden; }
+.seeking .skip, .drawer-open .skip, .guarded .skip, .in-lobby .skip { visibility: hidden; }
 
 /* Options drawer. A single recycled value pane also hosts subtitle search. */
 .options-drawer {
