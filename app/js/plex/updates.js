@@ -4,7 +4,7 @@
 // standalone Orama installer on port 8790, which is still understood. Without
 // either, Orama still asks GitHub directly so it can tell you an update is out.
 import * as store from '../util/store.js';
-import { VERSION } from '../config.js';
+import { BETA, VERSION } from '../config.js';
 import { isWebOS } from '../platform/tizen.js';
 import { plexLanHost, password as companionPassword } from './watchlist.js';
 import { asObj } from '../util/shape.js';
@@ -27,7 +27,7 @@ export function newer(a, b) {
 }
 
 // 'auto' (the Plex server's host: Orama Server, else the old installer), 'off', or 'manual'.
-export function mode() { return store.get('upMode', 'auto'); }
+export function mode() { return BETA ? 'off' : store.get('upMode', 'auto'); }
 export function setMode(m) { store.set('upMode', m === 'auto' ? undefined : m); }
 export function manualUrl() { return store.get('upUrl', ''); }
 export function password() { return store.get('upPassword', ''); }
@@ -80,6 +80,7 @@ export function baseUrl() {
 }
 
 async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 8000 } = {}) {
+  if (BETA) throw new Error('Orama Beta updates are manual');
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
   try {
@@ -181,7 +182,7 @@ export async function latest() {
 
 // Once per new version: should the home screen mention it?
 export function shouldNotify(version) {
-  if (!newer(version, VERSION) || store.get('upNotified') === version) return false;
+  if (BETA || !newer(version, VERSION) || store.get('upNotified') === version) return false;
   store.set('upNotified', version);
   return true;
 }

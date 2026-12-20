@@ -5,8 +5,7 @@
 //
 // Routes are the long-standing /Users/{userId}/... ones, which Jellyfin 10.8
 // and every later version answer.
-import { withQuery, HttpError, readJson, asTimeout, linkAbort } from './client.js';
-import { clientId } from './client.js';
+import { withQuery, HttpError, readJson, asTimeout, linkAbort, clientId, PRODUCT } from './client.js';
 import { VERSION } from '../config.js';
 import { isWebOS } from '../platform/tizen.js';
 import { jellyfinTranscodeCodecs } from '../player/caps.js';
@@ -22,7 +21,7 @@ const TICKS = 10000; // Jellyfin counts time in 100 ns ticks; Plex in ms
 
 function authHeader(token) {
   const device = isWebOS() ? 'LG TV' : 'Samsung TV';
-  return 'MediaBrowser Client="Orama", Device="' + device + '", DeviceId="' + clientId + '", Version="' + VERSION + '"' +
+  return 'MediaBrowser Client="' + PRODUCT + '", Device="' + device + '", DeviceId="' + clientId + '", Version="' + VERSION + '"' +
     (token ? ', Token="' + token + '"' : '');
 }
 

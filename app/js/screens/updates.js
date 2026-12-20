@@ -5,7 +5,7 @@ import { useAmbience } from '../ui/backdrop.js';
 import { mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import * as updates from '../plex/updates.js';
-import { VERSION } from '../config.js';
+import { APP_NAME, BETA, VERSION } from '../config.js';
 import { PromptScreen } from './prompt.js';
 import { isWebOS } from '../platform/tizen.js';
 
@@ -184,7 +184,14 @@ export function UpdatesScreen() {
     }));
   }
 
-  check(false);
+  if (BETA) {
+    const row = h('div', 'srow focus', list);
+    h('span', 'srow-label', row).textContent = 'Installed';
+    h('span', 'srow-value', row).textContent = APP_NAME + ' ' + VERSION;
+    setText(notes, 'To update, manually install a newer Orama Beta package for this TV.');
+  } else {
+    check(false);
+  }
 
   return {
     el,
@@ -192,6 +199,7 @@ export function UpdatesScreen() {
     crumb: 'Updates',
     onShow(screen) { crumb.set(screen && screen.from); ambience.restore(); },
     onKey(action) {
+      if (BETA) return false;
       if (action === 'up') { index = Math.max(0, index - 1); render(); return true; }
       if (action === 'down') { index = Math.min(items.length - 1, index + 1); render(); return true; }
       if (action === 'enter') { items[index].run(); return true; }

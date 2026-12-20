@@ -1,6 +1,7 @@
 // Home: hero for the focused item, nav bar, and Plex's home hubs as rows.
 // The last hub payload is cached so a cold start paints instantly.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
+import { BETA } from '../config.js';
 import { Row } from '../ui/row.js';
 import { useAmbience, HeroArt, legacyGradients } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
@@ -35,7 +36,7 @@ import { dress, seasonOn } from '../ui/season.js';
 // Orama? Mentioned once per version.
 let updateChecked = false;
 function checkForUpdate() {
-  if (kidsOn() || updateChecked) return;
+  if (BETA || kidsOn() || updateChecked) return;
   updateChecked = true;
   setTimeout(() => {
     updates.latest().then(l => {

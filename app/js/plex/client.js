@@ -1,11 +1,11 @@
 // Shared request plumbing for plex.tv and Plex Media Server.
-import { VERSION } from '../config.js';
+import { APP_NAME, VERSION } from '../config.js';
 import { deviceInfo, isWebOS } from '../platform/tizen.js';
 import * as store from '../util/store.js';
 import { migrateContinueWatching } from '../util/migrations.js';
 import { uuid } from '../util/format.js';
 
-export const PRODUCT = 'Orama';
+export const PRODUCT = APP_NAME;
 
 // Keep this before the first write, including in code-split TV bundles.
 if (typeof Storage !== 'undefined') migrateContinueWatching();

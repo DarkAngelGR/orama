@@ -1,6 +1,6 @@
 // Account, playback, server and diagnostics. Two panes: categories on the left,
 // the highlighted category's rows on the right, and a help box underneath.
-import { DEV, VERSION } from '../config.js';
+import { APP_NAME, BETA, DEV, VERSION } from '../config.js';
 import { h, setText, toggleClass, setTransform } from '../util/dom.js';
 import { session, signOut, useServer, isJellyfin } from '../session.js';
 import { getServers, connect } from '../plex/auth.js';
@@ -43,7 +43,8 @@ const CAT_HELP = {
   subtitles: 'Set preferred subtitle language and how captions look during playback.',
   home: 'Control Discover rows, theme music and personalised recommendations on Home.',
   appearance: 'Adjust animations and the seasonal theme.',
-  downloads: 'Check for app updates and configure Orama Server and MediaDash.',
+  downloads: BETA ? 'View the installed beta version and configure Orama Server and MediaDash.'
+    : 'Check for app updates and configure Orama Server and MediaDash.',
   advanced: 'Diagnostics and performance testing options.',
 };
 
@@ -64,7 +65,7 @@ export function SettingsScreen() {
   const helpText = h('div', 'settings-help-text', helpCard);
   const meta = h('div', 'settings-meta', el);
   const serverUri = session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '';
-  setText(meta, 'Orama ' + VERSION + (DEV ? ' (dev)' : '') + ' · Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''));
+  setText(meta, APP_NAME + ' ' + VERSION + (DEV ? ' (dev)' : '') + ' · Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''));
 
   let focus = 'cats'; // 'cats' | 'rows'
   let cat = 0;
@@ -122,8 +123,9 @@ export function SettingsScreen() {
       { label: 'Subtitle colour', value: subColor().label, help: 'Text colour used for subtitles rendered by Orama during playback.', run: () => { cycleSubColor(); build(); } },
       { label: 'Subtitle background', value: subBackground() ? 'On' : 'Off', help: 'Add a dark backing box behind subtitles so they stay readable over bright scenes.', run: () => { toggleSubBackground(); build(); } },
       { label: 'OK on Continue Watching', value: cwOpens() === 'play' ? 'Resume' : 'Open the page', help: 'What OK does on a Continue Watching tile: resume playback, or open the title page first.', run: () => { cycleCwOpens(); build(); } },
-      { label: 'Updates', value: updates.newer(store.get('upLatest'), VERSION) ? store.get('upLatest') + ' available' : 'Orama ' + VERSION,
-        help: 'Check for new releases of Orama and install updates through Orama Server.',
+      { label: 'Updates', value: !BETA && updates.newer(store.get('upLatest'), VERSION) ? store.get('upLatest') + ' available' : APP_NAME + ' ' + VERSION,
+        help: BETA ? 'Install a newer Orama Beta package manually to update.'
+          : 'Check for new releases of Orama and install updates through Orama Server.',
         run: () => router.push(UpdatesScreen()) },
       { label: 'Downloads', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
         help: 'Configure Orama Server (watchlist-sync) to send Watchlist requests to Sonarr and Radarr.',
