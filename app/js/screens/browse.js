@@ -1,26 +1,19 @@
 // A poster grid for one list: a library's collections, one collection, or a
 // playlist. Selecting a title opens its detail page.
 import { h, setText, toggleClass } from '../util/dom.js';
-import { Rail, mountClock } from '../ui/rail.js';
+import { mountCrumb, mountClock } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
-import { activateRail, openItem, playItem } from '../nav.js';
-import { Grid } from '../ui/grid.js';
+import { openItem, playItem } from '../nav.js';
+import { Grid, GRID_LAYOUT } from '../ui/grid.js';
+import { focusLine } from '../ui/tile.js';
+import { enabled as kidsOn } from '../util/kids.js';
 import { useAmbience } from '../ui/backdrop.js';
-import { session } from '../session.js';
 import { error } from '../util/log.js';
 
-const GRID_TOP = 168;
-const GRID_H = 880;
-const GRID_COLS = 7;
-const GRID_GAP_X = 28;
-const GRID_GAP_Y = 18;
-const GRID_CAP = 58;
-
-export function BrowseScreen({ title, section, load, empty, onSelect }) {
-  const el = h('div', 'screen library');
+export function BrowseScreen({ title, load, empty, onSelect }) {
+  const el = h('div', 'screen library browse');
   const stopClock = mountClock(el);
-  const current = section ? String(section.key) : 'home';
-  const rail = Rail(el, { current, onActivate: activateRail });
+  const crumb = mountCrumb(el);
   const ambience = useAmbience();
   const head = h('header', 'lib-head', el);
   h('h1', 'lib-title', head).textContent = title || '';
@@ -34,9 +27,9 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
   let generation = 0;
 
   const grid = new Grid({
-    cols: GRID_COLS, gapX: GRID_GAP_X, gapY: GRID_GAP_Y, captionH: GRID_CAP,
-    top: GRID_TOP, height: GRID_H, total: 0,
+    ...GRID_LAYOUT,
     getItem: i => items[i],
+    onFocus: item => setText(statusEl, focusLine(item, kidsOn())),
     onSelect: item => { if (onSelect) onSelect(item); else openItem(item); },
   });
   el.appendChild(grid.el);
@@ -48,13 +41,14 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
     try {
       const list = (await load()) || [];
       if (gen !== generation) return;
+      const key = grid.current() && grid.current().ratingKey;
       items = list;
-      grid.index = 0;
+      const kept = key ? items.findIndex(it => it.ratingKey === key) : -1;
+      if (kept >= 0) grid.index = kept;
       grid.setTotal(items.length);
       grid.setActive(items.length > 0);
-      toggleClass(grid.ring, 'on', items.length > 0);
       setText(count, items.length ? String(items.length) : '');
-      setText(statusEl, items.length ? '' : (empty || 'Nothing here'));
+      setText(statusEl, items.length ? focusLine(grid.current(), kidsOn()) : (empty || 'Nothing here'));
       showRetry(items.length ? '' : 'Refresh');
     } catch (e) {
       if (gen !== generation) return;
@@ -67,29 +61,17 @@ export function BrowseScreen({ title, section, load, empty, onSelect }) {
     }
   }
 
-  function openRail() {
-    rail.openRail();
-    toggleClass(el, 'rail-open', true);
-  }
-
-  if (session.server && session.server.sections) {
-    session.server.sections().then(list => rail.setSections(list || []), () => {});
-  }
   reload();
 
   return {
     el,
     name: 'browse',
-    onShow() { ambience.restore(); rail.paintWho(); rail.syncServer(); dress(el); },
-    destroy() { generation++; stopClock(); rail.destroy(); },
+    crumb: title,
+    onShow(screen) { ambience.restore(); crumb.set(screen.from); dress(el); },
+    destroy() { generation++; stopClock(); },
     onKey(action) {
-      if (rail.isOpen()) {
-        const handled = rail.onKey(action);
-        toggleClass(el, 'rail-open', rail.isOpen());
-        return handled !== false;
-      }
       switch (action) {
-        case 'left': if (!grid.move(-1, 0)) openRail(); return true;
+        case 'left': grid.move(-1, 0); return true;
         case 'right': grid.move(1, 0); return true;
         case 'up': if (grid.index >= grid.cols) grid.move(0, -1); return true;
         case 'down': grid.move(0, 1); return true;

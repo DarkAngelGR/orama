@@ -1,23 +1,19 @@
-// Horizontal, virtualized row. Focus is anchored at the left edge: the track
-// slides under a stationary focus ring, so every move is one compositor-only
-// transform and the ring never repaints.
+// Horizontal, virtualized row. A single ring moves with the horizontal track
+// and settles at the first visible frame.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { createTile, fillTile, prefetchTile, KINDS } from './tile.js';
 import { isFast } from '../input.js';
 
-const GAP = 28;
-const LEFT = 96;
+const GAP = 32;
+const LEFT = 80;
 const BEHIND = 2;   // tiles kept to the left of focus (one is peeking on screen)
 const AHEAD = 3;    // posters warmed past the last tile (twice that while a key is held)
 
 export class Row {
-  constructor({ title, kind = 'poster', items = [], caption = false, captionH, inset = LEFT, onFocus, onSelect }) {
+  constructor({ title, kind = 'poster', items = [], caption = false, captionH, search = false, inset = LEFT, onFocus, onSelect }) {
     this.kind = kind;
     this.size = KINDS[kind];
-    // The focused tile and its ring grow 7% to the right, so wider tiles need a
-    // wider gap or the ring lands on the next tile. The ring (8px outset)
-    // reaches 0.07 * (w + 16) - 8 past the tile; keep 10px clear after that.
-    this.step = this.size.w + Math.max(GAP, Math.ceil(0.07 * (this.size.w + 16) + 8 + 10));
+    this.step = this.size.w + GAP;
     this.items = items;
     this.index = 0;
     this.lastIndex = 0;
@@ -26,30 +22,29 @@ export class Row {
     this.onFocus = onFocus;
     this.onSelect = onSelect;
 
-    this.el = h('section', 'row');
+    this.el = h('section', 'row row-' + kind);
     this.titleEl = h('h2', 'row-title', this.el);
     setText(this.titleEl, this.title);
-    if (inset !== LEFT) this.titleEl.style.marginLeft = inset + 'px';
+    this.titleEl.style.marginLeft = inset + 'px';
+    if (!title) this.titleEl.classList.add('hidden');
     const clip = h('div', 'row-clip', this.el);
+    clip.style.left = (inset - 10) + 'px';
     this.track = h('div', 'row-track', clip);
-    this.track.style.left = inset + 'px';
-    this.ring = h('div', 'ring', clip);
-    // Track sits 22px down. An 8px outset (4px ring + 4px gap) starts the ring at 14,
-    // which leaves room for the focused ring's 7% scale inside the clip.
-    this.ring.style.top = '14px';
-    this.ring.style.left = (inset - 8) + 'px';
+    this.ring = h('div', 'ring', this.track);
     this.ring.style.width = (this.size.w + 16) + 'px';
     this.ring.style.height = (this.size.h + 16) + 'px';
 
-    this.captionH = captionH != null ? captionH : (caption ? 70 : 0);
-    clip.style.height = (this.size.h + this.captionH + 44) + 'px';
-    this.height = (title ? 64 : 0) + this.size.h + this.captionH + 44;
+    this.captionH = captionH != null ? captionH : (caption ? 64 : 0);
+    const contentH = this.size.h + (caption ? this.captionH + 10 : 0);
+    clip.style.height = (contentH + 10) + 'px';
+    this.height = (title ? 52 : 0) + contentH + 16;
+    this.el.style.height = this.height + 'px';
 
-    const visible = Math.ceil((1920 - LEFT) / this.step);
+    const visible = Math.ceil((1920 - inset) / this.step);
     this.poolSize = visible + BEHIND + 2;
     this.pool = [];
     for (let i = 0; i < this.poolSize; i++) {
-      const tile = createTile(kind, { caption });
+      const tile = createTile(kind, { caption, captionH: this.captionH, search });
       tile.index = -1;
       this.track.appendChild(tile.el);
       this.pool.push(tile);
@@ -61,7 +56,7 @@ export class Row {
     this.items = items;
     if (keepKey) {
       const i = items.findIndex(it => it.ratingKey === keepKey);
-      this.index = i >= 0 ? i : Math.min(this.index, items.length - 1);
+      this.index = i >= 0 ? i : Math.min(this.index, Math.max(0, items.length - 1));
     } else {
       this.index = Math.min(this.index, Math.max(0, items.length - 1));
     }
@@ -81,6 +76,7 @@ export class Row {
   setActive(on) {
     this.active = on;
     toggleClass(this.el, 'active', on);
+    toggleClass(this.ring, 'on', on && !!this.items.length);
     this.markHot();
   }
 
@@ -134,6 +130,8 @@ export class Row {
       }
     }
     setTransform(this.track, 'translateX(' + (-this.index * this.step) + 'px)');
+    setTransform(this.ring, 'translateX(' + this.index * this.step + 'px)');
+    toggleClass(this.ring, 'on', this.active && !!this.items.length);
     toggleClass(this.el, 'empty', !this.items.length);   // no ring over an empty row
     this.markHot();
     // Posters about to scroll in, in the direction you're going.

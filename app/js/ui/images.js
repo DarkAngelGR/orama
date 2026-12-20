@@ -83,3 +83,25 @@ export function prefetch(url) {
   trim();
   pump();
 }
+
+function tmdbVariant(path, size) {
+  const match = /^https:\/\/image\.tmdb\.org\/t\/p\/[^/]+\/(.+)$/i.exec(path);
+  return match ? 'https://image.tmdb.org/t/p/' + size + '/' + match[1] : '';
+}
+
+export function tileImage(server, path, width, height) {
+  if (!server || !path) return '';
+  const url = server.image(path, width, height);
+  if (url !== path) return url;
+  const variant = width <= 185 ? 'w185' : width <= 342 ? 'w342' : 'w500';
+  return tmdbVariant(path, variant) || url;
+}
+
+// Plex transcodes outside URLs. Jellyfin passes them through, so only use
+// external aperture art when the source has a known, bounded variant.
+export function apertureImage(server, path) {
+  if (!server || !path) return '';
+  const url = server.image(path, 1280, 720);
+  if (!url || url !== path || !/^https?:/i.test(path)) return url;
+  return tmdbVariant(path, 'w780');
+}

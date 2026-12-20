@@ -17,6 +17,8 @@ test('a library tile is a server movie, show, season or episode', () => {
 
 test('the menu offers only the actions that apply', () => {
   const movie = { ratingKey: '1', type: 'movie', title: 'Film', viewOffset: 1000 };
+  assert.equal(menuActions(movie, { playback: true })[0].label, 'Resume');
+  assert.equal(menuActions({ ratingKey: '4', type: 'movie' }, { playback: true })[0].label, 'Play');
   assert.deepEqual(labels(movie), ['restart', 'watched', 'clear', 'remove', 'open']);
   assert.deepEqual(menuActions(movie, { kids: true }).map(o => o.value), ['restart', 'watched', 'clear', 'open']);
   const watched = { ratingKey: '2', type: 'movie', viewCount: 1 };
@@ -46,6 +48,8 @@ test('play from start uses offset 0 and watched state is written onto the tile',
   });
   assert.equal(kind, 'nav');
   assert.equal(played.opts.offset, 0);
+  assert.equal(await runMenuAction(played.item, 'play', { play: (item, opts) => { played = { item, opts }; } }), 'nav');
+  assert.equal(played.opts, undefined);
 
   const show = { ratingKey: '10', type: 'show', leafCount: 3, viewedLeafCount: 1, viewOffset: 20 };
   let scrobbled;

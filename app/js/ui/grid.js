@@ -1,17 +1,17 @@
 // Vertical, virtualized poster grid for whole libraries.
-// Each row is its own compositor layer, so scrolling only re-rasterizes the one
-// row that gets recycled with new posters. The track moves by transform; the
-// focus ring moves horizontally on its own layer.
+// The track moves by transform. Rows are recycled and share the track's layer.
 import { h, setTransform, toggleClass } from '../util/dom.js';
 import { createTile, fillTile, prefetchTile, KINDS } from './tile.js';
 import { isFast } from '../input.js';
 
+export const GRID_LAYOUT = { top: 234, height: 846, gapX: 36, gapY: 28, captionH: 32 };
+
 export class Grid {
-  constructor({ cols = 7, kind = 'grid', gapX = 41, gapY = 28, captionH = 70, top = 0, height = 1080, getItem, total = 0, onFocus, onSelect, onNeed, waitForItems = false }) {
+  constructor({ cols = 7, kind = 'grid', gapX = 36, gapY = 28, captionH = 32, top = 234, height = 846, getItem, total = 0, onFocus, onSelect, onNeed, waitForItems = false }) {
     this.cols = cols;
     this.size = KINDS[kind];
     this.stepX = this.size.w + gapX;
-    this.stepY = this.size.h + captionH + gapY;
+    this.stepY = this.size.h + (captionH === 32 ? 8 : 10) + captionH + gapY;
     this.getItem = getItem;
     this.total = total;
     this.onFocus = onFocus;
@@ -44,7 +44,7 @@ export class Grid {
       const rowEl = h('div', 'grid-row', this.track);
       const tiles = [];
       for (let c = 0; c < cols; c++) {
-        const tile = createTile(kind, { caption: true });
+        const tile = createTile(kind, { caption: true, captionH });
         setTransform(tile.el, 'translateX(' + c * this.stepX + 'px)');
         rowEl.appendChild(tile.el);
         tiles.push(tile);
@@ -116,9 +116,10 @@ export class Grid {
     if (item && this.onSelect) this.onSelect(item, this.index);
   }
 
-  // Header focus hides the poster caption. The ring is shown separately.
+  // Only the ring drops when another zone takes focus.
   setActive(on) {
     this.active = !!on;
+    toggleClass(this.ring, 'on', this.active);
     this.markHot();
   }
 
@@ -186,6 +187,6 @@ export class Grid {
 
     setTransform(this.track, 'translateY(' + (-this.scrollRow * this.stepY) + 'px)');
     const col = this.index % this.cols;
-    setTransform(this.ring, 'translate(' + (col * this.stepX - 8) + 'px,' + (focusRow * this.stepY - 8) + 'px) scale(1.07)');
+    setTransform(this.ring, 'translate(' + (col * this.stepX - 8) + 'px,' + (focusRow * this.stepY - 8) + 'px)');
   }
 }

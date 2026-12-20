@@ -5,22 +5,16 @@ import { h, setText, toggleClass } from '../util/dom.js';
 import { Rail, mountClock } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail, openItem, openCatalog } from '../nav.js';
-import { Grid } from '../ui/grid.js';
+import { Grid, GRID_LAYOUT } from '../ui/grid.js';
 import { Picker } from '../ui/picker.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
-import { playbackBlocked } from '../util/kids.js';
+import { focusLine } from '../ui/tile.js';
+import { enabled as kidsOn, playbackBlocked } from '../util/kids.js';
 import { notice } from '../ui/notice.js';
 import { error } from '../util/log.js';
 import * as downloads from '../plex/downloads.js';
 import { watchStatus, orderByStatus } from '../util/pick.js';
-
-const GRID_TOP = 168;
-const GRID_H = 880;
-const GRID_COLS = 7;
-const GRID_GAP_X = 28;
-const GRID_GAP_Y = 18;
-const GRID_CAP = 58;
 
 function catalogGuid(item) {
   if (item.guid && String(item.guid).indexOf('plex://') === 0) return item.guid;
@@ -40,16 +34,23 @@ function indexMatches(list) {
 
 export function WatchlistScreen() {
   const el = h('div', 'screen library');
-  const stopClock = mountClock(el);
   const rail = Rail(el, { current: 'watchlist', onActivate: activateRail });
+  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
   const ambience = useAmbience();
   const picker = new Picker(el);
   const head = h('header', 'lib-head', el);
   h('h1', 'lib-title', head).textContent = 'Watchlist';
   const statusEl = h('div', 'lib-focus', el);
-  // With nothing in the grid, OK loads again: this button shows that it will.
-  const retryBtn = h('div', 'btn focus grid-retry hidden', el);
-  const showRetry = label => { setText(retryBtn, label || ''); toggleClass(retryBtn, 'hidden', !label); };
+  const count = h('div', 'lib-count', head);
+  const controls = h('div', 'lib-controls', head);
+  const refresh = h('div', 'btn focus', controls);
+  refresh.textContent = 'Refresh';
+  let onHeader = true;
+  function paintFocus(on) {
+    onHeader = on;
+    toggleClass(refresh, 'focus', on);
+    grid.setActive(!on && !!items.length);
+  }
 
   let raw = [];
   let items = [];
@@ -60,18 +61,19 @@ export function WatchlistScreen() {
   let reqGen = 0;
 
   const grid = new Grid({
-    cols: GRID_COLS, gapX: GRID_GAP_X, gapY: GRID_GAP_Y, captionH: GRID_CAP,
-    top: GRID_TOP, height: GRID_H, total: 0,
+    ...GRID_LAYOUT, captionH: 64,
     getItem: i => items[i],
+    onFocus: item => setText(statusEl, focusLine(item, kidsOn())),
     onSelect: choose,
   });
   el.appendChild(grid.el);
+  paintFocus(true);
 
   function tiles() {
     return orderByStatus(raw.map(r => {
       const st = watchStatus(!!r.playable, downloads.find(r.source) || r.queued);
       const tile = Object.assign({}, r.source, r.playable || {});
-      tile.note = st.label;
+      tile.note = st.status === 'ready' ? 'Ready' : st.status === 'waiting' && r.requested ? 'Requested' : st.label;
       tile.status = st.status;
       tile.wlKey = r.key;
       tile.wl = r;
@@ -79,28 +81,26 @@ export function WatchlistScreen() {
     }));
   }
 
-  function paint(reset) {
+  function paint() {
     if (!loaded) return;
-    const prev = !reset && items[grid.index] && items[grid.index].wlKey;
+    const prev = items[grid.index] && items[grid.index].wlKey;
     items = tiles();
-    if (reset) grid.index = 0;
-    grid.setTotal(items.length);
-    grid.setActive(items.length > 0);
-    toggleClass(grid.ring, 'on', items.length > 0);
-    if (!items.length) { setText(statusEl, 'Nothing queued yet'); showRetry('Refresh'); return; }
-    setText(statusEl, '');
-    showRetry('');
     if (prev) {
       const i = items.findIndex(it => it.wlKey === prev);
-      if (i >= 0 && i !== grid.index) grid.focusIndex(i);
+      if (i >= 0) grid.index = i;
     }
+    grid.setTotal(items.length);
+    paintFocus(onHeader || !items.length);
+    setText(count, String(items.length));
+    setText(statusEl, items.length ? focusLine(grid.current(), kidsOn()) : 'Nothing queued yet');
+    setText(refresh, 'Refresh');
   }
 
   function requestRecord(row) {
     const source = Object.assign({ catalog: true, arr: true }, row.item || {});
     const playable = row.state && row.state.status === 'ready' && row.state.playable ? row.state.playable : null;
     const queued = row.state && row.state.queue && !row.state.queue.estimated ? row.state.queue : null;
-    return { key: row.key || source.ratingKey, source, playable, queued, canRemove: true };
+    return { key: row.key || source.ratingKey, source, playable, queued, requested: !!(row.state && row.state.status === 'requested'), canRemove: true };
   }
 
   async function loadPlex() {
@@ -132,28 +132,30 @@ export function WatchlistScreen() {
     const gen = ++generation;
     if (!loaded) setText(statusEl, 'Loading…');
     try {
-      raw = isJellyfin() ? await loadJellyfin() : await loadPlex();
+      const list = isJellyfin() ? await loadJellyfin() : await loadPlex();
       if (gen !== generation) return;
+      const first = !loaded;
+      raw = list;
       loaded = true;
-      paint(true);
+      if (first && list.length && !rail.isOpen()) onHeader = false;
+      paint();
     } catch (e) {
       if (gen !== generation) return;
       error('watchlist failed', e);
       loaded = true;
-      raw = [];
-      items = [];
-      grid.setTotal(0);
+      if (!items.length) paintFocus(true);
       setText(statusEl, 'Couldn\'t load your watchlist (' + (e.message || e) + ').');
-      showRetry('Try again');
+      setText(refresh, 'Retry');
     }
   }
 
   function refreshRequests() {
+    const gen = reqGen;
     import('../plex/requests.js').then(m => {
-      if (!isJellyfin()) return;
+      if (!isJellyfin() || gen !== reqGen) return;
       raw = m.currentRequests().map(requestRecord);
       loaded = true;
-      paint(false);
+      paint();
     }).catch(() => {});
   }
 
@@ -193,7 +195,7 @@ export function WatchlistScreen() {
       const { removeFromWatchlist } = await import('../plex/discover.js');
       await removeFromWatchlist(row.source.ratingKey);
       raw = raw.filter(r => r.key !== row.key);
-      paint(false);
+      paint();
       notice('Removed from your Watchlist');
     } catch (e) {
       notice('Couldn\'t remove it (' + (e.message || e) + ')');
@@ -221,12 +223,13 @@ export function WatchlistScreen() {
   return {
     el,
     name: 'watchlist',
+    crumb: 'Watchlist',
     onShow() {
       ambience.restore();
       rail.paintWho();
       rail.syncServer();
       dress(el);
-      if (!unsub) unsub = downloads.subscribe(() => paint(false));
+      if (!unsub) unsub = downloads.subscribe(() => paint());
       if (isJellyfin()) {
         const mine = ++reqGen;
         import('../plex/requests.js').then(m => {
@@ -248,7 +251,7 @@ export function WatchlistScreen() {
       if (unsub) unsub();
       if (unsubReq) unsubReq();
     },
-    wantsHold() { return !picker.isOpen && !rail.isOpen() && !!removable(); },
+    wantsHold() { return !onHeader && !picker.isOpen && !rail.isOpen() && !!removable(); },
     onKey(action) {
       if (picker.isOpen) return picker.onKey(action);
       if (rail.isOpen()) {
@@ -256,14 +259,19 @@ export function WatchlistScreen() {
         toggleClass(el, 'rail-open', rail.isOpen());
         return handled !== false;
       }
+      if (onHeader) {
+        if (action === 'up') openRail();
+        else if (action === 'down' && items.length) paintFocus(false);
+        else if (action === 'enter') load();
+        return action !== 'back';
+      }
       if (action === 'hold') { askRemove(); return true; }
       switch (action) {
-        case 'left': if (!grid.move(-1, 0)) openRail(); return true;
+        case 'left': grid.move(-1, 0); return true;
         case 'right': grid.move(1, 0); return true;
-        case 'up': if (grid.index >= grid.cols) grid.move(0, -1); return true;
+        case 'up': if (grid.index >= grid.cols) grid.move(0, -1); else paintFocus(true); return true;
         case 'down': grid.move(0, 1); return true;
         case 'enter':
-          if (!items.length) { loaded = false; load(); return true; }
           grid.select();
           return true;
         case 'back': return false;

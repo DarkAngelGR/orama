@@ -11,7 +11,7 @@ import { isFast } from '../input.js';
 
 const ART_REST = 250; // --art-rest in tokens.css
 
-const FALLBACK = { topLeft: '141518', topRight: '0c0d10', bottomLeft: '111215', bottomRight: '07080a' };
+const FALLBACK = { topLeft: '000000', topRight: '000000', bottomLeft: '000000', bottomRight: '000000' };
 const DIM = 0.78; // keep text readable on bright posters
 
 function rgb(hex) {
@@ -125,61 +125,109 @@ export class HeroArt {
     this.imgs = [h('img', 'hero-img', this.el), h('img', 'hero-img', this.el)];
     this.front = 0;
     this.url = '';
-    this.token = 0;
+    this.pending = null;
+    this.requestId = 0;
+    this.current = '';
     this.timer = 0;
+    this.fadeTimer = 0;
+    this.settledAt = 0;
+    this.imgs.forEach(img => { img.alt = ''; });
     h('div', 'hero-fade', this.el);
+    this.fast = new MutationObserver(() => {
+      const now = isFast();
+      if (now === this.wasFast) return;
+      this.wasFast = now;
+      this.cancelPending();
+      this.schedule();
+    });
   }
 
-  _apply(url) {
-    const token = ++this.token;
-    if (!url) {
-      this.imgs.forEach(i => i.classList.remove('on'));
-      return;
-    }
+  cancelPending() {
+    clearTimeout(this.timer);
+    this.timer = 0;
+    if (!this.pending) return;
+    this.pending.removeAttribute('src');
+    this.pending.onload = null;
+    this.pending.onerror = null;
+    this.pending = null;
+  }
+
+  load() {
+    const url = this.url;
     const back = this.imgs[1 - this.front];
-    const loader = new Image();
-    loader.src = url;
-    const swap = () => {
-      if (token !== this.token) return;
-      back.src = url;
+    const request = ++this.requestId;
+    this.pending = back;
+    const done = ok => {
+      if (this.pending !== back || this.requestId !== request) return;
+      this.pending = null;
+      back.onload = null;
+      back.onerror = null;
+      if (!ok || (this.mode === 'aperture' && isFast())) {
+        back.removeAttribute('src');
+        return;
+      }
+      const old = this.imgs[this.front];
       back.classList.add('on');
-      this.imgs[this.front].classList.remove('on');
+      old.classList.remove('on');
       this.front = 1 - this.front;
+      this.current = url;
+      if (!old.hasAttribute('src')) return;
+      clearTimeout(this.fadeTimer);
+      const duration = document.documentElement.classList.contains('no-motion') ? 0
+        : this.mode === 'aperture' ? 320 : 600;
+      this.settledAt = Date.now() + duration;
+      this.fadeTimer = setTimeout(() => {
+        old.removeAttribute('src');
+        this.fadeTimer = 0;
+      }, duration);
     };
-    if (loader.decode) loader.decode().then(swap, () => {});
-    else loader.onload = swap;
+    if (back.decode) {
+      back.src = url;
+      back.decode().then(() => done(true), () => done(false));
+    } else {
+      back.onload = () => done(true);
+      back.onerror = () => done(false);
+      back.src = url;
+    }
+  }
+
+  schedule() {
+    if (!this.url || this.url === this.current || (this.mode === 'aperture' && isFast())) return;
+    const rest = this.mode === 'aperture' ? ART_REST : 0;
+    this.timer = setTimeout(() => {
+      this.timer = 0;
+      if (this.mode === 'aperture' && isFast()) return;
+      // The outgoing image can now be reused as the only pending decode.
+      clearTimeout(this.fadeTimer);
+      this.fadeTimer = 0;
+      this.load();
+    }, Math.max(rest, this.settledAt - Date.now()));
   }
 
   set(url) {
     const next = url || '';
+    if (!next) { this.clear(); return; }
     if (next === this.url) return;
     this.url = next;
-    clearTimeout(this.timer);
-    this.timer = 0;
-    if (!next) {
-      this._apply('');
-      return;
+    this.cancelPending();
+    if (this.mode === 'aperture') {
+      this.wasFast = isFast();
+      this.fast.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     }
-    if (this.mode !== 'aperture') {
-      this._apply(next);
-      return;
-    }
-    const schedule = () => {
-      this.timer = setTimeout(() => {
-        this.timer = 0;
-        if (this.url !== next) return;
-        if (isFast()) { schedule(); return; }
-        this._apply(next);
-      }, ART_REST);
-    };
-    schedule();
+    this.schedule();
   }
 
   clear() {
-    clearTimeout(this.timer);
-    this.timer = 0;
+    this.fast.disconnect();
+    this.cancelPending();
+    clearTimeout(this.fadeTimer);
+    this.fadeTimer = 0;
+    this.settledAt = 0;
     this.url = '';
-    this.token++;
-    this.imgs.forEach(i => i.classList.remove('on'));
+    this.current = '';
+    this.imgs.forEach(img => {
+      img.classList.remove('on');
+      img.removeAttribute('src');
+    });
   }
 }

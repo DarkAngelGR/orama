@@ -2,9 +2,10 @@
 // The last hub payload is cached so a cold start paints instantly.
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { Row } from '../ui/row.js';
-import { useAmbience, HeroArt } from '../ui/backdrop.js';
+import { useAmbience, HeroArt, legacyGradients } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
-import { metaParts, heroEyebrow } from '../util/format.js';
+import { metaParts, techChips, duration } from '../util/format.js';
+import { ratingLabel } from '../util/rated.js';
 import { isFast } from '../input.js';
 import * as store from '../util/store.js';
 import { openItem, playItem, activateRail, openCatalogLookup, openCatalog } from '../nav.js';
@@ -20,7 +21,7 @@ import * as watchlist from '../plex/watchlist.js';
 import * as mediadash from '../plex/mediadash.js';
 import * as together from '../plex/together.js';
 import { cwOpens } from '../player/options.js';
-import * as motion from '../ui/motion.js';
+import { apertureImage } from '../ui/images.js';
 import { activeTasteKey, discoverySections, prepareRecommendations, requestablePicks } from '../plex/recommendations.js';
 import { readTaste, setFeedback } from '../util/taste.js';
 import { currentRequests, describeRequest, subscribeRequests, tracked } from '../plex/requests.js';
@@ -45,10 +46,25 @@ function checkForUpdate() {
   }, 6000);
 }
 
-const ROWS_TOP = 710;   // the first row ends ~70px above the bottom: TVs overscan the edges
-// Home rows are clipped at the rail (112). 64 more puts the focused tile at x=176.
-const ROW_INSET = 64;
 const TASTE_ROW = 'orama.for-you';
+
+// Home is imported by app.js before boot can start sign-in or setup.
+export function migrateContinueWatching() {
+  if (store.get('cwRedesignMigrated')) return;
+  const saved = store.get('cwOpens');
+  if (saved !== 'play' && saved !== 'page') {
+    try {
+      let prior = false;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.indexOf('ss.') === 0) { prior = true; break; }
+      }
+      store.set('cwOpens', prior ? 'page' : 'play');
+    } catch (e) { return; }
+  }
+  store.set('cwRedesignMigrated', true);
+}
+if (typeof Storage !== 'undefined') migrateContinueWatching();
 
 export { libraryItem };
 
@@ -57,13 +73,14 @@ function slimHub(hub) {
   const keep = ['ratingKey', 'key', 'type', 'title', 'grandparentTitle', 'parentTitle', 'year', 'thumb', 'art',
     'grandparentThumb', 'grandparentArt', 'parentThumb', 'index', 'parentIndex', 'duration', 'viewOffset',
     'viewCount', 'leafCount', 'viewedLeafCount', 'childCount', 'contentRating', 'audienceRating', 'summary',
-    'audienceRatingImage', 'rating', 'ratingImage', 'librarySectionID',
+    'audienceRatingImage', 'rating', 'ratingImage', 'librarySectionID', 'Genre',
     'originallyAvailableAt', 'UltraBlurColors', 'grandparentRatingKey', 'parentRatingKey', 'Image', 'jellyfin'];
   return {
     hubIdentifier: hub.hubIdentifier, title: hub.title, type: hub.type,
     Metadata: hub.Metadata.map(m => {
       const o = {};
       for (const k of keep) if (m[k] !== undefined) o[k] = m[k];
+      o.homeTech = techChips(m);
       return o;
     }),
   };
@@ -78,54 +95,36 @@ export function HomeScreen() {
   homeEnter();
   const el = h('div', 'screen home');
   const ambience = useAmbience();
-  const hero = new HeroArt(el, 'hero-art home-art');
+  const hero = new HeroArt(el, { mode: 'aperture' });
 
-  const stopClock = mountClock(el);
-  // "Scanning Movies · 42%" while the server works on a library.
-  const libStatus = h('div', 'lib-status', el);
-  h('i', 'lib-status-spin', libStatus);
-  const libStatusText = h('span', '', libStatus);
-  let kidsBadge = null;
-  let kidsWas = kidsOn();
-  function paintKids() {
-    const on = kidsOn();
-    if (on && !kidsBadge) {
-      kidsBadge = h('div', 'kids-badge', el);
-      kidsBadge.textContent = 'Kids';
-    } else if (!on && kidsBadge) {
-      kidsBadge.remove();
-      kidsBadge = null;
-    }
-  }
-  paintKids();
-
-  const info = h('div', 'hero-info', el);
-  let heroItem = null;
-  const heroEye = h('div', 'hero-eyebrow', info);
-  const heroLogo = h('img', 'hero-logo', info);
-  const heroTitle = h('h1', 'hero-title', info);
-  const heroMeta = h('div', 'hero-meta', info);
-  const heroSummary = h('p', 'hero-summary', info);
-  const heroActions = h('div', 'hero-actions', info);
-  let actionBtns = [];
-  let actionIndex = 0;
+  const info = h('div', 'slate', el);
+  const heroEye = h('div', 'home-eyebrow', info);
+  const heroName = h('div', 'home-name', info);
+  const heroLogo = h('img', 'home-logo', heroName);
+  const heroTitle = h('h1', 'home-title', heroName);
+  const heroMeta = h('div', 'home-meta', info);
+  const heroSummary = h('p', 'home-summary', info);
+  const holdHint = h('div', 'home-hint key-hint hidden', el);
 
   const rowsClip = h('div', 'home-rows', el);
-  rowsClip.style.top = ROWS_TOP + 'px';
   const track = h('div', 'rows-track', rowsClip);
   const empty = h('div', 'home-empty', el);
-  const holdHint = h('div', 'home-hint', el);
-  holdHint.textContent = 'Hold OK for options';
+  const emptyText = h('div', '', empty);
+  h('div', 'btn focus', empty).textContent = 'Retry';
+  function emptyState(message) {
+    setText(emptyText, message);
+    toggleClass(empty, 'hidden', !message);
+  }
+  emptyState('Loading Home…');
   const picker = new Picker(el);
 
   let rows = [];
   let offsets = [];
   let rowIndex = 0;
-  let zone = 'rows';
   let loadedAt = 0;
   let heroTimer = 0;
-  let artTimer = 0;
   let reportedPaint = false;
+  let moved = false;
   let visible = true;
   let stale = false;       // the library changed while another screen was on top
   let plexHubs = [];       // the server's hubs, before the Downloading row is added
@@ -158,6 +157,9 @@ export function HomeScreen() {
   let worthSignature = '';
 
   const rail = Rail(el, { current: 'home', onActivate: activateRail });
+  const stopClock = rail.el.classList.contains('topbar') ? () => {} : mountClock(el);
+  const legacyStatus = rail.setStatus ? null : h('div', 'home-status key-hint hidden', el);
+  let kidsWas = kidsOn();
 
   function paintMeta(parts) {
     heroMeta.textContent = '';
@@ -168,47 +170,36 @@ export function HomeScreen() {
     });
   }
 
-  function paintActions(item) {
-    heroActions.textContent = '';
-    actionBtns = [];
-    const add = (label, primary, run) => {
-      // Only focus is white: the main action is marked by its ▶, not a fill.
-      const b = h('div', 'btn', heroActions);
-      b.textContent = (primary ? '▶  ' : '') + label;
-      actionBtns.push({ el: b, run });
-    };
-    if (!item) { renderActions(); return; }
-    const playable = item.type === 'movie' || item.type === 'episode' || item.type === 'show' || item.type === 'season' || item.type === 'clip';
-    const resume = playable && item.viewOffset && item.duration > item.viewOffset && !item.together && !item.syncplay;
-    if (item.together || item.syncplay) add('Join', true, () => selectItem(item));
-    else if (item.request || item.download || item.upcoming || item.arr) add('Open', true, () => selectItem(item));
-    else if (playable) {
-      add(resume ? 'Resume' : 'Play', true, () => playItem(item, resume ? { offset: item.viewOffset } : undefined));
-      if (resume) add('From the start', false, () => playItem(item, { offset: 0 }));
-    } else add('Open', true, () => selectItem(item));
-    if (libraryItem(item)) add('More', false, () => openTileMenu());
-    if (actionIndex >= actionBtns.length) actionIndex = 0;
-    renderActions();
-  }
-
-  function renderActions() {
-    actionBtns.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'actions' && i === actionIndex));
-  }
-
   function festiveEye(eye) {
     return seasonOn() && eye ? 'Merry Christmas · ' + eye : eye;
   }
 
+  function slateMeta(item) {
+    const tech = item.homeTech || techChips(item);
+    const detail = Object.assign({}, item, {
+      duration: undefined, contentRating: undefined,
+      Rating: [], rating: undefined, audienceRating: undefined, Media: undefined,
+    });
+    const parts = metaParts(detail);
+    if (item.duration && !(item.type === 'show' && item.childCount)) parts.push({ text: duration(item.duration) });
+    if (item.contentRating) parts.push({ text: item.contentRating, chip: true });
+    tech.filter(t => /4K|HDR|Dolby Vision/i.test(t)).forEach(text => parts.push({ text, chip: true }));
+    parts.push({ text: ratingLabel(item) });
+    return parts;
+  }
+
   function showHero(item) {
     if (!item) return;
-    if (item !== heroItem) motion.replay(info, 'hero-swap');
-    heroItem = item;
     const server = session.server;
+    ambience.set(legacyGradients() ? item.UltraBlurColors : null);
     const row = rows[rowIndex];
-    setText(heroEye, festiveEye(heroEyebrow(row && row.title, item)));
-    setText(heroTitle, item.type === 'episode' ? item.grandparentTitle : item.title);
-    showLogo(heroLogo, heroTitle, item, p => server.image(p, 720, 220, { format: 'png' }));
-    if (item.request) {
+    setText(heroEye, festiveEye(row && row.title));
+    setText(heroTitle, item.type === 'episode' ? item.grandparentTitle || item.title : item.title);
+    showLogo(heroLogo, heroTitle, item, p => server.image(p, 600, 104, { format: 'png' }));
+    if (kidsOn()) {
+      paintMeta(slateMeta({ ...item, contentRating: undefined, rating: undefined, audienceRating: undefined, Rating: [] }));
+      setText(heroSummary, '');
+    } else if (item.request) {
       paintMeta([{ text: describeRequest(item.request) }]);
       setText(heroSummary, '');
     } else if (item.download) {
@@ -219,25 +210,23 @@ export function HomeScreen() {
       paintMeta([{ text: item.note + (u.title ? '  ·  ' + u.title : '') }]);
       setText(heroSummary, u.overview || '');
     } else if (item.tasteReason) {
-      paintMeta([{ text: item.tasteReason }].concat(metaParts(item)));
+      paintMeta([{ text: item.tasteReason }].concat(slateMeta(item)));
       setText(heroSummary, item.summary || '');
     } else {
-      const parts = metaParts(item);
+      const parts = slateMeta(item);
       if (item.type === 'episode' && item.title) parts.unshift({ text: item.title });
       paintMeta(parts);
       setText(heroSummary, item.summary || '');
     }
-    paintActions(item);
-    ambience.set(item.UltraBlurColors);
-    clearTimeout(artTimer);
-    artTimer = setTimeout(() => hero.set(server.image(heroArtPath(item), 1920, 1080)), isFast() ? 350 : 120);
   }
 
   function onFocusItem(item) {
-    updateHint();
     clearTimeout(heroTimer);
-    // While a key is held, skip the text repaint until the user settles.
-    if (isFast()) heroTimer = setTimeout(() => showHero(item), 160);
+    if (!visible || !item) return;
+    updateHint();
+    hero.set(apertureImage(session.server, heroArtPath(item)));
+    // Skip slate text churn while a directional key is held.
+    if (isFast()) heroTimer = setTimeout(() => onFocusItem(item), 80);
     else showHero(item);
   }
 
@@ -253,8 +242,7 @@ export function HomeScreen() {
 
   function renderRows() {
     rows.forEach((r, i) => {
-      r.setActive(zone === 'rows' && i === rowIndex);
-      toggleClass(r.el, 'above', i < rowIndex);
+      r.setActive(i === rowIndex);
     });
     setTransform(track, 'translateY(' + (-(offsets[rowIndex] || 0)) + 'px)');
     updateHint();
@@ -516,6 +504,10 @@ export function HomeScreen() {
     }
   }
 
+  function quickPlay(item) {
+    return cwOpens() === 'play' && isContinueRow(rows[rowIndex]) && (item.type === 'episode' || item.type === 'movie');
+  }
+
   function selectItem(item) {
     if (item.request) {
       if (item.request.state.playable) openItem(item.request.state.playable);
@@ -532,7 +524,7 @@ export function HomeScreen() {
     }
     if (item.download) openDownload(item.download);
     // Settings › OK on Continue Watching: resume straight away.
-    else if (cwOpens() === 'play' && isContinueRow(rows[rowIndex]) && (item.type === 'episode' || item.type === 'movie')) playItem(item);
+    else if (quickPlay(item)) playItem(item);
     else openItem(item);
   }
 
@@ -546,35 +538,44 @@ export function HomeScreen() {
   }
 
   function setHubs(hubs, fromCache) {
-    const sameShape = hubs.length === rows.length && hubs.every((hb, i) => rows[i].hubId === hb.hubIdentifier);
-    const focusedKey = rows[rowIndex] && rows[rowIndex].current() && rows[rowIndex].current().ratingKey;
-    const focusedHub = rows[rowIndex] && rows[rowIndex].hubId;
-    if (sameShape) {
-      hubs.forEach((hb, i) => rows[i].setItems(hb.Metadata, i === rowIndex ? focusedKey : null));
-    } else {
-      track.innerHTML = '';
-      rows = hubs.map(hb => {
-        const row = new Row({
-          title: hb.title, kind: 'land', inset: ROW_INSET, items: hb.Metadata,
-          onFocus: onFocusItem, onSelect: selectItem,
-        });
-        row.hubId = hb.hubIdentifier;
-        track.appendChild(row.el);
-        return row;
-      });
-      // Stay on the same row and item when a row appears or goes above it.
-      const again = focusedHub ? rows.findIndex(r => r.hubId === focusedHub) : -1;
-      rowIndex = again >= 0 ? again : Math.min(rowIndex, Math.max(0, rows.length - 1));
-      if (again >= 0 && focusedKey) {
-        const k = rows[again].items.findIndex(it => it.ratingKey === focusedKey);
-        if (k > 0) rows[again].focusIndex(k);
+    hubs = hubs.filter(hb => hb.Metadata && hb.Metadata.length);
+    const previous = new Map(rows.map(row => [row.hubId, row]));
+    const focused = rows[rowIndex];
+    const first = !focused;
+    rows = hubs.map(hb => {
+      const kind = /continue|ondeck/i.test(hb.hubIdentifier) && !/^next up$/i.test(hb.title) ? 'wide'
+        : hb.type === 'episode' || hb.Metadata.some(item => item.art || item.grandparentArt) ? 'land' : 'poster';
+      const old = previous.get(hb.hubIdentifier);
+      previous.delete(hb.hubIdentifier);
+      if (old && old.kind === kind) {
+        old.setTitle(hb.title);
+        const item = old.current();
+        old.setItems(hb.Metadata, item && item.ratingKey);
+        return old;
       }
-      layoutRows();
-    }
+      if (old) old.el.remove();
+      const row = new Row({ title: hb.title, kind, caption: true, items: hb.Metadata, onFocus: onFocusItem, onSelect: selectItem });
+      row.hubId = hb.hubIdentifier;
+      track.appendChild(row.el);
+      if (old) {
+        const item = old.current();
+        row.index = old.index;
+        row.setItems(hb.Metadata, item && item.ratingKey);
+      }
+      return row;
+    });
+    previous.forEach(row => row.el.remove());
+    const cw = !moved ? rows.findIndex(isContinueRow) : -1;
+    const kept = cw >= 0 || first ? cw : rows.findIndex(row => row.hubId === focused.hubId);
+    rowIndex = kept >= 0 ? kept : Math.min(rowIndex, Math.max(0, rows.length - 1));
+    layoutRows();
     renderRows();
-    setText(empty, rows.length ? '' : 'Nothing here yet. Add some media to your server.');
+    emptyState(rows.length ? '' : 'Nothing here yet. Add some media to your server.');
+    toggleClass(info, 'hidden', !rows.length);
+    toggleClass(holdHint, 'hidden', !rows.length);
     const cur = rows[rowIndex] && rows[rowIndex].current();
-    if (cur) showHero(cur);
+    if (cur) onFocusItem(cur);
+    else { clearTimeout(heroTimer); hero.clear(); }
     if (!reportedPaint && rows.length) {
       reportedPaint = true;
       log('home rows ready at ' + Math.round(performance.now()) + 'ms after page start');
@@ -588,7 +589,7 @@ export function HomeScreen() {
     const gen = ++loadGen;
     loadedAt = Date.now();
     if (!server) {
-      if (!rows.length) setText(empty, 'Couldn\'t load your library. Press OK to retry.');
+      if (!rows.length) emptyState('Couldn\'t load your library. Press OK to retry.');
       return;
     }
     try {
@@ -606,18 +607,20 @@ export function HomeScreen() {
       loadSync();
     } catch (e) {
       error('home load failed', e);
-      if (gen === loadGen && !rows.length) setText(empty, 'Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.');
+      if (gen === loadGen && !rows.length) emptyState('Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.');
     }
   }
 
   function showStatus(list) {
-    if (!list.length) { toggleClass(libStatus, 'on', false); return; }
     const a = list[0];
-    let text = a.title || 'Updating library';
-    if (a.progress >= 0) text += '  ·  ' + Math.round(a.progress) + '%';
-    if (list.length > 1) text += '  ·  +' + (list.length - 1);
-    setText(libStatusText, text);
-    toggleClass(libStatus, 'on', true);
+    let text = a ? a.title || 'Updating library' : '';
+    if (a && a.progress >= 0) text += ' · ' + Math.round(a.progress) + '%';
+    if (list.length > 1) text += ' · +' + (list.length - 1);
+    if (rail.setStatus) rail.setStatus(text);
+    else {
+      setText(legacyStatus, text);
+      toggleClass(legacyStatus, 'hidden', !text);
+    }
   }
 
   // New or removed media shows up by itself: reload the rows (keeping focus)
@@ -669,12 +672,12 @@ export function HomeScreen() {
   function onDownloads(list) {
     noteQueue(list);
     absorbReady();
-    dlItems = list.map(downloads.asItem);
+    dlItems = list.map(d => Object.assign(downloads.asItem(d), { note: downloads.describe(d) }));
     setHubs(composed());
   }
   let unsubDownloads = downloads.subscribe(onDownloads);
   function onRequests() {
-    requestItems = currentRequests().map(row => ({ ...row.item, ratingKey: 'request-' + row.key, request: row }));
+    requestItems = currentRequests().map(row => ({ ...row.item, ratingKey: 'request-' + row.key, request: row, note: describeRequest(row) }));
     setHubs(composed());
   }
   let unsubRequests = subscribeRequests(onRequests);
@@ -694,7 +697,14 @@ export function HomeScreen() {
 
   function updateHint() {
     const row = rows[rowIndex];
-    toggleClass(holdHint, 'on', zone === 'rows' && !picker.isOpen && !rail.isOpen() && libraryItem(row && row.current()));
+    const item = row && row.current();
+    if (!item) { setText(holdHint, ''); return; }
+    const label = item.together || item.syncplay ? 'Join'
+      : item.upcoming ? 'Open show'
+      : item.download ? 'Open download'
+      : item.request && !item.request.state.playable ? 'Open request'
+      : quickPlay(item) ? (item.viewOffset ? 'Resume' : 'Play') : 'Open page';
+    setText(holdHint, 'OK ' + label + (libraryItem(item) ? ' · Hold OK More' : ''));
   }
 
   function openTileMenu() {
@@ -703,8 +713,7 @@ export function HomeScreen() {
     if (!libraryItem(it)) return;
     const tasteKey = row.hubId === TASTE_ROW ? activeTasteKey() : '';
     const extra = tasteKey ? [{ label: 'More like this', value: 'more' }, { label: 'Not for me', value: 'less' }] : [];
-    toggleClass(holdHint, 'on', false);
-    openTitleMenu(picker, it, { continueRow: isContinueRow(row), kids: kidsOn(), extra }, {
+    openTitleMenu(picker, it, { playback: true, continueRow: isContinueRow(row), kids: kidsOn(), extra }, {
       select: selectItem,
       open: openItem,
       play: playItem,
@@ -735,6 +744,7 @@ export function HomeScreen() {
   return {
     el,
     name: 'home',
+    crumb: 'Home',
     onShow() {
       arm();
       const returning = !visible;
@@ -749,14 +759,13 @@ export function HomeScreen() {
       if (!unsubDownloads) unsubDownloads = downloads.subscribe(onDownloads);
       if (!unsubRequests) unsubRequests = subscribeRequests(onRequests);
       ambience.restore();
-      paintKids();
       if (kidsOn() !== kidsWas) { kidsWas = kidsOn(); stale = true; }
       checkForUpdate();
       noteServer();
       rail.syncServer();
       rail.paintWho();
       dress(el);
-      if (heroItem) setText(heroEye, festiveEye(heroEyebrow(rows[rowIndex] && rows[rowIndex].title, heroItem)));
+      if (rows[rowIndex]) onFocusItem(rows[rowIndex].current());
       const profile = readTaste(activeTasteKey());
       if (!profile.length && (tasteItems.length || worthItems.length)) loadTaste();
       // Coming back from playback: progress and Continue Watching changed.
@@ -765,6 +774,8 @@ export function HomeScreen() {
     },
     onHide() {
       visible = false;
+      clearTimeout(heroTimer);
+      hero.clear();
       serverGen++;
       if (unsubDownloads) { unsubDownloads(); unsubDownloads = null; } // no polling behind other screens
       if (unsubRequests) { unsubRequests(); unsubRequests = null; }
@@ -782,7 +793,7 @@ export function HomeScreen() {
       togetherGen++;
       syncGen++;
       worthSignature = '';
-      clearTimeout(artTimer);
+      hero.clear();
       clearTimeout(heroTimer);
       clearTimeout(togetherTimer);
       clearTimeout(syncTimer);
@@ -795,7 +806,7 @@ export function HomeScreen() {
       if (unsubRequests) unsubRequests();
     },
     wantsHold() {
-      return zone === 'rows' && !picker.isOpen && !rail.isOpen() && libraryItem(rows[rowIndex] && rows[rowIndex].current());
+      return !picker.isOpen && !rail.isOpen() && libraryItem(rows[rowIndex] && rows[rowIndex].current());
     },
     onKey(action) {
       if (picker.isOpen) {
@@ -811,31 +822,21 @@ export function HomeScreen() {
         return handled !== false;
       }
       if (action === 'hold') { openTileMenu(); return true; }
-      if (zone === 'actions') {
-        if (action === 'left' && actionIndex === 0) { openRail(); return true; }
-        if (action === 'left') { actionIndex--; renderActions(); return true; }
-        if (action === 'right') { actionIndex = Math.min(actionBtns.length - 1, actionIndex + 1); renderActions(); return true; }
-        if (action === 'up') { openRail(); return true; }
-        if (action === 'down' && rows.length) { zone = 'rows'; renderActions(); renderRows(); return true; }
-        if (action === 'enter' && actionBtns[actionIndex]) { actionBtns[actionIndex].run(); return true; }
-        if ((action === 'play' || action === 'playpause') && actionBtns[0]) { actionBtns[0].run(); return true; }
-        return action !== 'back';
-      }
       const row = rows[rowIndex];
       if (!row) {
-        if (action === 'up' || action === 'left') { openRail(); return true; }
+        if (action === 'up') { openRail(); return true; }
         if (action === 'enter') { load(); return true; }
         return false;
       }
+      if (['left', 'right', 'up', 'down', 'enter'].includes(action)) moved = true;
       switch (action) {
         case 'left':
-          if (!row.move(-1)) openRail();
+          row.move(-1);
           return true;
         case 'right': row.move(1); return true;
         case 'up':
           if (rowIndex === 0) {
-            if (actionBtns.length) { zone = 'actions'; renderActions(); renderRows(); }
-            else openRail();
+            openRail();
             return true;
           }
           rowIndex--; renderRows(); onFocusItem(rows[rowIndex].current()); return true;
@@ -844,13 +845,7 @@ export function HomeScreen() {
           return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': if (row.current()) playItem(row.current()); return true;
-        case 'back':
-          // Back from deep in the rows returns to the top first.
-          if (rowIndex > 0 || row.index > 0) {
-            rowIndex = 0; rows.forEach(r => r.focusIndex(0)); renderRows(); onFocusItem(rows[0].current());
-            return true;
-          }
-          return false;
+
       }
       return false;
     },

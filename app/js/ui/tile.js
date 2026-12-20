@@ -1,7 +1,7 @@
 // Poster / landscape tiles. A tile node is created once and re-filled as it is
 // recycled; fill() only touches the DOM for fields that changed.
 import { h, setText, show, setTransform, toggleClass } from '../util/dom.js';
-import { load, prefetch } from './images.js';
+import { load, prefetch, tileImage } from './images.js';
 import { session } from '../session.js';
 import { progress, episodeLabel, episodeStatus, duration } from '../util/format.js';
 import { ratingLabel } from '../util/rated.js';
@@ -11,13 +11,16 @@ export const KINDS = {
   wide: { w: 400, h: 225 },
   grid: { w: 216, h: 324 },
   land: { w: 360, h: 202 },
+  'grid-land': { w: 400, h: 225 },
   episode: { w: 384, h: 216 },
   person: { w: 176, h: 176 },
 };
 
-export function createTile(kind, { caption = false } = {}) {
+export function createTile(kind, { caption = false, captionH = 64, search = false } = {}) {
   const size = KINDS[kind];
   const el = h('div', 'tile tile-' + kind);
+  el.style.width = size.w + 'px';
+  el.style.height = (size.h + (caption ? captionH + (captionH === 32 ? 8 : 10) : 0)) + 'px';
   const frame = h('div', 'tile-frame', el);
   frame.style.width = size.w + 'px';
   frame.style.height = size.h + 'px';
@@ -25,19 +28,16 @@ export function createTile(kind, { caption = false } = {}) {
   const ph = h('div', 'tile-ph', frame);
   img.alt = '';
   const badge = h('div', 'tile-badge', frame);
-  // Wide tiles (Continue Watching) say which episode and how much is left.
-  const note = kind === 'wide' ? h('div', 'tile-note', frame) : null;
   const bar = h('div', 'tile-bar', frame);
   const fill = h('i', '', bar);
   let cap = null;
   let sub = null;
   if (caption) {
     cap = h('div', 'tile-cap', el);
-    cap.style.width = size.w + 'px';
-    sub = h('div', 'tile-sub', el);
-    sub.style.width = size.w + 'px';
+    if (captionH === 32) el.classList.add('tile-single-caption');
+    else sub = h('div', 'tile-sub', el);
   }
-  return { el, img, ph, badge, note, bar, fill, cap, sub, kind, size, item: null };
+  return { el, img, ph, badge, bar, fill, cap, sub, kind, size, search, item: null };
 }
 
 // "S3 · E4 · 18m left", "1h 12m left", or just "S3 · E4".
@@ -52,7 +52,7 @@ function initials(name) {
   return String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 }
 
-const WIDE = { wide: true, land: true, episode: true };
+const WIDE = { wide: true, land: true, episode: true, 'grid-land': true };
 
 // A wide tile with no wide art left: the poster, shown whole rather than cropped.
 function posterInWide(item, kind) {
@@ -77,6 +77,7 @@ function titleFor(item, kind) {
 
 function subFor(item, kind) {
   if (item.note) return item.note;
+  if (kind === 'wide' && noteFor(item)) return noteFor(item);
   if (item.type === 'person') return item.role || '';
   if (item.type === 'episode') {
     return kind === 'episode' ? episodeLabel(item).replace(' · ', '') + '  ' + item.title
@@ -86,23 +87,34 @@ function subFor(item, kind) {
   return item.year || '';
 }
 
+// A compact, passive line for the title under grid focus.
+export function focusLine(item, hideRating) {
+  if (!item) return '';
+  const genres = (item.Genre || []).slice(0, 3).map(g => g.tag).filter(Boolean).join(', ');
+  return [item.title, item.year, duration(item.duration), genres, hideRating ? '' : ratingLabel(item)].filter(Boolean).join(' · ');
+}
+
 // Warm the poster a tile of this kind would show for `item` (just off screen, about to scroll in).
 export function prefetchTile(kind, item) {
   const server = session.server;
   const path = item && server && artFor(item, kind);
-  if (path) prefetch(server.image(path, KINDS[kind].w, KINDS[kind].h));
+  if (path) prefetch(tileImage(server, path, KINDS[kind].w, KINDS[kind].h));
 }
 
 function paintCaption(tile, item) {
   if (!tile.cap) return;
   const kind = tile.kind;
-  if (kind === 'grid') {
-    setText(tile.cap, item.title || '');
-    const bits = [];
-    if (item.year) bits.push(String(item.year));
-    if (item.note) bits.push(item.note);
-    else if (item.duration) bits.push(duration(item.duration));
-    setText(tile.sub, bits.join(' · '));
+  if (kind === 'grid' || kind === 'grid-land') {
+    setText(tile.cap, titleFor(item, kind));
+    if (tile.sub) {
+      setText(tile.sub, item.note || [item.year, duration(item.duration)].filter(Boolean).join(' · '));
+      toggleClass(tile.sub, 'tile-ready', item.status === 'ready');
+    }
+    return;
+  }
+  if (tile.search && kind === 'episode' && item.type === 'episode') {
+    setText(tile.cap, item.title);
+    setText(tile.sub, [item.grandparentTitle, noteFor(item)].filter(Boolean).join(' · '));
     return;
   }
   if (kind === 'episode' && item.type === 'episode') {
@@ -140,15 +152,15 @@ export function fillTile(tile, item) {
     setText(tile.ph, '');
     show(tile.bar, false);
     show(tile.badge, false);
-    if (tile.cap) { setText(tile.cap, ''); setText(tile.sub, ''); }
-    if (tile.note) setText(tile.note, '');
+    if (tile.cap) setText(tile.cap, '');
+    if (tile.sub) setText(tile.sub, '');
     return;
   }
   const kind = tile.kind;
   const server = session.server;
   const path = artFor(item, kind);
   // The web layer is 1920x1080, so tile size is exactly the pixels we need.
-  load(tile.img, server ? server.image(path, tile.size.w, tile.size.h) : '');
+  load(tile.img, tileImage(server, path, tile.size.w, tile.size.h));
   toggleClass(tile.img, 'fit', posterInWide(item, kind));
   setText(tile.ph, item.type === 'person' ? initials(item.title) : titleFor(item, kind));
 
@@ -157,11 +169,11 @@ export function fillTile(tile, item) {
   if (kind === 'episode' && item.type === 'episode' && item.viewCount && !item.viewOffset) p = 1;
   show(tile.bar, p > 0.01);
   if (p > 0.01) setTransform(tile.fill, 'scaleX(' + p.toFixed(3) + ')');
-  if (tile.note) setText(tile.note, item.download || item.upcoming ? '' : noteFor(item));
 
   // Unwatched episode count on shows/seasons, check on watched items.
   let badge = '';
-  if ((item.type === 'show' || item.type === 'season') && item.leafCount) {
+  if (item.tileBadge) badge = item.tileBadge;
+  else if ((item.type === 'show' || item.type === 'season') && item.leafCount) {
     const left = item.leafCount - (item.viewedLeafCount || 0);
     badge = left > 0 ? String(left) : '✓';
   } else if (item.viewCount && !item.viewOffset && item.type !== 'show' && kind !== 'episode') {

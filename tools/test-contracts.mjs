@@ -113,6 +113,7 @@ const { LetterPicker } = await import('../app/js/ui/picker.js');
 const router = await import('../app/js/router.js');
 const { HeroArt } = await import('../app/js/ui/backdrop.js');
 const { Row } = await import('../app/js/ui/row.js');
+const { migrateContinueWatching } = await import('../app/js/screens/home.js');
 
 test('mountCrumb formats origin and hides when empty', () => {
   const parent = makeEl('div');
@@ -327,15 +328,9 @@ test('router captures screen.from on push/pushAsync, keeps on replace, replaces 
 
 test('HeroArt supports legacy class string and aperture mode with .clear()', async () => {
   const parent = makeEl('div');
-  const origImage = globalThis.Image;
+  const originalObserver = globalThis.MutationObserver;
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
   let decoded = 0;
-  globalThis.Image = class MockImage {
-    decode() {
-      decoded++;
-      return Promise.resolve();
-    }
-  };
-
   try {
     const legacy = new HeroArt(parent, 'hero-art home-art');
     assert.equal(legacy.el.classList.contains('hero-art'), true);
@@ -345,22 +340,63 @@ test('HeroArt supports legacy class string and aperture mode with .clear()', asy
     const ap = new HeroArt(parent, { mode: 'aperture' });
     assert.equal(ap.el.classList.contains('hero-art'), true);
     assert.equal(ap.el.classList.contains('aperture'), true);
+    ap.imgs.forEach(img => {
+      img.decode = () => { decoded++; return Promise.resolve(); };
+      img.removeAttribute = () => { img.src = ''; };
+      img.hasAttribute = () => !!img.src;
+    });
 
     ap.set('http://example/a.jpg');
-    // Debounced by 250ms in aperture mode, so not decoded immediately.
     assert.equal(decoded, 0);
     ap.clear();
     await new Promise(r => setTimeout(r, 280));
     assert.equal(decoded, 0);
+    ap.set('http://example/b.jpg');
+    await new Promise(r => setTimeout(r, 280));
+    assert.equal(decoded, 1);
+    assert.equal(ap.imgs[ap.front].classList.contains('on'), true);
+    ap.clear();
+    assert.equal(ap.imgs.every(img => !img.src), true);
   } finally {
-    globalThis.Image = origImage;
+    globalThis.MutationObserver = originalObserver;
   }
 });
 
 test('Row supports explicit captionH alongside caption', () => {
   const rowDefault = new Row({ title: 'A', kind: 'poster', items: [], caption: true });
   const rowCustom = new Row({ title: 'B', kind: 'poster', items: [], caption: true, captionH: 74 });
-  assert.equal(rowDefault.captionH, 70);
+  assert.equal(rowDefault.captionH, 64);
   assert.equal(rowCustom.captionH, 74);
-  assert.equal(rowCustom.height - rowDefault.height, 4);
+  assert.equal(rowCustom.height - rowDefault.height, 10);
+});
+
+test('Continue Watching migration distinguishes fresh, signed-out, and explicit choices', () => {
+  const original = globalThis.localStorage;
+  const entries = new Map();
+  globalThis.localStorage = {
+    get length() { return entries.size; },
+    key: i => Array.from(entries.keys())[i],
+    getItem: key => entries.get(key),
+    setItem: (key, value) => entries.set(key, value),
+  };
+  try {
+    migrateContinueWatching();
+    assert.equal(entries.get('ss.cwOpens'), '"play"');
+    assert.equal(entries.get('ss.cwRedesignMigrated'), 'true');
+
+    entries.clear();
+    entries.set('ss.askProfile', 'true');
+    migrateContinueWatching();
+    assert.equal(entries.get('ss.cwOpens'), '"page"');
+    assert.equal(entries.get('ss.cwRedesignMigrated'), 'true');
+
+    ['play', 'page'].forEach(choice => {
+      entries.clear();
+      entries.set('ss.cwOpens', JSON.stringify(choice));
+      migrateContinueWatching();
+      assert.equal(entries.get('ss.cwOpens'), JSON.stringify(choice));
+    });
+  } finally {
+    globalThis.localStorage = original;
+  }
 });

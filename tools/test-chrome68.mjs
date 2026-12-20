@@ -13,9 +13,6 @@ const JS_DIR = path.join(ROOT, 'app', 'js');
 // empty at integration. The test fails on any new hit and on any listed
 // exception that no longer exists.
 const CSS_EXCEPTIONS = [
-  { file: 'browse-2.css', check: 'gap', selector: '.hero-meta', owner: 'B' },
-  { file: 'browse-2.css', check: 'gap', selector: '.hero-actions', owner: 'B' },
-  { file: 'browse-2.css', check: 'gap', selector: '.lib-letters', owner: 'B' },
   { file: 'title-2.css', check: 'gap', selector: '.detail-meta', owner: 'C' },
   { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-down', owner: 'C' },
   { file: 'player.css', check: 'mask-image', selector: '.tracks-list.more-up', owner: 'C' },
