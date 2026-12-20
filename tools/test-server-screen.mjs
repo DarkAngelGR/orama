@@ -2,27 +2,146 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 const noop = () => {};
-const classList = { add: noop, remove: noop, toggle: noop, contains: () => false };
-globalThis.document = {
-  documentElement: { classList },
+function makeClassList(el) {
+  const set = new Set();
+  return {
+    add(...names) { names.forEach(n => set.add(n)); el._syncClass(); },
+    remove(...names) { names.forEach(n => set.delete(n)); el._syncClass(); },
+    toggle(name, force) {
+      const on = force === undefined ? !set.has(name) : !!force;
+      if (on) set.add(name);
+      else set.delete(name);
+      el._syncClass();
+      return on;
+    },
+    contains(name) { return set.has(name); },
+    _set: set,
+  };
+}
+
+function makeEl(tag = 'div') {
+  const el = {
+    tagName: tag.toUpperCase(),
+    children: [],
+    parentNode: null,
+    style: {},
+    _className: '',
+    _text: '',
+    _innerHTML: '',
+    _syncClass() { this._className = Array.from(this.classList._set).join(' '); },
+    get className() { return this._className; },
+    set className(v) {
+      this.classList._set.clear();
+      String(v || '').split(/\s+/).filter(Boolean).forEach(c => this.classList._set.add(c));
+      this._className = String(v || '');
+    },
+    get textContent() { return this._text; },
+    set textContent(v) { this._text = String(v == null ? '' : v); },
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) {
+      this._innerHTML = String(v == null ? '' : v);
+      if (this._innerHTML === '') this.children = [];
+    },
+    get firstChild() { return this.children[0] || null; },
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.children.indexOf(this);
+      return idx >= 0 ? (this.parentNode.children[idx + 1] || null) : null;
+    },
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === rootDoc.body) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    },
+    appendChild(child) {
+      if (child.parentNode) {
+        const idx = child.parentNode.children.indexOf(child);
+        if (idx >= 0) child.parentNode.children.splice(idx, 1);
+      }
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    insertBefore(child, ref) {
+      if (child.parentNode) {
+        const oldIdx = child.parentNode.children.indexOf(child);
+        if (oldIdx >= 0) child.parentNode.children.splice(oldIdx, 1);
+      }
+      child.parentNode = this;
+      const idx = ref ? this.children.indexOf(ref) : -1;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
+      child.parentNode = null;
+      return child;
+    },
+    remove() {
+      if (this.parentNode) this.parentNode.removeChild(this);
+    },
+    setAttribute() {},
+    getContext(type) {
+      if (type !== '2d') return null;
+      return {
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData: noop,
+      };
+    },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const parts = sel.trim().split(/\s+/);
+      let current = [this];
+      for (const part of parts) {
+        const classes = part.split('.').filter(Boolean);
+        const next = [];
+        const walk = node => {
+          for (const c of node.children) {
+            if (classes.every(cls => c.classList.contains(cls))) next.push(c);
+            walk(c);
+          }
+        };
+        for (const root of current) walk(root);
+        current = next;
+      }
+      return current;
+    },
+  };
+  el.classList = makeClassList(el);
+  return el;
+}
+
+const rootDoc = {
+  documentElement: makeEl('html'),
+  body: makeEl('body'),
+  activeElement: null,
   addEventListener: noop,
   removeEventListener: noop,
-  activeElement: null,
-  createElement: () => ({ classList, style: {}, appendChild: noop, setAttribute: noop, className: '' }),
+  createElement: tag => makeEl(tag),
   getElementById: () => null,
-  querySelectorAll: () => [],
-  body: { appendChild: noop, insertBefore: () => ({}) },
+  querySelectorAll: sel => rootDoc.body.querySelectorAll(sel),
 };
+globalThis.document = rootDoc;
 globalThis.window = { addEventListener: noop, removeEventListener: noop };
 globalThis.localStorage = new Map();
 localStorage.getItem = key => localStorage.get(key) ?? null;
 localStorage.setItem = (key, value) => localStorage.set(key, value);
 localStorage.removeItem = key => localStorage.delete(key);
+globalThis.requestAnimationFrame = () => 0;
+globalThis.cancelAnimationFrame = noop;
 
+const router = await import('../app/js/router.js');
+const { session } = await import('../app/js/session.js');
+const mediadash = await import('../app/js/plex/mediadash.js');
 const { railItemKey, railFocusIndex } = await import('../app/js/ui/rail.js');
 const {
   rowsFor, updateAllText, rowKey, staleLine, downloadKey, actionAllowed, playingBlock, confirmCopy,
-  passwordStatus, offlineRows, focusAfterStale, createLatest,
+  passwordStatus, offlineRows, focusAfterStale, createLatest, ServerScreen,
 } = await import('../app/js/screens/server.js');
 
 test('read-only mode lists each update and hides the action rows', () => {
@@ -207,4 +326,148 @@ test('one settings check runs at a time and the latest request wins', async () =
   release();
   await run;
   assert.deepEqual(log, ['start', 'start', 'apply']);
+});
+
+test('rowsFor orders Needs attention, Media server (and existing service groups), Downloads, Updates', () => {
+  const rows = rowsFor({
+    actions_enabled: true,
+    problems: [{ id: 'sonarr', name: 'Sonarr', status: 'down', text: 'Not reachable' }],
+    services: [
+      { id: 'plex', name: 'Plex', status: 'ok', text: 'Idle' },
+      { id: 'radarr', name: 'Radarr', status: 'ok', text: 'Up', group: 'Automation' },
+      { id: 'sonarr', name: 'Sonarr', status: 'down', text: 'Not reachable', group: 'Automation' },
+    ],
+    downloads: [{ id: 'dl-1', title: 'Movie', client: 'SABnzbd', progress: 0.4 }],
+    updates: { available: ['plex'] },
+  });
+  const heads = rows.filter(r => r.kind === 'head').map(r => r.label);
+  assert.deepEqual(heads, ['Needs attention', 'Media server', 'Automation', 'Downloads', 'Updates']);
+});
+
+test('ServerScreen focuses Refresh during initial Checking, preserves Refresh focus on stale error, and guards Update all', async () => {
+  const container = makeEl('div');
+  rootDoc.body.appendChild(container);
+  router.init(container, () => false);
+
+  const prevServer = session.server;
+  const prevFetch = globalThis.fetch;
+  session.server = { owned: true, sections: async () => [] };
+  mediadash.setManualUrl('http://127.0.0.1:8765');
+
+  let resolveFirst;
+  let fetchMode = 'pending';
+  globalThis.fetch = () => {
+    if (fetchMode === 'pending') {
+      return new Promise(r => { resolveFirst = r; });
+    }
+    if (fetchMode === 'fail') {
+      return Promise.reject(new Error('Network down'));
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        product: 'mediadash',
+        level: 'warn',
+        headline: '1 update',
+        actions_enabled: true,
+        problems: [],
+        services: [{ id: 'plex', name: 'Plex', status: 'ok', text: 'Idle', actions: ['restart'] }],
+        downloads: [],
+        updates: { available: ['radarr'] },
+      }),
+    });
+  };
+
+  try {
+    const screen = ServerScreen();
+    router.reset(screen);
+
+    const buttons = screen.el.querySelectorAll('.server-actions .btn');
+    const refreshBtn = buttons[0];
+    const updateAllBtn = buttons[1];
+
+    // First load: Checking... must focus Refresh immediately.
+    assert.equal(screen.el.querySelector('.server-title').textContent, 'Checking…');
+    assert.equal(refreshBtn.classList.contains('focus'), true);
+    assert.equal(updateAllBtn.classList.contains('hidden'), true);
+
+    // Resolve first load with available updates.
+    resolveFirst({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        product: 'mediadash',
+        level: 'warn',
+        headline: '1 update',
+        actions_enabled: true,
+        problems: [],
+        services: [{ id: 'plex', name: 'Plex', status: 'ok', text: 'Idle', actions: ['restart'] }],
+        downloads: [],
+        updates: { available: ['radarr'] },
+      }),
+    });
+    await new Promise(r => setTimeout(r, 10));
+
+    assert.equal(refreshBtn.classList.contains('focus'), true);
+    assert.equal(updateAllBtn.classList.contains('hidden'), false);
+
+    // Press Refresh while focused on Refresh, and make the request fail -> stale payload.
+    fetchMode = 'fail';
+    assert.equal(screen.onKey('enter'), true);
+    await new Promise(r => setTimeout(r, 10));
+
+    // Focus must stay on Refresh (not jump to Try again), and Update all must be hidden/guarded.
+    assert.equal(refreshBtn.classList.contains('focus'), true);
+    assert.equal(updateAllBtn.classList.contains('hidden'), true);
+    assert.equal(screen.el.querySelectorAll('.srow').some(r => r.classList.contains('focus')), false);
+    assert.equal(router.top(), screen);
+
+    // Navigating right on header must not move onto hidden Update all.
+    screen.onKey('right');
+    assert.equal(refreshBtn.classList.contains('focus'), true);
+    assert.equal(updateAllBtn.classList.contains('focus'), false);
+
+    // Navigating down into the list lands on Try again; pressing Down to Update all row and Enter is blocked (no confirm pushed).
+    screen.onKey('down');
+    const srows = screen.el.querySelectorAll('.srow');
+    assert.equal(srows[0].querySelector('.srow-label').textContent, 'Try again');
+    assert.equal(srows[0].classList.contains('focus'), true);
+    const updateIdx = srows.findIndex(r => r.querySelector('.srow-label').textContent.indexOf('update available') >= 0);
+    assert.ok(updateIdx > 0);
+    for (let i = 0; i < updateIdx; i++) screen.onKey('down');
+    assert.equal(srows[updateIdx].classList.contains('focus'), true);
+    screen.onKey('enter');
+    assert.equal(router.top(), screen);
+
+    // Recover via Try again (navigating back up to Try again, or Refresh), focus Update all in header, then fail -> focus moves to Refresh.
+    fetchMode = 'ok';
+    for (let i = 0; i < updateIdx; i++) screen.onKey('up');
+    assert.equal(srows[0].classList.contains('focus'), true);
+    screen.onKey('enter');
+    await new Promise(r => setTimeout(r, 10));
+
+    // Back in list on row 0; move up to Refresh, then right to Update all.
+    screen.onKey('up');
+    assert.equal(refreshBtn.classList.contains('focus'), true);
+    assert.equal(updateAllBtn.classList.contains('hidden'), false);
+    screen.onKey('right');
+    assert.equal(updateAllBtn.classList.contains('focus'), true);
+
+    // Trigger refresh from list or via Refresh? Simulate failing refresh by pressing Left -> Enter on Refresh, or moving to Refresh after Update all disappears on next refresh:
+    // Verify Update all focus moves to Refresh when markStale hides Update all.
+    fetchMode = 'fail';
+    screen.onShow(); // runs refresh(true) while Update all is focused
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(updateAllBtn.classList.contains('hidden'), true);
+    assert.equal(refreshBtn.classList.contains('focus'), true);
+
+    screen.destroy();
+  } finally {
+    session.server = prevServer;
+    globalThis.fetch = prevFetch;
+    mediadash.setManualUrl('');
+    mediadash.setMode('auto');
+    container.remove();
+  }
 });

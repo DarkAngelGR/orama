@@ -269,9 +269,19 @@ export function rowsFor(data) {
     });
   }
 
+  const rest = services.filter(s => s && !problemIds.has(s.id));
+  if (rest.length) {
+    let group = null;
+    rest.forEach(s => {
+      const g = s.group || 'Media server';
+      if (g !== group) { group = g; head(g); }
+      rows.push({ kind: 'service', name: s.name || s.id || 'Service', value: s.text || '', status: s.status, service: s });
+    });
+  }
+
   const downloads = asList(data.downloads);
   if (downloads.length) {
-    head('Downloading');
+    head('Downloads');
     downloads.forEach((d, i) => {
       const pct = Math.round(Math.max(0, Math.min(1, Number(d.progress) || 0)) * 100);
       const bits = [];
@@ -305,16 +315,6 @@ export function rowsFor(data) {
     if (updates.running) rows.push({ kind: 'info', key: 'updating', label: 'Updating ' + updates.running + '…' });
     rows.push({ kind: 'check', label: 'Check for updates' });
   }
-
-  const rest = services.filter(s => s && !problemIds.has(s.id));
-  if (rest.length) {
-    let group = null;
-    rest.forEach(s => {
-      const g = s.group || 'Media server';
-      if (g !== group) { group = g; head(g); }
-      rows.push({ kind: 'service', name: s.name || s.id || 'Service', value: s.text || '', status: s.status, service: s });
-    });
-  }
   return rows;
 }
 
@@ -343,7 +343,7 @@ export function ServerScreen() {
 
   let rows = [];
   let focusables = [];
-  let zone = 'list'; // 'head' | 'list'
+  let zone = 'head'; // 'head' | 'list'
   let headIdx = 0;
   let index = 0;
   let scrollY = 0;
@@ -592,10 +592,12 @@ export function ServerScreen() {
     if (pickerWas) picker.close();
     setText(meta, staleLine(freshAt));
     toggleClass(meta, 'stale', true);
+    toggleClass(updateAllBtn, 'hidden', true);
     if (!rows.some(r => r.kind === 'retry')) rows = [{ kind: 'retry', label: 'Try again' }].concat(rows);
-    const currentKey = focusables[index] ? rowKey(focusables[index]) : focusKey;
-    zone = 'list';
-    focusKey = focusAfterStale(currentKey, rows);
+    if (zone === 'list') {
+      const currentKey = focusables[index] ? rowKey(focusables[index]) : focusKey;
+      focusKey = focusAfterStale(currentKey, rows);
+    }
     paintList();
     if ((pickerWas || confirmWas) && !acting) notice(staleLine(freshAt));
     if (confirmWas && !acting) router.back();
@@ -615,6 +617,9 @@ export function ServerScreen() {
       toggleClass(meta, 'stale', false);
       toggleClass(updateAllBtn, 'hidden', true);
       setText(meta, '');
+      zone = 'head';
+      headIdx = 0;
+      render();
     }
     try {
       const next = await mediadash.fetchServer();
@@ -807,12 +812,17 @@ export function ServerScreen() {
       notice('Too many wrong passwords. Try again in a few minutes');
       return;
     }
-    if (stale) {
+    if (stale || !data) {
       notice(staleError || 'Can\'t reach MediaDash');
       return;
     }
     if (row.kind === 'check') { doAct('check_updates', ''); return; }
-    if (row.kind === 'update_all') { pushConfirm(confirmAll(row, false)); return; }
+    if (row.kind === 'update_all') {
+      const why = blocked('update_all', '');
+      if (why) { notice(why); return; }
+      pushConfirm(confirmAll(row, false));
+      return;
+    }
     if (row.kind === 'problem' || row.kind === 'service') { openActions(row); return; }
   }
 
@@ -856,9 +866,14 @@ export function ServerScreen() {
         if (action === 'left') { headIdx = Math.max(0, headIdx - 1); render(); return true; }
         if (action === 'right') { headIdx = Math.min(btns.length - 1, headIdx + 1); render(); return true; }
         if (action === 'enter') {
+          if (acting) return true;
           const b = btns[headIdx];
           if (b && b.id === 'refresh') refresh(true);
-          else if (b && b.id === 'update_all' && data) pushConfirm(confirmAll({ names: asList(data.updates && data.updates.available) }, false));
+          else if (b && b.id === 'update_all') {
+            const why = blocked('update_all', '');
+            if (why) { notice(why); return true; }
+            pushConfirm(confirmAll({ names: asList(data.updates && data.updates.available) }, false));
+          }
           return true;
         }
         return false;
