@@ -13,7 +13,7 @@ import { error } from '../util/log.js';
 import { notice } from '../ui/notice.js';
 import { useAmbience, setLegacyGradients, legacyGradients } from '../ui/backdrop.js';
 import * as motion from '../ui/motion.js';
-import { pref as seasonPref, label as seasonLabel, cycle as cycleSeason } from '../ui/season.js';
+import { pref as seasonPref, label as seasonLabel, cycle as cycleSeason, dress } from '../ui/season.js';
 import {
   QUALITIES, qualityById, defaultQuality, setDefaultQuality, forceDirect, setForceDirect, audioExtras, cycleAudioExtras, cwOpens, cycleCwOpens,
 } from '../player/options.js';
@@ -114,7 +114,7 @@ export function SettingsScreen() {
     ]).concat([
       { label: 'Default quality', value: qualityById(defaultQuality()).label, help: 'The quality Orama asks for first. Original plays the file as it is when the TV can decode it; lower settings ask the server to convert.', run: () => { nextDefaultQuality(); build(); } },
       { label: 'Audio formats', value: audioExtras().label, help: 'Which audio codecs this TV passes through. Auto asks the TV; set it by hand only when a soundbar handles more than the TV reports.', run: () => { cycleAudioExtras(); build(); } },
-      { label: 'Force direct play', value: forceDirect() ? 'On' : 'Off', help: 'Never convert on the server. Titles this TV cannot decode will refuse to play instead of converting.', run: () => { setForceDirect(!forceDirect()); build(); } },
+      { label: 'Force direct play', value: forceDirect() ? 'On' : 'Off', help: 'Prefer the original file even if this TV may struggle to play it. Quality limits and some Dolby Vision files can still require conversion.', run: () => { setForceDirect(!forceDirect()); build(); } },
       { label: 'Theme music', value: themeMusic.enabled() ? 'On' : 'Off', help: 'Play a show\'s theme music quietly in the background while browsing its page.', run: () => { themeMusic.setEnabled(!themeMusic.enabled()); build(); } },
       { label: 'Audio language', value: audioLang().label, help: 'Picked first when a title has several audio tracks. A choice you make on a show is remembered for that show.', run: () => { cycleAudioLang(); build(); } },
       { label: 'Subtitle language', value: subLang().label, help: 'Preferred subtitle language picked automatically when a matching track is available.', run: () => { cycleSubLang(); build(); } },
@@ -268,6 +268,7 @@ export function SettingsScreen() {
     crumb: 'Settings',
     onShow() {
       ambience.restore();
+      dress(el);
       rail.paintWho();
       rail.syncServer();
       loadSections();

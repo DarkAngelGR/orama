@@ -45,12 +45,11 @@ export function cycle() {
 export function apply(date) {
   const on = seasonActive(pref(), date || new Date());
   document.documentElement.classList.toggle('xmas', on);
-  const screens = document.querySelectorAll('.screen.home, .screen.library, .screen.search');
+  const screens = document.querySelectorAll('.screen.home, .screen.library, .screen.search, .screen.settings, .screen.server');
   for (let i = 0; i < screens.length; i++) dress(screens[i], on);
 }
 
-// Home and Library get snow and lights. Any of those screens, plus Search,
-// gets the hat, because they share the rail.
+// Home and Library get snow and lights. Every top bar gets the hat.
 export function dress(el, on) {
   if (!el) return;
   const active = on != null ? on : seasonOn();

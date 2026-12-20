@@ -591,18 +591,26 @@ export function HomeScreen() {
     }
   }
 
-  function showStatus(list) {
+  function showStatus() {
+    const list = notifications.current();
     const a = list[0];
     let text = a ? a.title || 'Updating library' : '';
     if (a && a.progress >= 0) text += ' · ' + Math.round(a.progress) + '%';
     if (list.length > 1) text += ' · +' + (list.length - 1);
+    // A scan takes priority. Resume showing downloads as soon as it ends.
+    if (!text && !kidsOn()) {
+      const active = downloads.current().filter(d => d.status === 'downloading' || d.status === 'importing');
+      if (active.length > 1) text = active.length + ' active downloads';
+      else if (active.length) text = active[0].status === 'importing'
+        ? 'Importing' : 'Downloading · ' + Math.floor(active[0].progress || 0) + '%';
+    }
     rail.setStatus(text);
   }
 
   // New or removed media shows up by itself: reload the rows (keeping focus)
   // when the server says the library changed.
   const unsubscribe = notifications.subscribe(ev => {
-    if (ev.activities) showStatus(ev.activities);
+    if (ev.activities) showStatus();
     if (ev.changed) {
       session.server.invalidate();
       if (visible) load();
@@ -646,6 +654,7 @@ export function HomeScreen() {
   }
 
   function onDownloads(list) {
+    showStatus();
     noteQueue(list);
     absorbReady();
     dlItems = list.map(d => Object.assign(downloads.asItem(d), { note: downloads.describe(d) }));
@@ -740,6 +749,7 @@ export function HomeScreen() {
       noteServer();
       rail.syncServer();
       rail.paintWho();
+      showStatus();
       dress(el);
       if (rows[rowIndex]) onFocusItem(rows[rowIndex].current());
       const profile = readTaste(activeTasteKey());
