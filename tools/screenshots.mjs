@@ -192,6 +192,32 @@ async function shoot(page, base) {
   if (!await page.locator(detail + ' .play-card-row.can').first().evaluate(el => el.classList.contains('focus'))) {
     throw new Error('Right did not reach the first actionable playback choice');
   }
+  // The baseline fixture disables motion. Enable it briefly to verify that
+  // releasing a repeated direction in Cast cannot animate the whole page.
+  await pressKey('ArrowLeft');
+  await pressKey('ArrowDown');
+  await page.waitForSelector(detail + ' .row-person.active');
+  await page.evaluate(() => document.documentElement.classList.remove('no-motion'));
+  const detailScreen = page.locator(detail);
+  await detailScreen.evaluate(async el => {
+    el.getAnimations().forEach(animation => animation.finish());
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    el.addEventListener('animationstart', event => {
+      if (event.target === el) el.dataset.entryReplayed = 'true';
+    });
+  });
+  const firstActor = await page.locator(detail + ' .row-person .tile.hot .tile-cap').textContent();
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(() => document.documentElement.classList.contains('fast'));
+  await page.waitForFunction(first => document.querySelector('.detail .row-person .tile.hot .tile-cap')?.textContent !== first, firstActor);
+  await page.keyboard.up('ArrowRight');
+  await page.waitForFunction(() => !document.documentElement.classList.contains('fast'));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  if (await detailScreen.getAttribute('data-entry-replayed')) {
+    throw new Error('Releasing a directional key replayed the title page entrance');
+  }
+  await page.evaluate(() => document.documentElement.classList.add('no-motion'));
   await pressKey('Escape');
   await page.waitForSelector(lib + ' .grid .ring.on');
   await pressKey('ArrowUp');

@@ -1,6 +1,6 @@
 /* ---------- motion (ui/motion.js) ----------
-   Opacity and transform only, short, and never in the way of a key press:
-   off while a key is held (html.fast) and with Settings › Animations off. */
+   Do not toggle entrance animations during fast navigation. Restoring
+   a canceled animation replays the entrance when the key is released. */
 
 @keyframes screen-fwd { from { opacity: 0; transform: translate3d(0, 20px, 0); } to { opacity: 1; transform: none; } }
 @keyframes screen-back { from { opacity: 0; } to { opacity: 1; } }
@@ -23,7 +23,6 @@
 .btn.press-a { animation: press-a 170ms var(--ease); }
 .btn.press-b { animation: press-b 170ms var(--ease); }
 
-html.fast .screen, html.fast .hero-info, html.fast .choice-picker, html.fast .tracks { animation: none; }
 html.no-motion .screen, html.no-motion .hero-info, html.no-motion .choice-picker, html.no-motion .tracks,
 html.no-motion .btn { animation: none !important; }
 html.no-motion .ring, html.no-motion .tile-frame, html.no-motion .choice-track,

@@ -1,7 +1,7 @@
 // Small, cheap animations: screens easing in, menus sliding in, the home
 // hero's text settling when it changes. Only opacity and transform, which the
 // TV's GPU does on its own, and never anything that holds up a key press.
-// Off while a key is held (html.fast) and when Settings › Animations is off.
+// Skip replay effects during fast navigation and respect Settings › Animations.
 import * as store from '../util/store.js';
 
 const root = document.documentElement;
