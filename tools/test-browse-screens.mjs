@@ -64,6 +64,8 @@ const { Server } = await import('../app/js/plex/server.js');
 const { SearchScreen } = await import('../app/js/screens/search.js');
 const { HomeScreen } = await import('../app/js/screens/home.js');
 const { HeroArt } = await import('../app/js/ui/backdrop.js');
+const { TitleArt } = await import('../app/js/ui/title-art.js');
+const { paletteImage } = await import('../app/js/ui/images.js');
 const { LibraryScreen } = await import('../app/js/screens/library.js');
 const { CatalogScreen } = await import('../app/js/screens/catalog.js');
 
@@ -262,6 +264,93 @@ test('Home hero without crossfade clears previous art and drops superseded decod
   decodes[2].resolve();
   await Promise.resolve();
   assert.deepEqual(visible(), ['/latest']);
+});
+
+function titleArtFixture(t) {
+  const images = [];
+  const originalImage = globalThis.Image;
+  const originalCreate = document.createElement;
+  globalThis.Image = class extends Element {
+    naturalWidth = 64;
+    naturalHeight = 96;
+    constructor() { super(); images.push(this); }
+  };
+  let drawn;
+  t.mock.method(document, 'createElement', tag => {
+    if (tag !== 'canvas') return originalCreate(tag);
+    return { getContext: () => ({
+      drawImage: img => { drawn = img; },
+      getImageData: () => {
+        if (!drawn.pixels) throw new Error('Canvas is unreadable');
+        return { data: drawn.pixels };
+      },
+    }) };
+  });
+  const el = new Element();
+  const vars = new Map();
+  el.style.setProperty = (name, value) => vars.set(name, value);
+  el.style.removeProperty = name => vars.delete(name);
+  const art = new TitleArt(el);
+  t.after(() => { art.clear(); globalThis.Image = originalImage; });
+  return { art, images, vars };
+}
+
+test('Title art bounds server and TMDB poster requests and reuses a sampled title palette', t => {
+  const server = jellyfin();
+  server.uri = 'http://example.test';
+  const path = '/Items/show/Images/Primary?tag=v1';
+  const tmdb = 'https://image.tmdb.org/t/p/original/poster.jpg';
+  assert.equal(paletteImage(server, path), 'http://example.test' + path + '&maxWidth=64&maxHeight=96&quality=75');
+  assert.equal(paletteImage(server, tmdb), 'https://image.tmdb.org/t/p/w92/poster.jpg');
+  assert.equal(paletteImage(server, 'https://unknown.test/poster.jpg'), '');
+
+  const { art, images, vars } = titleArtFixture(t);
+  const item = { type: 'episode', thumb: '/still', grandparentThumb: path, UltraBlurColors: { topLeft: '#0000ff' } };
+  art.set(server, item);
+  assert.equal(vars.get('--title-matte'), '12, 12, 32');
+  assert.equal(images[0].src, paletteImage(server, path));
+  assert.equal(images[0].crossOrigin, 'anonymous');
+  // A small saturated part of an otherwise dark poster can still tint the page.
+  images[0].pixels = [0, 0, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255];
+  images[0].onload();
+  assert.equal(vars.get('--title-matte'), '28, 12, 16');
+  assert.equal(vars.get('--title-surface'), 'rgb(55, 26, 32)');
+  assert.equal(vars.get('--title-control'), 'rgb(80, 39, 46)');
+  art.clear();
+  art.set(server, item);
+  const otherPage = new TitleArt(art.el);
+  t.after(() => otherPage.clear());
+  otherPage.set(server, item);
+  assert.equal(images.length, 1);
+});
+
+test('Title art drops hidden or superseded samples and keeps safe colors after failures', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { art, images, vars } = titleArtFixture(t);
+  const server = { image: path => '/scaled' + path };
+  const red = { thumb: '/red', UltraBlurColors: { bottomRight: 'ff0000' } };
+  const blue = { thumb: '/blue', UltraBlurColors: { topRight: '0000ff' } };
+  art.set(server, red);
+  const lateRed = images[0].onload;
+  art.clear();
+  assert.equal(images[0].src, undefined);
+  art.set(server, blue);
+  lateRed();
+  assert.equal(vars.get('--title-matte'), '12, 12, 32');
+
+  const lateBlue = images[1].onload;
+  art.set(server, red);
+  lateBlue();
+  assert.equal(vars.get('--title-matte'), '28, 12, 16');
+  images[2].onload(); // Canvas read fails.
+  assert.equal(vars.get('--title-matte'), '28, 12, 16');
+
+  art.set(server, blue);
+  t.mock.timers.tick(2500); // A hung image request times out.
+  assert.equal(images[3].src, undefined);
+  assert.equal(vars.get('--title-matte'), '12, 12, 32');
+  art.set(server, { UltraBlurColors: { topLeft: 'bad-image' } });
+  assert.equal(vars.size, 0);
 });
 
 test('Library Jump keeps safe Jellyfin offsets for accents and disjoint # and letter runs', async t => {

@@ -19,10 +19,6 @@
 .aperture .hero-fade {
   background: linear-gradient(90deg, rgba(0,0,0,.68) 320px, transparent 620px);
 }
-.detail .aperture .hero-fade, .catalog .aperture .hero-fade {
-  background: linear-gradient(90deg, rgba(0,0,0,.68) 400px, transparent 710px),
-              linear-gradient(rgba(0,0,0,.72), transparent 160px);
-}
 .aperture .hero-fade::before, .aperture .hero-fade::after {
   content: ''; position: absolute; left: 0;
 }

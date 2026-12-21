@@ -89,6 +89,15 @@ function tmdbVariant(path, size) {
   return match ? 'https://image.tmdb.org/t/p/' + size + '/' + match[1] : '';
 }
 
+// Restrict palette downloads to known small TMDB variants or a server resize.
+export function paletteImage(server, path) {
+  if (!path) return '';
+  const tmdb = tmdbVariant(path, 'w92');
+  if (tmdb) return tmdb;
+  const url = server && server.image(path, 64, 96, { quality: 75 });
+  return url && url !== path ? url : '';
+}
+
 export function tileImage(server, path, width, height) {
   if (!server || !path) return '';
   const url = server.image(path, width, height);

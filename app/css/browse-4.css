@@ -25,7 +25,7 @@
 .catalog-actions { top: 506px; display: flex; }
 .catalog-actions .btn {
   flex: 0 1 auto; min-width: 0; padding: 0 24px; margin-right: 16px; height: 72px;
-  border-radius: var(--r-control); background: var(--control); color: var(--text);
+  border-radius: var(--r-control); background: var(--title-control, var(--control)); color: var(--text);
   font: 600 var(--fs-body)/36px var(--font); transition: none;
 }
 .catalog-actions .btn.focus { background: var(--focus); color: var(--on-focus); box-shadow: none; }
@@ -34,7 +34,8 @@
 .catalog-feedback { top: 602px; font: 600 var(--fs-label)/30px var(--font); }
 .catalog-card {
   position: absolute; left: 1184px; top: 280px; width: 656px; min-height: 240px; padding: 32px;
-  contain: layout paint; color: var(--text); background: var(--surface); border-radius: var(--r-card);
+  contain: layout paint; color: var(--text); background: var(--title-surface, var(--surface));
+  border-radius: var(--r-card);
 }
 .catalog-card h2 { font: 700 var(--fs-h2)/1.1 var(--font); }
 .catalog-availability { margin-top: 20px; font: 600 var(--fs-body)/36px var(--font); }

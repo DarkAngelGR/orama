@@ -13,12 +13,15 @@
 .ep-season {
   position: absolute; left: 0; top: 0; width: 100%; height: 72px;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 20px; border-radius: var(--r-control); background: var(--surface);
+  padding: 0 20px; border-radius: var(--r-control); background: var(--title-surface, var(--surface));
   color: var(--text); font: 600 var(--fs-body)/36px var(--font);
 }
 .ep-season-name, .ep-title, .ep-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ep-season-side { flex: none; margin-left: 12px; font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
-.ep-season.cur { background: var(--surface-2); box-shadow: inset 4px 0 var(--gold); }
+.ep-season.cur {
+  background: var(--title-control, var(--surface-2));
+  box-shadow: inset 4px 0 var(--title-accent, var(--gold));
+}
 .detail:not(.picker-open) .ep-season.focus { color: var(--on-focus); background: var(--focus); }
 .detail:not(.picker-open) .ep-season.focus .ep-season-side { color: var(--on-focus); }
 .detail:not(.picker-open) .ep-season.cur.focus { box-shadow: inset 4px 0 var(--gold-deep); }
@@ -26,7 +29,7 @@
 .ep-card {
   position: absolute; top: 0; left: 0; width: 100%; height: 176px; contain: strict;
   display: flex; align-items: center; padding: 7px;
-  border-radius: var(--r-card); background: var(--surface);
+  border-radius: var(--r-card); background: var(--title-surface, var(--surface));
 }
 .ep-still {
   position: relative; width: 288px; height: 162px; overflow: hidden; flex: none;
@@ -35,7 +38,9 @@
 .ep-img { width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
 .ep-img.in { visibility: visible; }
 .ep-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--moat); }
-.ep-bar i { display: block; width: 100%; height: 100%; background: var(--gold); transform-origin: 0 0; }
+.ep-bar i {
+  display: block; width: 100%; height: 100%; background: var(--title-accent, var(--gold)); transform-origin: 0 0;
+}
 .ep-text { flex: 1; min-width: 0; margin: 0 24px; }
 .ep-title { font: 700 var(--fs-h3)/40px var(--font); }
 .ep-meta, .ep-sum { color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }

@@ -3,7 +3,7 @@
 // is synced right away so Sonarr/Radarr start on it within seconds). From
 // Sonarr/Radarr (Jellyfin, through watchlist-sync): "Request" adds it there.
 import { h, setText, toggleClass, setTransform } from '../util/dom.js';
-import { useAmbience, HeroArt } from '../ui/backdrop.js';
+import { TitleArt } from '../ui/title-art.js';
 import { session } from '../session.js';
 import { metaLine } from '../util/format.js';
 import * as icons from '../ui/icons.js';
@@ -15,14 +15,12 @@ import { warn, log, error } from '../util/log.js';
 import * as router from '../router.js';
 import { openItem, playItem } from '../nav.js';
 import { enabled as kidsOn } from '../util/kids.js';
-import { apertureImage } from '../ui/images.js';
 import { mountCrumb, mountClock } from '../ui/rail.js';
 import { showLogo } from '../ui/logo.js';
 
 export function CatalogScreen(initial) {
   const el = h('div', 'screen detail catalog');
-  const ambience = useAmbience();
-  const art = new HeroArt(el, { mode: 'aperture' });
+  const art = new TitleArt(el);
   const crumb = mountCrumb(el);
   const stopClock = mountClock(el);
   const body = h('div', 'title-head catalog-head', el);
@@ -66,7 +64,6 @@ export function CatalogScreen(initial) {
 
   function renderInfo() {
     setText(title, item.title);
-    if (visible) art.set(apertureImage(session.server, item.art));
     showLogo(logo, title, item, path => item.Image && session.server ? session.server.image(path, 640, 140, { format: 'png' }) : '');
     setText(meta, metaLine(item));
     const genres = (item.Genre || []).slice(0, 3).map(g => g.tag);
@@ -74,7 +71,7 @@ export function CatalogScreen(initial) {
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(tags, genres.concat(people).join('   ·   '));
     setText(summary, item.summary || '');
-    ambience.set(null);
+    if (visible) art.set(session.server, item);
   }
 
   function playableItem(record) {
@@ -235,6 +232,7 @@ export function CatalogScreen(initial) {
 
   async function load() {
     const gen = ++loadGen;
+    art.cancelSample();
     if (arr) {
       checking = true;
       checkFailed = false;
@@ -246,10 +244,15 @@ export function CatalogScreen(initial) {
       if (!alive || gen !== loadGen) return;
       checking = false;
       checkFailed = !result;
-      if (!result) { showDownload(); return; }
+      if (!result) {
+        if (visible) art.set(session.server, item);
+        showDownload();
+        return;
+      }
       checked = result;
       canSearch = !!(capabilities && capabilities.search_again);
       if (result.source) { item = Object.assign({}, item, result.source); renderInfo(); }
+      else if (visible) art.set(session.server, item);
       showDownload();
       return;
     }
@@ -261,6 +264,7 @@ export function CatalogScreen(initial) {
     ]);
     if (!alive || gen !== loadGen) return;
     if (full) { item = Object.assign({}, initial, full); renderInfo(); showDownload(); }
+    else if (visible) art.set(session.server, item);
     listed = state;
     renderButtons();
     showDownload();

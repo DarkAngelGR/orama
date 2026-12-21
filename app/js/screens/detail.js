@@ -1,6 +1,6 @@
 // Detail page for a movie, show, season (opens its show) or episode.
 import { h, setText, setTransform, toggleClass, show } from '../util/dom.js';
-import { useAmbience, HeroArt } from '../ui/backdrop.js';
+import { TitleArt } from '../ui/title-art.js';
 import { Row } from '../ui/row.js';
 import * as images from '../ui/images.js';
 import { Picker } from '../ui/picker.js';
@@ -47,8 +47,7 @@ const BODY_ZONES = ['episodes', 'collection', 'cast', 'extras'];
 
 export function DetailScreen(initial, { autoplay = false } = {}) {
   const el = h('div', 'screen detail');
-  const ambience = useAmbience(initial.UltraBlurColors);
-  const art = new HeroArt(el, { mode: 'aperture', className: 'detail-art' });
+  const art = new TitleArt(el);
   const crumb = mountCrumb(el);
   const stopClock = mountClock(el);
   // Header, card and body zones scroll together; nothing else moves.
@@ -158,15 +157,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(credits, people.join(' · '));
     setText(summary, item.summary || '');
-    ambience.set(item.UltraBlurColors);
-    if (shownNow) showArt();
-  }
-
-  function showArt() {
-    const path = item.type === 'episode' ? (item.grandparentArt || item.art) : item.art;
-    const server = session.server;
-    // The standalone Area C worktree also runs against the original image API.
-    art.set(images.apertureImage ? images.apertureImage(server, path) : path && server.image(path, 1280, 720));
+    if (shownNow) art.set(server, item);
   }
 
   function paintMeta() {
@@ -1250,6 +1241,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
 
   async function load() {
     const gen = ++viewGen;
+    art.cancelSample();
     try {
       // Coming back (from the player, an episode's page…): keep your place in
       // the seasons and episodes instead of starting over at season 1.
@@ -1338,6 +1330,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       prepareChoice(true).catch(e => error('play options failed', e));
     } catch (e) {
       if (!alive || gen !== viewGen) return;
+      if (shownNow) art.set(session.server, item);
       if (resolvingFirstEpisode) {
         resolvingFirstEpisode = false;
         renderButtons();
@@ -1377,14 +1370,13 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     onShow(screen) {
       shownNow = true;
       crumb.set(screen && screen.from);
-      showArt();
       playTheme();
-      ambience.restore();
       // Back from the player: refresh resume points and watched state.
       if (shown) {
+        art.showBackdrop(session.server, item);
         session.server.invalidate();
         load();
-      }
+      } else art.set(session.server, item);
       shown = true;
     },
     onKey(action) {
