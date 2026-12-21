@@ -121,6 +121,7 @@ export class HeroArt {
       if (opts.className) cls += ' ' + opts.className;
     }
     this.mode = mode;
+    this.crossfade = !isOpts || opts.crossfade !== false;
     this.el = h('div', cls, parent);
     this.imgs = [h('img', 'hero-img', this.el), h('img', 'hero-img', this.el)];
     this.front = 0;
@@ -208,8 +209,9 @@ export class HeroArt {
     const next = url || '';
     if (!next) { this.clear(); return; }
     if (next === this.url) return;
+    if (!this.crossfade) this.clear();
+    else this.cancelPending();
     this.url = next;
-    this.cancelPending();
     if (this.mode === 'aperture') {
       this.wasFast = isFast();
       this.fast.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });

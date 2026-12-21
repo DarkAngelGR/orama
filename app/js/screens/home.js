@@ -31,6 +31,7 @@ import { enabled as kidsOn, filterHubs, playbackBlocked } from '../util/kids.js'
 import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import { Rail } from '../ui/rail.js';
 import { dress, seasonOn } from '../ui/season.js';
+import { isTizen } from '../platform/tizen.js';
 
 // Once per app start, a few seconds after home appears: is there a newer
 // Orama? Mentioned once per version.
@@ -85,9 +86,9 @@ export function heroArtPath(item) {
 
 export function HomeScreen() {
   homeEnter();
-  const el = h('div', 'screen home');
+  const el = h('div', isTizen ? 'screen home home-tizen' : 'screen home');
   const ambience = useAmbience();
-  const hero = new HeroArt(el, { mode: 'aperture' });
+  const hero = new HeroArt(el, { mode: 'aperture', crossfade: !isTizen });
 
   const info = h('div', 'slate', el);
   const heroEye = h('div', 'home-eyebrow', info);
@@ -99,7 +100,8 @@ export function HomeScreen() {
   const holdHint = h('div', 'home-hint key-hint hidden', el);
 
   const rowsClip = h('div', 'home-rows', el);
-  const track = h('div', 'rows-track', rowsClip);
+  // Moving the whole shelf layer can leave double images on Samsung TVs.
+  const track = isTizen ? rowsClip : h('div', 'rows-track', rowsClip);
   const empty = h('div', 'home-empty', el);
   const emptyText = h('div', '', empty);
   const retryButton = h('div', 'btn focus', empty);
@@ -220,9 +222,14 @@ export function HomeScreen() {
     clearTimeout(heroTimer);
     if (!visible || !item) return;
     updateHint();
-    hero.set(apertureImage(session.server, heroArtPath(item)));
+    const url = apertureImage(session.server, heroArtPath(item));
+    const fast = isFast();
+    if (isTizen && fast) {
+      // Discard different art now. Load it after the new slate is shown.
+      if (url !== hero.url) hero.clear();
+    } else hero.set(url);
     // Skip slate text churn while a directional key is held.
-    if (isFast()) heroTimer = setTimeout(() => onFocusItem(item), 80);
+    if (fast) heroTimer = setTimeout(() => onFocusItem(item), 80);
     else showHero(item);
   }
 
@@ -231,16 +238,24 @@ export function HomeScreen() {
     let y = 0;
     rows.forEach(r => {
       offsets.push(y);
-      setTransform(r.el, 'translateY(' + y + 'px)');
+      if (!isTizen) setTransform(r.el, 'translateY(' + y + 'px)');
       y += r.height;
     });
   }
 
   function renderRows() {
+    const offset = offsets[rowIndex] || 0;
+    const clipHeight = isTizen ? rowsClip.clientHeight : 0;
     rows.forEach((r, i) => {
       r.setActive(i === rowIndex);
+      if (isTizen) {
+        const top = offsets[i] - offset;
+        const inView = top >= 0 && top < clipHeight;
+        if (inView) r.el.style.top = top + 'px';
+        toggleClass(r.el, 'hidden', !inView);
+      }
     });
-    setTransform(track, 'translateY(' + (-(offsets[rowIndex] || 0)) + 'px)');
+    if (!isTizen) setTransform(track, 'translateY(' + (-offset) + 'px)');
     updateHint();
   }
 
@@ -799,6 +814,8 @@ export function HomeScreen() {
       rail.paintWho();
       showStatus();
       dress(el);
+      // Cached hubs can be laid out before Home is mounted or while hidden.
+      if (isTizen) renderRows();
       if (rows[rowIndex]) onFocusItem(rows[rowIndex].current());
       const profile = readTaste(activeTasteKey());
       if (!profile.length && (tasteItems.length || worthItems.length)) loadTaste();

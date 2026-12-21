@@ -28,7 +28,8 @@ class Element {
   get textContent() { return this.text + this.children.map(el => el.textContent).join(''); }
   set innerHTML(text) { this.textContent = ''; }
   setAttribute = noop;
-  removeAttribute = noop;
+  hasAttribute(name) { return this[name] !== undefined; }
+  removeAttribute(name) { delete this[name]; }
   addEventListener = noop;
   getContext(kind) { return kind === '2d' ? { createImageData: () => ({ data: new Uint8Array(16) }), putImageData: noop } : null; }
   focus() { document.activeElement = this; }
@@ -62,6 +63,7 @@ const { JellyfinServer } = await import('../app/js/plex/jellyfin.js');
 const { Server } = await import('../app/js/plex/server.js');
 const { SearchScreen } = await import('../app/js/screens/search.js');
 const { HomeScreen } = await import('../app/js/screens/home.js');
+const { HeroArt } = await import('../app/js/ui/backdrop.js');
 const { LibraryScreen } = await import('../app/js/screens/library.js');
 const { CatalogScreen } = await import('../app/js/screens/catalog.js');
 
@@ -226,6 +228,40 @@ test('Home shows Retry only once an empty load has settled', async t => {
   assert.ok(retry.classList.contains('hidden'));
   resolveHubs([]);
   await settle();
+});
+
+test('Home hero without crossfade clears previous art and drops superseded decodes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const art = new HeroArt(new Element(), { mode: 'aperture', crossfade: false });
+  t.after(() => art.clear());
+  const decodes = [];
+  art.imgs.forEach(img => {
+    img.decode = () => new Promise(resolve => decodes.push({ src: img.src, resolve }));
+  });
+  const visible = () => art.imgs.filter(img => img.classList.contains('on')).map(img => img.src);
+  const loaded = () => art.imgs.filter(img => img.hasAttribute('src')).map(img => img.src);
+
+  art.set('/first');
+  t.mock.timers.tick(250);
+  decodes[0].resolve();
+  await Promise.resolve();
+  assert.deepEqual(visible(), ['/first']);
+
+  art.set('/slow');
+  assert.deepEqual(visible(), []);
+  assert.deepEqual(loaded(), []);
+  t.mock.timers.tick(250);
+  art.set('/passed');
+  art.set('/latest');
+  t.mock.timers.tick(250);
+  assert.deepEqual(decodes.map(job => job.src), ['/first', '/slow', '/latest']);
+  assert.deepEqual(loaded(), ['/latest']);
+  decodes[1].resolve();
+  await Promise.resolve();
+  assert.deepEqual(visible(), []);
+  decodes[2].resolve();
+  await Promise.resolve();
+  assert.deepEqual(visible(), ['/latest']);
 });
 
 test('Library Jump keeps safe Jellyfin offsets for accents and disjoint # and letter runs', async t => {
