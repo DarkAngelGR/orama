@@ -59,7 +59,9 @@ const focused = screen => byClass(screen, '.opts-row.focus');
 const rowLabel = row => row.querySelector('.opts-label').textContent;
 const optionsOpen = screen => byClass(screen, '.options-menu').attributes.get('aria-hidden') === 'false';
 
-async function playback(t, { audio = true, subtitles = false, episode = false, chapters = 0, versions = false } = {}) {
+async function playback(t, {
+  audio = true, subtitles = false, episode = false, chapters = 0, versions = false, holdSeek = false,
+} = {}) {
   const stream = [];
   if (audio) stream.push({ streamType: 2, id: 1, codec: 'aac', displayTitle: 'English Stereo' });
   if (subtitles) stream.push({ streamType: 3, id: 2, codec: 'srt', displayTitle: 'English', key: '/sub.srt' });
@@ -84,10 +86,16 @@ async function playback(t, { audio = true, subtitles = false, episode = false, c
   };
   let listener;
   const seeks = [];
+  let finishSeek;
   globalThis.webapis = { avplay: {
     open: noop, close: noop, stop: noop, play: noop, pause: noop, setSilentSubtitle: noop,
     setDisplayRect: noop, setDisplayMethod: noop, setListener: value => { listener = value; },
-    prepareAsync: ready => ready(), seekTo: (ms, ready) => { seeks.push(ms); ready(); },
+    prepareAsync: ready => ready(),
+    seekTo(ms, ready) {
+      seeks.push(ms);
+      if (holdSeek) finishSeek = ready;
+      else ready();
+    },
     getCurrentTime: () => 0,
   } };
   const screen = PlayerScreen(item, { subtitleStreamID: subtitles ? 2 : undefined });
@@ -95,7 +103,7 @@ async function playback(t, { audio = true, subtitles = false, episode = false, c
   screen.onShow();
   await settle();
   assert.equal(byClass(screen, '.player-error').classList.contains('hidden'), true);
-  return { screen, listener, seeks };
+  return { screen, listener, seeks, completeSeek: () => finishSeek() };
 }
 
 test('More and Down from Play show all available categories and restore their invoking control', async t => {
@@ -158,10 +166,37 @@ test('subtitle timing and search return to their rows, and a playback error dism
   keys(screen, 'back');
   assert.equal(heading(screen), 'Subtitles');
   assert.equal(rowLabel(focused(screen)), 'Search subtitles…');
-  keys(screen, 'enter');
+  let finishSearch;
+  t.mock.method(session.server, 'searchSubtitles', () => new Promise(resolve => { finishSearch = resolve; }));
+  keys(screen, 'enter', 'enter');
+  assert.match(heading(screen), /^Searching for /);
   set('forceDirect', true);
   listener.onerror('test failure');
+  finishSearch([{ title: 'Late result' }]);
+  await settle();
   assert.equal(optionsOpen(screen), false);
   assert.match(byClass(screen, '.player-error').textContent, /test failure/);
   assert.equal(byClass(screen, '.osd-pill.focus'), undefined);
+});
+
+test('a direct seek cancels a pending subtitle read and restarts it once the seek completes', async t => {
+  let rejectOld;
+  const fetch = t.mock.method(globalThis, 'fetch', () => new Promise((_, reject) => {
+    if (!rejectOld) rejectOld = reject;
+  }));
+  const { screen, seeks, completeSeek } = await playback(t, { subtitles: true, chapters: 2, holdSeek: true });
+  assert.equal(fetch.mock.callCount(), 1);
+  const oldSignal = fetch.mock.calls[0].arguments[1].signal;
+  keys(screen, 'down', 'right', 'right', 'right', 'right', 'enter', 'down', 'enter');
+  assert.deepEqual(seeks, [10000]);
+  assert.equal(oldSignal.aborted, true);
+  rejectOld(new Error('old network failure'));
+  await settle();
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(byClass(screen, '.toast').textContent, 'Chapter 2');
+
+  completeSeek();
+  await settle();
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.calls[1].arguments[1].signal.aborted, false);
 });

@@ -18,14 +18,15 @@ import { request } from '../plex/client.js';
 import { TogetherLink } from '../plex/together.js';
 import * as notifications from '../plex/notifications.js';
 import * as downloads from '../plex/downloads.js';
-import { parseSubtitles, CueTrack, cleanCue, NO_CUE } from '../player/subtitles.js';
+import { createSubtitleRuntime } from '../player/subtitle-runtime.js';
 import {
   streamsOf, audioLabel, subtitleLabel, qualitiesFor, qualityById, effectiveQuality, defaultQuality, forceDirect,
   directRefused, rememberDirectRefused, versionTitle, versionRows, rememberedVersion, rememberVersion, dvWithoutFallback,
 } from '../player/options.js';
 import { parseBif, bifIndex, bifPicture } from '../player/bif.js';
 import { chaptersFrom, chapterMarks, chapterIndex } from '../player/chapters.js';
-import { subOffset, setSubOffset, offsetLabel } from '../player/subprefs.js';
+import { subOffset } from '../player/subprefs.js';
+import { createOptionsPanel } from '../player/options-panel.js';
 import * as lang from '../util/lang.js';
 import { pickTracks, rememberShowTracks, showKeyOf, learnShowGenres, SUBTITLE_OFF, plexSubtitleId } from '../player/tracks.js';
 import {
@@ -35,7 +36,6 @@ import {
   subtitleForcesConversion, burnSubtitleId, hlsSessionKeeps, hlsCueBase, remapStream,
 } from '../player/decide.js';
 import { Picker } from '../ui/picker.js';
-import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
 import { activeTasteKey, fetchAfterCompletion, prepareRecommendations } from '../plex/recommendations.js';
 import { recordCompletion } from '../util/taste.js';
 import { openItem } from '../nav.js';
@@ -49,16 +49,10 @@ import {
 const OSD_HIDE_MS = 4000;
 const TIMELINE_MS = 10000;
 const TOAST_MS = 1800;
-const SUB_OFFSET_STEP = 250;
-const SUB_OFFSET_MAX = 10000;
 const THUMBS_AFTER_MS = 3000;   // fetch seek previews once playback has settled
 const THUMB_W = 320;
 const OSD_BAR_X = 96;    // .osd-bar left
 const OSD_BAR_W = 1728;  // .osd-bar width; the knob, ticks and preview share it
-const OPTION_ROW_H = 58;
-const OPTION_DETAIL_ROW_H = 74;
-const OPTION_ROW_GAP = 4;
-const OPTION_LIST_MAX_H = 6 * (OPTION_ROW_H + OPTION_ROW_GAP) - OPTION_ROW_GAP;
 
 // Language of a stream, for carrying the user's track choice to the next episode.
 function langOf(s) {
@@ -151,23 +145,24 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   const skipBtn = h('div', 'skip hidden', el);
   const toastEl = h('div', 'toast', el);
-  const panel = h('div', 'options-menu', el);
-  panel.setAttribute('aria-hidden', 'true');
-  const panelHeader = h('div', 'opts-header', panel);
-  const panelIcon = h('span', 'opts-icon', panelHeader);
-  panelIcon.setAttribute('aria-hidden', 'true');
-  const panelHead = h('h2', 'opts-heading', panelHeader);
-  const panelCount = h('span', 'opts-count', panelHeader);
-  const panelClip = h('div', 'opts-list', panel);
-  const panelRows = [];
-  for (let i = 0; i < 7; i++) { // six rows plus a partially visible row
-    const row = h('div', 'opts-row hidden', panelClip);
-    const content = h('div', 'opts-content', row);
-    const mark = h('div', 'opts-mark', row);
-    mark.setAttribute('aria-hidden', 'true');
-    h('span', 'opts-check', mark).innerHTML = icons.check;
-    panelRows.push({ el: row, label: h('div', 'opts-label', content), detail: h('div', 'opts-detail', content) });
-  }
+  const options = createOptionsPanel(el, {
+    onOpen: hideOsd,
+    onClose(opener) {
+      osdCol = opener;
+      if (osdCol >= 0 && osdBtns[osdCol].classList.contains('hidden')) osdCol = ppCol;
+      paintOsdFocus();
+      showOsd();
+    },
+    onChoose: choose,
+    onStop: exit,
+    subtitleSearch: () => ({
+      server: session.server, item, mediaId: media && media.id,
+      audioLang: langOf(audioStream),
+      alive: () => alive && !ended,
+      onAdded: applyDownloadedSubtitle,
+    }),
+    setTiming: (streamId, ms) => subtitles.setOffset(streamId, ms),
+  });
   const upnext = h('div', 'upnext hidden', el);
   const guardEl = h('div', 'upnext hidden', el);
   const postplayPicker = new Picker(el);
@@ -203,16 +198,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let hlsBurnId = null; // subtitle id burned into the HLS session now playing
   let opening = false;  // an open() is in flight; openingBurn is what that URL burns
   let openingBurn = null;
-  let subLoad = 0;      // bumps when the subtitle fetch is no longer the one we want
-  let subAbort = null;
   let streamsPut = Promise.resolve();
+  let directSeek = null;
   let seekTarget = null;
   let seekCount = 0;
   let lastSeekAt = 0;
   let osdTimer = 0;
   let timelineTimer = 0;
-  let subTimer = 0;
-  let signTimer = 0;
   let lastText = 0;
   let upnextTimer = 0;
   let guard = '';          // 'sleep' | 'still' while a countdown card is up
@@ -221,10 +213,6 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let guardTimer = 0;
   let sleepClock = 0;
   let nextItem = null;
-  let cueTrack = null;
-  let cueTimer = 0;
-  let cueFor = null;
-  let subOff = 0;           // timing offset for the current external subtitle file
   let lastSub = null;       // what the green button turns back on
   let markers = [];         // intro / credits ranges from Plex
   let chapters = [];        // seek-bar ticks and the Chapters list
@@ -257,6 +245,15 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let following = false;
   let followTimer = 0;
 
+  const subtitles = createSubtitleRuntime({
+    time: () => started ? base + player.time() : null,
+    showText: text => setText(subsText, text),
+    showSigns: text => setText(signsText, text),
+    notify: toast,
+    onRefresh: applyRefreshedSubtitles,
+    onEmbeddedFailure: burnEmbeddedSubtitles,
+  });
+
   const player = createPlayer(stage, {
     onTime(ms) {
       if (!started) return;
@@ -269,28 +266,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     onBuffering(on) { buffering = on; toggleClass(spinner, 'on', on); if (link && link.report) link.report(); },
     onEnd() { finished(); },
     onError(msg) { failed(msg); },
-    onSubtitle(text, ms) {
-      // The TV can keep sending its default track's lines; only an embedded
-      // subtitle that's actually selected should show.
-      if (mode !== 'direct' || !isEmbeddedText(subStream)) return;
-      // Signs and dialogue come one line at a time and each keeps its own place.
-      const cue = cleanCue(text);
-      if (cue.top) {
-        clearTimeout(signTimer);
-        setText(signsText, cue.text);
-        if (ms > 0) signTimer = setTimeout(() => setText(signsText, ''), ms);
-      } else {
-        clearTimeout(subTimer);
-        setText(subsText, cue.text);
-        if (ms > 0) subTimer = setTimeout(() => setText(subsText, ''), ms);
-      }
-    },
+    onSubtitle: subtitles.onNativeCue,
   });
-
-  function showCue(cue) {
-    setText(subsText, cue.text);
-    setText(signsText, cue.top);
-  }
 
   // --- OSD --------------------------------------------------------------
 
@@ -343,7 +320,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function showOsd(sticky) {
-    if (playbackFailed() || panelPage) return;   // the error or options menu owns the screen
+    if (playbackFailed() || options.isOpen) return;   // the error or options menu owns the screen
     toggleClass(el, 'osd-on', true);
     paintReadout(seekTarget != null ? seekTarget : position, true);
     clearTimeout(osdTimer);
@@ -359,10 +336,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     seekTarget = null;
     toggleClass(el, 'seeking', false);
     toggleClass(spinner, 'on', false);
-    stopSubtitleFetch();
-    showCue(NO_CUE);
-    cancelSubtitleSearch('hide');   // its answer must not reopen a picker over the error
-    closePanel(false);
+    subtitles.reset();
+    options.close(false);
     activeMarker = null;
     toggleClass(skipBtn, 'hidden', true);
     toggleClass(el, 'has-skip', false);
@@ -378,7 +353,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function paintOsdFocus() {
-    osdBtns.forEach((b, i) => toggleClass(b, 'focus', !panelPage && i === osdCol));
+    osdBtns.forEach((b, i) => toggleClass(b, 'focus', !options.isOpen && i === osdCol));
     toggleClass(skipBtn, 'idle', osdCol >= 0);
     paintLobbyHint();
   }
@@ -671,6 +646,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     const server = session.server;
     // The player is closed once playback ends; nothing may reopen it behind Up Next.
     if (!alive || ended || !server || !part) return;
+    directSeek = null;
+    subtitles.reset({ keepTrack: true });
     const jellyfin = typeof server.prepareTranscode === 'function';
     // Captured now: a later track change must compare against this URL, not the new pick.
     const burnId = mode === 'direct' ? null : burnSubtitleId(subStream, burnText);
@@ -734,13 +711,16 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       if (atMs > 0) await player.seek(atMs);
     }
     if (openIsStale(alive, gen, openGen)) return;
-    syncSidecar();
+    syncSubtitles(true);
     player.play();
     // Some TVs switch to the file's default subtitle once playback starts:
     // select ours again a moment later.
     if (mode === 'direct' && isEmbeddedText(subStream)) {
       const want = subStream;
-      setTimeout(() => { if (alive && mode === 'direct' && subStream === want) applyTracks(); }, 1200);
+      setTimeout(() => {
+        if (!openIsStale(alive, gen, openGen) && started && !playbackFailed()
+          && mode === 'direct' && subStream === want) applyTracks();
+      }, 1200);
     }
     paused = false;
     started = true;
@@ -782,7 +762,6 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       if (idx != null) player.selectText(idx);
     } else {
       player.selectText(null);
-      showCue(NO_CUE);
     }
   }
 
@@ -797,137 +776,34 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return picked.index;
   }
 
-  const refreshedFor = {};
-  async function reloadSubtitlesAfterRefresh(old) {
-    const server = session.server;
-    await server.refresh(item.ratingKey);
-    await new Promise(r => setTimeout(r, 6000)); // give Plex a moment to re-read the folder
-    if (!alive || ended || subStream !== old) return;
-    try {
-      server.invalidate();
-      const fresh = await server.metadata(item.ratingKey);
-      const freshMedia = fresh && fresh.Media && (fresh.Media.find(m => m.id === media.id) || fresh.Media[0]);
-      const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
-      if (!freshPart || !alive || ended || subStream !== old) return;
-      part.Stream = freshPart.Stream; // same file, updated subtitle list
-      const jf = !!(fresh && fresh.jellyfin);
-      audioStream = remapStream(streamsOf(part, 2), audioStream, { jellyfin: jf }) || streamsOf(part, 2)[0] || audioStream;
-      const pick = replacementSub(streamsOf(part, 3), old);
-      if (!pick) { toast('The ' + (old.language || 'selected') + ' subtitles are gone from the server'); return; }
-      subStream = pick;
-      cueFor = null;
-      if (mode === 'direct') applyTracks();
-      syncSidecar();
-      showPlayback(mode === 'direct' ? null : lastDecision);
-    } catch (e) {
-      toast('Couldn\'t reload the subtitles (' + e.message + ')');
-    }
+  function applyRefreshedSubtitles(old, fresh) {
+    const freshMedia = fresh && fresh.Media && (fresh.Media.find(m => m.id === media.id) || fresh.Media[0]);
+    const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
+    if (!freshPart) return;
+    part.Stream = freshPart.Stream; // same file, updated subtitle list
+    const jf = !!fresh.jellyfin;
+    audioStream = remapStream(streamsOf(part, 2), audioStream, { jellyfin: jf }) || streamsOf(part, 2)[0] || audioStream;
+    const pick = replacementSub(streamsOf(part, 3), old);
+    if (!pick) { toast('The ' + (old.language || 'selected') + ' subtitles are gone from the server'); return; }
+    subStream = pick;
+    subtitles.reset();
+    if (mode === 'direct') applyTracks();
+    syncSubtitles();
+    showPlayback(mode === 'direct' ? null : lastDecision);
   }
 
-  function subBodyOk(text) {
-    const t = String(text || '').replace(/^\uFEFF/, '').trim();
-    if (!t || t.charAt(0) === '<' || t.charAt(0) === '{' || t.indexOf('#EXTM3U') === 0) return false;
-    return /-->/.test(t) || /\[Script Info\]/.test(t) || /Dialogue:/.test(t);
+  function burnEmbeddedSubtitles(stream) {
+    if (!alive || ended || mode !== 'hls' || subStream !== stream) return;
+    burnText = stream;
+    open(position).catch(e => failed(e.message));
   }
 
-  function stopSubtitleFetch() {
-    subLoad++;
-    if (subAbort) { subAbort.abort(); subAbort = null; }
-    cueTrack = null;
-    cueFor = null;
-    clearInterval(cueTimer);
-  }
-
-  // Start/stop drawing a text subtitle for the current selection. An external
-  // file uses its own address. Text inside the file, while the video is being
-  // converted for another reason, is read from Plex and drawn the same way.
-  function syncSidecar() {
-    const server = session.server;
-    const drawEmbedded = mode === 'hls' && isEmbeddedText(subStream) && burnText !== subStream
-      && server && typeof server.embeddedTextUrls === 'function';
-    if (!isSidecarText(subStream) && !drawEmbedded) {
-      stopSubtitleFetch();
-      if (!isEmbeddedText(subStream) || burnText === subStream) showCue(NO_CUE);
-      return;
-    }
-    if (cueFor === subStream) return;
-    const loadId = ++subLoad;
-    if (subAbort) { subAbort.abort(); subAbort = null; }
-    cueFor = subStream;
-    const stream = subStream;
-    cueTrack = null;
-    showCue(NO_CUE);
-    subOff = subOffset(stream.id);
-    if (!server) return;
-    const urls = isSidecarText(stream)
-      ? [server.url(stream.key, { encoding: 'utf-8' })]
-      : server.embeddedTextUrls(item, stream, mediaIdx);
-    const current = () => loadId === subLoad && cueFor === stream && alive;
-    const loadAt = (i, lastErr) => {
-      if (!current()) return;
-      if (i >= urls.length) {
-        const e = lastErr || new Error('empty');
-        if (drawEmbedded && isEmbeddedText(stream)) {
-          warn('embedded subtitle fetch failed', e.message);
-          const burnIn = async () => {
-            if (!current() || mode !== 'hls' || ended) return;
-            burnText = stream;
-            open(position).catch(err => { if (current()) failed(err.message); });
-          };
-          toast('Couldn\'t read the subtitles, so they\'re being burned in');
-          burnIn();
-          return;
-        }
-        warn('subtitle fetch failed', e.message);
-        if ((e.status === 404 || e.status === 400 || e.status === 500) && !refreshedFor[stream.id]) {
-          // The file moved (Bazarr often replaces subtitles after a download):
-          // have Plex re-read the title, then pick the same language again.
-          refreshedFor[stream.id] = true;
-          toast('Subtitle file changed on the server, reloading it…');
-          reloadSubtitlesAfterRefresh(stream);
-        } else {
-          toast('Couldn\'t load the subtitles (' + e.message + ')');
-        }
-        return;
-      }
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      subAbort = ctrl;
-      const subWait = ctrl ? setTimeout(() => ctrl.abort(), 15000) : 0;
-      fetch(urls[i], { signal: ctrl ? ctrl.signal : undefined })
-        .then(r => {
-          if (!r.ok) { const err = new Error('Plex answered ' + r.status); err.status = r.status; throw err; }
-          const type = r.headers && r.headers.get && r.headers.get('content-type');
-          return r.text().then(text => ({ text, type }));
-        })
-        .then(({ text, type }) => {
-          if (!current()) return;
-          if (!subBodyOk(text)) { loadAt(i + 1, new Error('unreadable')); return; }
-          const cues = parseSubtitles(text, stream.codec, type);
-          if (!current()) return;
-          // An external file that parses as nothing is empty, not a reason to
-          // try another address. Embedded text still falls through to the next
-          // address, then to burn-in.
-          if (!cues.length && !(isSidecarText(stream) && i === urls.length - 1)) {
-            loadAt(i + 1, new Error('empty'));
-            return;
-          }
-          cueTrack = new CueTrack(cues);
-          log('subtitles loaded', stream.displayTitle, cues.length + ' cues');
-          if (!cues.length) toast('These subtitles are empty or unreadable');
-        })
-        .catch(e => {
-          if (!current()) return;
-          if (e && e.name === 'AbortError') e = new Error('The server didn\'t answer in time');
-          loadAt(i + 1, e);
-        })
-        .finally(() => clearTimeout(subWait));
-    };
-    loadAt(0);
-    clearInterval(cueTimer);
-    cueTimer = setInterval(() => {
-      // Positive offset = show each line later, so look up an earlier time.
-      if (loadId === subLoad && cueTrack && started) showCue(cueTrack.at(base + player.time() - subOff));
-    }, 120);
+  function syncSubtitles(atOpen = false) {
+    if (!alive || ended || directSeek || playbackFailed() || (!started && !atOpen)) return;
+    subtitles.select({
+      server: session.server, item, mediaIndex: mediaIdx, stream: subStream,
+      mode, burned: burnText === subStream,
+    });
   }
 
   // Plex stores the selected streams on the part. A transcode that burns has
@@ -1010,7 +886,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function failed(msg) {
-    if (!alive) return;
+    if (!alive || ended) return;
     if (mode === 'direct' && forceDirect() && !quality.kbps) {
       error('direct play failed (forced)', msg);
       showFailure('The TV couldn\'t play this file directly (' + msg + '). Turn off Force direct play in Settings to let your server convert it.');
@@ -1079,6 +955,20 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     showOsd(true);
   }
 
+  async function seekDirect(ms) {
+    const seek = {};
+    directSeek = seek;
+    subtitles.reset({ keepTrack: true });
+    try {
+      await player.seek(ms);
+    } finally {
+      if (directSeek === seek) {
+        directSeek = null;
+        syncSubtitles();
+      }
+    }
+  }
+
   async function commitSeek() {
     if (seekTarget == null || ended) return;   // after the end, Up next owns OK
     const target = seekTarget;
@@ -1094,7 +984,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       if (!alive) return;
       if (mode === 'direct') {
         toggleClass(spinner, 'on', true);
-        await player.seek(target);
+        await seekDirect(target);
         if (!alive) return;
         toggleClass(spinner, 'on', false);
         if (paused && !link) togglePause();
@@ -1217,7 +1107,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       position = Math.max(0, r.positionMs);
       renderProgress(position);
       if (mode === 'direct') {
-        await player.seek(position);
+        await seekDirect(position);
       } else {
         // open() starts playing: remember whether we should still be paused.
         const stayPaused = r.paused != null ? r.paused : paused;
@@ -1234,34 +1124,6 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   // --- Playback options -------------------------------------------------
 
-  const PANEL_CATEGORIES = ['Audio', 'Subtitles', 'Quality', 'Chapters', 'Episodes', 'Sleep'];
-  const PANEL_ICONS = [icons.audio, icons.subtitles, icons.quality, icons.bookmark, icons.film, icons.sleep];
-  let panelPage = null; // 'categories', 'direct' from a pill, or 'choices' from the category list
-  let panelOpener = -1;
-  let panelCol = 0;
-  let panelIndex = [];
-  let panelLists = [];
-  let panelCats = [];
-  let visibleList = null;
-  let rowOffsets = [];
-  let listHeight = 0;
-  let listShift = 0;
-  let headingIcon = '';
-  let adjusting = false;
-  let subSearch = null;
-
-  // Present the subtitle search steps in the same list as playback choices.
-  const subPicker = {
-    get isOpen() { return !!subSearch; },
-    onClose: null,
-    open(title, rows, onPick, onClose) {
-      subSearch = { title, rows, onPick, index: Math.max(0, rows.findIndex(r => r.on)) };
-      this.onClose = onClose;
-      renderPanel();
-    },
-    close() { subSearch = null; renderPanel(); },
-  };
-
   // With more than one version, the Quality list starts with them; the
   // conversions listed under them apply to the version playing.
   function versionOptions() {
@@ -1270,65 +1132,38 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return versionRows(medias).map((r, i) => ({ label: r.label, detail: r.detail, version: i, on: i === mediaIdx }));
   }
 
-  function openPanel(col) {
-    const audios = streamsOf(part, 2);
-    const texts = streamsOf(part, 3);
-    panelLists = [
-      audios.map(s => ({ label: audioLabel(s), stream: s, on: s === audioStream })),
-      [{ label: 'Off', stream: null, on: !subStream }].concat(texts.map(s => ({
-        label: subtitleLabel(s) + (subtitleForcesConversion(s, {
-          quality, media, audio: audioStream, forced: forceDirect(), refused: directRefused(part.id),
-        }) ? ' · converts' : ''),
-        stream: s, on: s === subStream,
-      }))),
-      versionOptions().concat(qualitiesFor(media).map(q => ({ label: q.label, quality: q, on: q === quality }))),
-    ];
-    const eps = [];
-    if (neighbors.prev) eps.push({ label: 'Previous  ·  ' + episodeLabel(neighbors.prev) + '  ' + neighbors.prev.title, episode: neighbors.prev });
-    if (neighbors.next) eps.push({ label: 'Next  ·  ' + episodeLabel(neighbors.next) + '  ' + neighbors.next.title, episode: neighbors.next });
-    const cur = chapterIndex(chapters, position);
-    panelLists.push(chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })));
-    // Watching together, these would leave the group. The Next control is group-aware.
-    panelLists.push(together ? [] : eps);
-    const curSleep = sleepMode();
-    panelLists.push(sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })));
-    // External subtitle files are drawn by us, so their timing can be nudged.
-    if (isSidecarText(subStream)) panelLists[1].push({ offset: true, label: timingLabel() });
-    panelLists[1].push({ label: 'Search subtitles…', search: true });
-    panelIndex = panelLists.map(l => Math.max(0, l.findIndex(x => x.on)));
-    panelCats = PANEL_CATEGORIES.map((label, category) => {
-      const rows = panelLists[category];
-      const isVersion = category === 2 && rows.some(opt => opt.version != null);
-      const chosen = rows.find(opt => opt.on);
-      let detail = chosen ? chosen.label : '';
-      if (isVersion && quality.kbps) detail += ' · ' + quality.label;
-      if (category === 4) detail = episodeLabel(item);
-      return { label: isVersion ? 'Quality / Version' : label, detail, category };
-    }).filter(row => panelLists[row.category].length);
-    const direct = panelCats.some(row => row.category === col);
-    panelCol = direct ? col : panelCats[0].category;
-    panelOpener = osdCol;
-    panelPage = direct ? 'direct' : 'categories';
-    adjusting = false;
-    toggleClass(el, 'options-open', true);
-    panel.setAttribute('aria-hidden', 'false');
-    hideOsd();
-    renderPanel();
-  }
+  function openOptions(category) {
+    const audios = streamsOf(part, 2).map(s => ({ label: audioLabel(s), stream: s, on: s === audioStream }));
+    const texts = [{ label: 'Off', stream: null, on: !subStream }].concat(streamsOf(part, 3).map(s => ({
+      label: subtitleLabel(s) + (subtitleForcesConversion(s, {
+        quality, media, audio: audioStream, forced: forceDirect(), refused: directRefused(part.id),
+      }) ? ' · converts' : ''),
+      stream: s, on: s === subStream,
+    })));
+    if (isSidecarText(subStream)) texts.push({ streamId: subStream.id, offset: subOffset(subStream.id) });
+    texts.push({ label: 'Search subtitles…', search: true });
 
-  function closePanel(restore = true) {
-    if (!panelPage) return;
-    panelPage = null;
-    visibleList = null;
-    subSearch = null;
-    adjusting = false;
-    toggleClass(el, 'options-open', false);
-    panel.setAttribute('aria-hidden', 'true');
-    if (!restore) return;
-    osdCol = panelOpener;
-    if (osdCol >= 0 && osdBtns[osdCol].classList.contains('hidden')) osdCol = ppCol;
-    paintOsdFocus();
-    showOsd();
+    const versions = versionOptions();
+    const qualities = versions.concat(qualitiesFor(media).map(q => ({ label: q.label, quality: q, on: q === quality })));
+    const currentVersion = versions.find(row => row.on);
+    const qualityDetail = currentVersion && quality.kbps
+      ? currentVersion.label + ' · ' + quality.label : undefined;
+    const eps = [];
+    // Watching together, these would leave the group. The Next control is group-aware.
+    if (!together) {
+      if (neighbors.prev) eps.push({ label: 'Previous  ·  ' + episodeLabel(neighbors.prev) + '  ' + neighbors.prev.title, episode: neighbors.prev });
+      if (neighbors.next) eps.push({ label: 'Next  ·  ' + episodeLabel(neighbors.next) + '  ' + neighbors.next.title, episode: neighbors.next });
+    }
+    const cur = chapterIndex(chapters, position);
+    const curSleep = sleepMode();
+    options.open([
+      { id: 'audio', label: 'Audio', rows: audios },
+      { id: 'subtitles', label: 'Subtitles', rows: texts },
+      { id: 'quality', label: versions.length ? 'Quality / Version' : 'Quality', detail: qualityDetail, rows: qualities },
+      { id: 'chapters', label: 'Chapters', rows: chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })) },
+      { id: 'episodes', label: 'Episodes', detail: episodeLabel(item), rows: eps },
+      { id: 'sleep', label: 'Sleep', rows: sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })) },
+    ], category, osdCol);
   }
 
   function openOsdCol(col) {
@@ -1340,63 +1175,14 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       toast(link ? 'Already watching together' : 'Watch together starts from the title page');
       return;
     }
-    if (btn === ppBtn || btn === morePill) { openPanel(); return; }
-    openPanel(btn === audioPill ? 0 : btn === subPill ? 1 : btn === qualPill ? 2 : 3);
+    if (btn === ppBtn || btn === morePill) { openOptions(); return; }
+    openOptions(btn === audioPill ? 'audio' : btn === subPill ? 'subtitles' : btn === qualPill ? 'quality' : 'chapters');
   }
 
-  function renderPanel() {
-    if (!panelPage) return;
-    const categories = panelPage === 'categories';
-    const categoryIndex = panelCats.findIndex(row => row.category === panelCol);
-    const list = categories ? panelCats : subSearch ? subSearch.rows : panelLists[panelCol];
-    const index = categories ? categoryIndex : subSearch ? subSearch.index : panelIndex[panelCol];
-    const icon = categories ? icons.quality : PANEL_ICONS[panelCol];
-    if (headingIcon !== icon) {
-      panelIcon.innerHTML = icon;
-      headingIcon = icon;
-    }
-    setText(panelHead, categories ? 'Options' : subSearch ? subSearch.title : panelCats[categoryIndex].label);
-    toggleClass(panel, 'opts-categories', categories);
-
-    // Measure the list once per view. Recycle the visible rows as focus moves.
-    if (list !== visibleList) {
-      visibleList = list;
-      rowOffsets = [0];
-      list.forEach(opt => {
-        const height = !categories && opt.detail ? OPTION_DETAIL_ROW_H : OPTION_ROW_H;
-        rowOffsets.push(rowOffsets[rowOffsets.length - 1] + height + OPTION_ROW_GAP);
-      });
-      listHeight = Math.min(OPTION_LIST_MAX_H, rowOffsets[list.length] - OPTION_ROW_GAP);
-      panelClip.style.height = listHeight + 'px';
-      listShift = 0;
-    }
-    const end = rowOffsets[index + 1] - OPTION_ROW_GAP;
-    listShift = Math.min(rowOffsets[index], Math.max(listShift, end - listHeight));
-    setText(panelCount, rowOffsets[list.length] - OPTION_ROW_GAP > listHeight ? (index + 1) + ' / ' + list.length : '');
-    let first = index;
-    while (first > 0 && rowOffsets[first] > listShift) first--;
-    panelRows.forEach((row, i) => {
-      const at = first + i;
-      const opt = list[at];
-      const visible = opt && rowOffsets[at] < listShift + listHeight &&
-        rowOffsets[at + 1] - OPTION_ROW_GAP > listShift;
-      toggleClass(row.el, 'hidden', !visible);
-      toggleClass(row.el, 'focus', visible && at === index);
-      if (!visible) return;
-      setTransform(row.el, 'translateY(' + (rowOffsets[at] - listShift) + 'px)');
-      setText(row.label, opt.label);
-      setText(row.detail, opt.detail || '');
-      toggleClass(row.el, 'two-line', !categories && !!opt.detail);
-      toggleClass(row.el, 'on', !!opt.on);
-      toggleClass(row.el, 'adjusting', adjusting && at === index);
-    });
-  }
-
-  async function choose(col, opt) {
-    const server = session.server;
+  async function choose(category, opt) {
     if (opt.sleep != null) {
       const picked = setSleep(opt.sleep, Date.now());
-      closePanel();
+      options.close();
       relabelSkip();   // "Next episode" depends on sleeping at the end
       toast(picked === 'off' ? 'Sleep off' : 'Sleep: ' + opt.label);
       return;
@@ -1405,7 +1191,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     // Chapter starts are milliseconds. 0 is a real chapter, so this is != null.
     // CH and prev/next already toggle subtitles and change episode.
     if (opt.chapter != null) {
-      closePanel();
+      options.close();
       if (!started) return;
       seekTarget = opt.chapter;
       toast(opt.label);
@@ -1413,64 +1199,48 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       commitSeek();
       return;
     }
-    if (col === 2 && opt.version != null) {
-      closePanel();
+    if (category === 'quality' && opt.version != null) {
+      options.close();
       if (opt.version !== mediaIdx) switchVersion(opt.version);
       return;
     }
-    if (col === 2) {
-      closePanel();
+    if (category === 'quality') {
+      options.close();
       if (opt.quality === quality) return;
-      cancelSubtitleSearch('replaced');
       quality = opt.quality;
       requestedQuality = quality.id;
       mode = decideMode();
       triedFallback = false;
-      stopSubtitleFetch();
+      subtitles.reset();
       await open(position).catch(e => failed(e.message));
       return;
     }
-    if (opt.search) {
-      const audio = audioStream;
-      openSubtitleSearch({
-        picker: subPicker, server, item, mediaId: media && media.id,
-        audioLang: lang.ofStream(audio),
-        alive: () => alive && !ended,
-        onCancel: renderPanel,
-        onAdded: found => applyDownloadedSubtitle(found),
-      });
-      return;
-    }
-    cancelSubtitleSearch('replaced');
-    if (col === 0) audioStream = opt.stream;
+    if (category === 'audio') audioStream = opt.stream;
     else {
-      if (opt.stream !== subStream) {
-        stopSubtitleFetch();
-        showCue(NO_CUE);
-      }
+      if (opt.stream !== subStream) subtitles.reset();
       burnText = null;
       subStream = opt.stream;
     }
     // Remember the language for the rest of this show.
-    if (col === 0) rememberShowTracks(showKeyOf(item), { audio: langOf(audioStream) });
+    if (category === 'audio') rememberShowTracks(showKeyOf(item), { audio: langOf(audioStream) });
     else rememberShowTracks(showKeyOf(item), { sub: subStream ? langOf(subStream) : null, subForced: !!(subStream && subStream.forced) });
     rememberStreams();
-    closePanel();
+    options.close();
     const wanted = decideMode();
     const nextBurn = burnSubtitleId(subStream, burnText);
     const sessionBurn = opening ? openingBurn : hlsBurnId;
     if (wanted === 'direct' && mode === 'direct') {
       applyTracks();
-      syncSidecar();
+      syncSubtitles();
       showPlayback(null);
-    } else if (mode === 'hls' && wanted === 'hls' && col === 1 && hlsSessionKeeps(sessionBurn, nextBurn)) {
+    } else if (mode === 'hls' && wanted === 'hls' && category === 'subtitles' && hlsSessionKeeps(sessionBurn, nextBurn)) {
       // Two drawn tracks, or the same burned one: the session already matches.
-      syncSidecar();
+      syncSubtitles();
       showPlayback(lastDecision);
     } else {
       mode = wanted;
       triedFallback = false;
-      stopSubtitleFetch();
+      subtitles.reset();
       await open(position).catch(e => failed(e.message));
     }
   }
@@ -1483,7 +1253,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (subStream) lastSub = subStream;
     const next = nextSubtitle(texts, subStream, lastSub);
     toast(next ? 'Subtitles: ' + subtitleLabel(next) : 'Subtitles off');
-    choose(1, { stream: next });
+    choose('subtitles', { stream: next });
   }
 
   async function applyDownloadedSubtitle(found) {
@@ -1501,59 +1271,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     media = freshMedia;
     part = freshPart;
     audioStream = audio || streamsOf(freshPart, 2)[0] || null;
-    cueFor = null;
-    await choose(1, { stream: live });
-  }
-
-  function timingLabel() {
-    return 'Timing · ' + offsetLabel(subOff);
-  }
-
-  function panelKey(action) {
-    if (action === 'stop') { exit(); return true; }
-    if (subSearch) {
-      if (action === 'back' || action === 'left') {
-        const cancel = subPicker.onClose;
-        if (cancel) cancel();
-      } else if (action === 'enter') {
-        const opt = subSearch.rows[subSearch.index];
-        if (opt) subSearch.onPick(opt.value);
-      } else {
-        const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
-        subSearch.index = Math.max(0, Math.min(subSearch.rows.length - 1, subSearch.index + dir));
-        renderPanel();
-      }
-      return true;
-    }
-    if (adjusting) {
-      if (action === 'back' || action === 'enter') adjusting = false;
-      if (action === 'left' || action === 'right') {
-        const step = action === 'right' ? SUB_OFFSET_STEP : -SUB_OFFSET_STEP;
-        subOff = Math.max(-SUB_OFFSET_MAX, Math.min(SUB_OFFSET_MAX, subOff + step));
-        setSubOffset(subStream.id, subOff);
-        panelLists[panelCol][panelIndex[panelCol]].label = timingLabel();
-      }
-    } else if (panelPage === 'categories') {
-      if (action === 'back') { closePanel(); return true; }
-      const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
-      const at = panelCats.findIndex(row => row.category === panelCol);
-      panelCol = panelCats[Math.max(0, Math.min(panelCats.length - 1, at + dir))].category;
-      if (action === 'right' || action === 'enter') panelPage = 'choices';
-    } else if (action === 'back') {
-      if (panelPage === 'direct') { closePanel(); return true; }
-      panelPage = 'categories';
-    } else if (action === 'left') {
-      panelPage = 'categories';
-    } else if (action === 'enter') {
-      const opt = panelLists[panelCol][panelIndex[panelCol]];
-      if (opt.offset) adjusting = true;
-      else { choose(panelCol, opt); return true; }
-    } else {
-      const dir = action === 'down' ? 1 : action === 'up' ? -1 : 0;
-      panelIndex[panelCol] = Math.max(0, Math.min(panelLists[panelCol].length - 1, panelIndex[panelCol] + dir));
-    }
-    renderPanel();
-    return true;
+    subtitles.reset();
+    await choose('subtitles', { stream: live });
   }
 
   // --- Ending -----------------------------------------------------------
@@ -1673,11 +1392,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!alive || ended) return;
     ended = true;
     openGen++;            // an open() still waiting on the server is now stale
-    cancelSubtitleSearch('hide');
-    stopSubtitleFetch();
+    subtitles.reset();
     position = duration;
     activeMarker = null;
-    showCue(NO_CUE);
     toggleClass(skipBtn, 'hidden', true);
     toggleClass(el, 'has-skip', false);
     report('stopped');
@@ -1686,7 +1403,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     // Nothing from playback may still look focused over Up next or the picks.
     seekTarget = null;
     toggleClass(el, 'seeking', false);
-    closePanel(false);
+    options.close(false);
     player.close();
     if (link && together && together.syncplay) {
       // A local up-next or "Still watching?" would leave the group behind.
@@ -1749,14 +1466,13 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     clearInterval(upnextTimer);
     clearInterval(guardTimer);
     upnext.classList.add('hidden');
-    closePanel(false);
+    options.close(false);
     // The card takes every key: nothing behind it may still look focused.
     if (seekTarget != null) {   // a pending seek would bring the OSD back over the card
       seekTarget = null;
       toggleClass(el, 'seeking', false);
       renderProgress(position);
     }
-    cancelSubtitleSearch('hide');
     if (postplayPicker.isOpen) postplayPicker.close();
     hideOsd();
     toggleClass(el, 'guarded', true);
@@ -1888,8 +1604,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   function teardown() {
     if (!alive) return;
     alive = false;
-    cancelSubtitleSearch('hide');
-    stopSubtitleFetch();
+    options.close(false);
+    subtitles.reset();
     // What was playing last (after any up-next episodes): the show's page goes back to it.
     if (item && item.type === 'episode') {
       session.lastPlayed = {
@@ -1898,13 +1614,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       };
     }
     if (started && position < duration) report('stopped');
-    [osdTimer, subTimer, signTimer, toastTimer].forEach(clearTimeout);
+    [osdTimer, toastTimer].forEach(clearTimeout);
     dropThumbs();
     clearInterval(timelineTimer);
     clearInterval(upnextTimer);
     clearInterval(guardTimer);
     clearInterval(sleepClock);
-    clearInterval(cueTimer);
     clearInterval(clockTimer);
     clearTimeout(followTimer);
     player.setRate(1);
@@ -1964,7 +1679,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         else if (postplayPicker.isOpen && (action === 'up' || action === 'down' || action === 'enter')) postplayPicker.onKey(action);
         return true;
       }
-      if (panelPage) return panelKey(action);
+      if (options.isOpen) return options.onKey(action);
       switch (action) {
         case 'enter':
           if (seekTarget != null) commitSeek();
