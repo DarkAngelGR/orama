@@ -418,7 +418,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     // follow it, never edit the previous episode's file.
     const want = t && t.ratingKey || null;
     const have = choice ? choice.key : choiceWant;
-    if (loadedOnce && !autoStart && want !== have) {
+    if (shownNow && loadedOnce && !autoStart && want !== have) {
       if (choice) {
         cancelSubtitleSearch('replaced');
         if (trackPickerOpen()) picker.close();
@@ -1330,11 +1330,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         if (opened) return;
         // The player may fail to open or be canceled. Populate the card if
         // this title remains visible, including after a Back during loading.
-        if (!alive || gen !== viewGen || !shownNow) return;
+        if (!alive || gen !== viewGen) return;
       }
-      prepareChoice(true).catch(e => error('play options failed', e));
+      if (shownNow) prepareChoice(true).catch(e => error('play options failed', e));
     } catch (e) {
       if (!alive || gen !== viewGen) return;
+      autoStart = '';
       if (shownNow) art.set(session.server, item);
       if (resolvingFirstEpisode) {
         resolvingFirstEpisode = false;
