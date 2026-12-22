@@ -237,6 +237,31 @@ async function shoot(page, base) {
   await pressKey('ArrowDown');
   if (await page.locator(detail + ' .ep-season.focus').count()) await pressKey('ArrowRight');
   await capture('8-show-episodes', detail, '.ep-ring.on', '.ep-list');
+
+  // The source build can delay the player's first import by its known path.
+  // Canceled autoplay should still fill the title's playback card.
+  if (existsSync(path.resolve(ROOT, process.env.ORAMA_APP || 'app', 'js/screens/player.js'))) {
+    await pressKey('Escape');
+    await page.waitForSelector(lib + ' .grid .ring.on');
+    let resumePlayer;
+    const playerGate = new Promise(resolve => { resumePlayer = resolve; });
+    await page.route('**/js/screens/player.js', async route => {
+      await playerGate;
+      await route.continue();
+    });
+    try {
+      const playerRequest = page.waitForRequest('**/js/screens/player.js');
+      await pressKey('Space');
+      await playerRequest;
+      await page.waitForSelector(detail + ' .detail-buttons .primary.focus');
+      await pressKey('Escape');
+      resumePlayer();
+      await page.waitForSelector(detail + ' .play-card-row.can');
+      if (await page.locator('.screen.player').count()) throw new Error('Canceled autoplay opened the player');
+    } finally {
+      resumePlayer();
+    }
+  }
   return shots;
 }
 
