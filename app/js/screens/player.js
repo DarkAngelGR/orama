@@ -802,7 +802,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!alive || ended || directSeek || playbackFailed() || (!started && !atOpen)) return;
     subtitles.select({
       server: session.server, item, mediaIndex: mediaIdx, stream: subStream,
-      mode, burned: burnText === subStream,
+      mode, burned: mode === 'hls' && burnText === subStream,
     });
   }
 

@@ -61,10 +61,12 @@ const optionsOpen = screen => byClass(screen, '.options-menu').attributes.get('a
 
 async function playback(t, {
   audio = true, subtitles = false, episode = false, chapters = 0, versions = false, holdSeek = false,
+  embedded = false, quality,
 } = {}) {
   const stream = [];
   if (audio) stream.push({ streamType: 2, id: 1, codec: 'aac', displayTitle: 'English Stereo' });
   if (subtitles) stream.push({ streamType: 3, id: 2, codec: 'srt', displayTitle: 'English', key: '/sub.srt' });
+  if (embedded) stream.push({ streamType: 3, id: 2, index: 0, codec: 'srt', displayTitle: 'English' });
   const file = {
     id: 'm1', height: 1080, bitrate: 24000, videoCodec: 'h264', container: 'mp4',
     Part: [{ id: 'p1', key: '/p1.mp4', Stream: stream }],
@@ -84,6 +86,15 @@ async function playback(t, {
     searchSubtitles: async () => [],
     downloadSubtitle: async () => {},
   };
+  const conversions = [];
+  if (embedded) {
+    session.server.embeddedTextUrls = () => [];
+    session.server.prepareTranscode = async (_, options) => {
+      conversions.push(options.subtitleStreamID);
+      return { url: '/test.m3u8' };
+    };
+    session.server.stopTranscode = noop;
+  }
   let listener;
   const seeks = [];
   let finishSeek;
@@ -98,12 +109,12 @@ async function playback(t, {
     },
     getCurrentTime: () => 0,
   } };
-  const screen = PlayerScreen(item, { subtitleStreamID: subtitles ? 2 : undefined });
+  const screen = PlayerScreen(item, { subtitleStreamID: subtitles || embedded ? 2 : undefined, quality });
   t.after(() => { screen.destroy(); session.server = null; storage.clear(); });
   screen.onShow();
   await settle();
   assert.equal(byClass(screen, '.player-error').classList.contains('hidden'), true);
-  return { screen, listener, seeks, completeSeek: () => finishSeek() };
+  return { screen, get listener() { return listener; }, seeks, conversions, completeSeek: () => finishSeek() };
 }
 
 test('More and Down from Play show all available categories and restore their invoking control', async t => {
@@ -199,4 +210,22 @@ test('a direct seek cancels a pending subtitle read and restarts it once the see
   await settle();
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(fetch.mock.calls[1].arguments[1].signal.aborted, false);
+});
+
+test('Original renders native subtitles again after an HLS burn fallback', async t => {
+  const playbackState = await playback(t, { embedded: true, quality: '1080p-20' });
+  const { screen, conversions } = playbackState;
+  assert.deepEqual(conversions, [undefined, 2]);
+  const text = byClass(screen, '.subs-text');
+  playbackState.listener.onsubtitlechange(0, 'Ignored from HLS');
+  assert.equal(text.textContent, '');
+
+  keys(screen, 'down', 'right', 'right', 'right', 'enter', 'up');
+  assert.equal(rowLabel(focused(screen)), 'Original');
+  keys(screen, 'enter');
+  await settle();
+  assert.equal(byClass(screen, '.osd-play-mode').textContent, 'Direct Play');
+  playbackState.listener.onsubtitlechange(0, 'Native dialogue');
+  assert.equal(text.textContent, 'Native dialogue');
+  assert.deepEqual(conversions, [undefined, 2]);
 });
