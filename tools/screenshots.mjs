@@ -243,12 +243,11 @@ async function shoot(page, base) {
   if (existsSync(path.resolve(ROOT, process.env.ORAMA_APP || 'app', 'js/screens/player.js'))) {
     await pressKey('Escape');
     await page.waitForSelector(lib + ' .grid .ring.on');
-    let allowMetadataFailure;
-    const metadataGate = new Promise(resolve => { allowMetadataFailure = resolve; });
-    await page.route(/\/Users\/[^/]+\/Items\/es\d+s\d+e\d+(?:\?|$)/, async route => {
-      await metadataGate;
-      await route.fulfill({ status: 503, json: { error: 'Temporary episode metadata failure' } });
-    }, { times: 1 });
+    let episodeRequests = 0;
+    const countMetadata = request => {
+      if (/\/Users\/[^/]+\/Items\/es\d+s\d+e\d+$/.test(new URL(request.url()).pathname)) episodeRequests++;
+    };
+    page.on('request', countMetadata);
     let resumePlayer;
     const playerGate = new Promise(resolve => { resumePlayer = resolve; });
     await page.route('**/js/screens/player.js', async route => {
@@ -257,18 +256,16 @@ async function shoot(page, base) {
     });
     try {
       const playerRequest = page.waitForRequest('**/js/screens/player.js');
-      const metadataFailed = page.waitForEvent('console', { predicate: event => event.text().includes('play options failed') });
       await pressKey('Space');
       await playerRequest;
       await page.waitForSelector(detail + ' .detail-buttons .primary.focus');
       await pressKey('Escape');
-      allowMetadataFailure();
-      await metadataFailed;
+      if (episodeRequests) throw new Error('Autoplay fetched episode options before playback');
       resumePlayer();
       await page.waitForSelector(detail + ' .play-card-row.can');
       if (await page.locator('.screen.player').count()) throw new Error('Canceled autoplay opened the player');
     } finally {
-      allowMetadataFailure();
+      page.off('request', countMetadata);
       resumePlayer();
     }
   }

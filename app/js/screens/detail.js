@@ -93,6 +93,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   const picker = new Picker(el);
 
   let item = initial;
+  let autoStart = autoplay ? 'pending' : '';
   let buttons = [];
   let buttonIndex = 0;
   let moreRows = [];        // header actions that didn't fit, offered first in ⋯
@@ -417,7 +418,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     // follow it, never edit the previous episode's file.
     const want = t && t.ratingKey || null;
     const have = choice ? choice.key : choiceWant;
-    if (loadedOnce && want !== have) {
+    if (loadedOnce && !autoStart && want !== have) {
       if (choice) {
         cancelSubtitleSearch('replaced');
         if (trackPickerOpen()) picker.close();
@@ -1321,10 +1322,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (!alive || gen !== viewGen) return;
       resolvingFirstEpisode = false;
       renderButtons();
-      if (autoplay) {
-        autoplay = false;
+      if (autoStart === 'pending') {
+        autoStart = 'opening';
         const t = target();
-        if (t && await play(t, t.viewOffset || 0)) return;
+        const opened = t && await play(t, t.viewOffset || 0);
+        autoStart = '';
+        if (opened) return;
         // The player may fail to open or be canceled. Populate the card if
         // this title remains visible, including after a Back during loading.
         if (!alive || gen !== viewGen || !shownNow) return;
