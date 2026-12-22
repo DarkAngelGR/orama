@@ -533,7 +533,7 @@ export function HomeScreen() {
       else openCatalog(item.request.item);
       return;
     }
-    if (item.upcoming) { openCatalogLookup({ title: item.title, year: item.year, kind: 'show', id: item.upcoming.tvdb }).catch(e => error('show lookup failed', e)); return; }
+    if (item.upcoming) { openCatalogLookup({ title: item.title, year: item.year, kind: 'show', id: item.upcoming.tvdb }); return; }
     if (item.arr) { openCatalog(item); return; }
     if (item.syncplay) { joinSyncGroup(item.syncplay); return; }
     if (item.together) {
@@ -548,12 +548,8 @@ export function HomeScreen() {
   }
 
   // A download's catalog page (details, Watchlist), found by title and year.
-  async function openDownload(d) {
-    try {
-      await openCatalogLookup({ title: d.title, year: d.year, kind: d.kind, id: d.kind === 'show' ? d.tvdb : d.tmdb });
-    } catch (e) {
-      error('download lookup failed', e);
-    }
+  function openDownload(d) {
+    openCatalogLookup({ title: d.title, year: d.year, kind: d.kind, id: d.kind === 'show' ? d.tvdb : d.tmdb });
   }
 
   function setHubs(hubs, fromCache) {

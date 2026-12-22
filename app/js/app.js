@@ -15,34 +15,23 @@ import { applySubtitleStyle, adoptAccountLanguages } from './player/subprefs.js'
 import * as motion from './ui/motion.js';
 import * as season from './ui/season.js';
 
+let startId = 0;
+
 function goHome() {
   router.reset(HomeScreen());
-}
-
-// "Who's watching?" first, when asked for in Settings (and not right after a
-// switch, which restarts the app as the new profile).
-function goHomeOrProfiles() {
-  // Plex Home, or a Jellyfin server with more than one public user.
-  const ask = store.get('askProfile') && !session.skipProfileOnce && (session.accountToken || isJellyfin());
-  if (ask) {
-    import('./screens/users.js').then(m => router.reset(m.UsersScreen({ onDone: goHome })), goHome);
-  } else {
-    goHome();
-  }
-  session.skipProfileOnce = false;
 }
 
 function goLogin() {
   router.reset(LoginScreen({ onDone: goHome }));
 }
 
-async function verify() {
+async function verify(id, onReconnect) {
   // Home already painted from cache; make sure the saved connection still works.
   // Same rule as reconnect: a profile or server switch that lands first is left alone.
   const token = session.token;
   const server = session.server;
   if (!server) return;
-  const same = () => session.token === token && session.server === server;
+  const same = () => id === startId && session.token === token && session.server === server;
   try {
     await server.get('/identity');
   } catch (e) {
@@ -53,8 +42,8 @@ async function verify() {
       // reconnect() installs a new server object, so compare against that one:
       // null means a profile or server switch got there first.
       const fresh = await reconnect();
-      if (!fresh || session.token !== token || session.server !== fresh) return;
-      goHome();
+      if (!fresh || id !== startId || session.token !== token || session.server !== fresh) return;
+      onReconnect();
     } catch (err) {
       if (!same()) return;
       if (err.status === 401) { signOut(); goLogin(); }
@@ -75,6 +64,7 @@ function fitWindow() {
 }
 
 function start() {
+  const id = ++startId;
   // A release build installed over a dev build must not inherit its LAN shortcut.
   if (!DEV && session.token === 'lan-dev') {
     signOut();
@@ -90,8 +80,18 @@ function start() {
   }
   if (session.token && session.server) {
     adoptAccountLanguages();
-    goHomeOrProfiles();
-    verify();
+    // Keep the profile choice in place if server verification reconnects.
+    let choosingProfile = store.get('askProfile') && !session.skipProfileOnce && (session.accountToken || isJellyfin());
+    session.skipProfileOnce = false;
+    if (choosingProfile) {
+      nav.openUsers(() => {
+        choosingProfile = false;
+        goHome();
+      });
+    } else {
+      goHome();
+    }
+    verify(id, () => { if (!choosingProfile) goHome(); });
   } else {
     goLogin();
   }
@@ -110,7 +110,10 @@ export function boot() {
   }
   motion.apply();
   season.apply();
-  onIdentity(adoptAccountLanguages);
+  onIdentity(() => {
+    router.cancelPending();
+    adoptAccountLanguages();
+  });
   router.init(document.getElementById('app'));
   initHud(() => (router.top() && router.top().name) || '');
   window.addEventListener('flexplex:restart', start);

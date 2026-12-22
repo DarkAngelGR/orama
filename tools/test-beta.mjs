@@ -74,6 +74,19 @@ test('Tizen Beta builds without .env and has its own manifest, icon, and title',
   assert.equal(config.VERSION, version);
 });
 
+test('plain module preload follows startup imports without loading lazy screens', () => {
+  const html = read('build/app-beta/index.html');
+  const preloads = [...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(preloads.filter(p => p.startsWith('js/screens/')).sort(), [
+    'js/screens/home.js', 'js/screens/login.js',
+  ]);
+  assert.ok(preloads.includes('js/main.js'));
+  assert.ok(preloads.includes('js/plex/jellyfin.js'));
+  assert.ok(!preloads.includes('js/platform/player.js'));
+  assert.equal(new Set(preloads).size, preloads.length);
+  assert.ok(preloads.every(p => existsSync(join(build, 'app-beta', p))));
+});
+
 test('webOS packages the new manifest and keeps the other edition and older packages', () => {
   const stable = 'build/Orama-' + version + '.ipk';
   const beta = 'build/Orama-Beta-' + version + '.ipk';

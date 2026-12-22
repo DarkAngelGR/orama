@@ -125,7 +125,7 @@ export function CatalogScreen(initial) {
   }
 
   function openInfo() {
-    router.pushAsync(() => import('./info.js').then(m => m.InfoScreen(item)));
+    router.open(() => import('./info.js').then(m => () => m.InfoScreen(item)));
   }
 
   async function addIt() {

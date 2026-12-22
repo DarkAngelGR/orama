@@ -970,7 +970,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (!items.length) return;
     const onSelect = it => {
       if (!it.lookup) { openItem(it); return; }
-      openCatalogLookup(it.lookup).catch(e => error('catalog lookup failed', e));
+      openCatalogLookup(it.lookup);
     };
     if (!coll) {
       const row = new Row({ title: c.title || 'Collection', kind: 'poster', caption: true, inset: PAGE_X, items, onSelect });
@@ -1341,7 +1341,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function openInfo() {
-    router.pushAsync(() => import('./info.js').then(m => m.InfoScreen(item)));
+    router.open(() => import('./info.js').then(m => () => m.InfoScreen(item)));
   }
 
   async function toggleWatched() {

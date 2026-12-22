@@ -12,11 +12,16 @@ import { markInteractive } from './util/perf.js';
 const stack = [];
 let root = null;
 let globalKey = null;
+let pending = null;
 
 export function init(container, onGlobalKey) {
+  cancelPending();
   root = container;
   globalKey = onGlobalKey;
   setHandler(action => {
+    // Account changes must finish replacing the old screen before it can take input.
+    if (pending && pending.mode === 'reset') return;
+    if (action === 'back' && pending) { cancelPending(); return; }
     const top = stack[stack.length - 1];
     if (action === 'enter' && top && !top.el.classList.contains('picker-open') && !top.el.classList.contains('rail-open')) {
       const b = top.el.querySelector('.btn.focus');
@@ -27,6 +32,7 @@ export function init(container, onGlobalKey) {
     if (action === 'back') back();
   });
   setHoldCheck(() => {
+    if (pending && pending.mode === 'reset') return false;
     const top = stack[stack.length - 1];
     return !!(top && top.wantsHold && top.wantsHold());
   });
@@ -45,7 +51,7 @@ function reveal(screen, dir) {
 }
 
 export function push(screen) {
-  ticket++;
+  cancelPending();
   const top = stack[stack.length - 1];
   if (screen.from === undefined) screen.from = top && top.crumb ? String(top.crumb) : '';
   if (top) hide(top);
@@ -54,39 +60,51 @@ export function push(screen) {
   reveal(screen);
 }
 
-// Open a screen whose code loads on first use: `make` resolves to the screen.
-// Dropped if you've moved on (pressed Back, opened something else) meanwhile.
-let ticket = 0;
-export function cancelAsync() {
-  ticket++;
+export function cancelPending() {
+  pending = null;
 }
-export function pushAsync(make, opts) {
-  const from = stack[stack.length - 1];
-  const mine = ++ticket;
-  const destination = !!(opts && opts.destination);
-  return Promise.resolve().then(make).then(screen => {
+
+// `load` resolves to a synchronous screen factory (or nothing). Only the
+// current request can call the factory, which may start work or touch the UI.
+// Resolve to the installed screen, or undefined if canceled or unavailable.
+export async function open(load, { mode = 'push', onError } = {}) {
+  const request = { mode };
+  const from = top();
+  const isCurrent = () => pending === request && top() === from;
+  pending = request;
+  let committing = false;
+  try {
+    const make = await load(isCurrent);
+    if (!isCurrent() || !make) return;
+    const screen = make();
     if (!screen) return;
-    if (mine !== ticket || stack[stack.length - 1] !== from) { destroy(screen); return; }
-    if (destination) setDestination(screen, from);
-    else {
-      if (screen.from === undefined) screen.from = from && from.crumb ? String(from.crumb) : '';
-      push(screen);
+    // A factory can navigate synchronously, including to a new pending route.
+    if (!isCurrent()) {
+      if (screen.destroy) screen.destroy();
+      return;
     }
-  }, e => {
-    // Same rule as a late screen: Back or another open already moved on.
-    if (mine !== ticket || stack[stack.length - 1] !== from) return;
+    committing = true;
+    if (mode === 'destination') setDestination(screen);
+    else if (mode === 'reset') reset(screen);
+    else push(screen);
+    return top() === screen ? screen : undefined;
+  } catch (e) {
+    if (!committing && !isCurrent()) return;
     console.error('could not open screen', e);
-    notice('Couldn\'t open that (' + (e && e.message || e) + ')', 4000);
-  });
+    if (!committing && onError) onError(e);
+    else notice('Couldn\'t open that (' + (e && e.message || e) + ')', 4000);
+  } finally {
+    if (pending === request) cancelPending();
+  }
 }
 
 // Replace the single top-level destination above Home (Home -> [destination]).
 // Falls back to push() if Home is not in the stack.
-export function setDestination(screen, from) {
+function setDestination(screen) {
   const homeIdx = stack.findIndex(s => s.name === 'home');
   if (homeIdx < 0) { push(screen); return; }
-  ticket++;
-  const origin = from || stack[homeIdx];
+  cancelPending();
+  const origin = top();
   if (screen.from === undefined) screen.from = origin && origin.crumb ? String(origin.crumb) : '';
   if (stack.length - 1 === homeIdx) hide(stack[homeIdx]);
   while (stack.length - 1 > homeIdx) destroy(stack.pop());
@@ -96,6 +114,7 @@ export function setDestination(screen, from) {
 }
 
 export function replace(screen) {
+  cancelPending();
   const top = stack.pop();
   if (screen.from === undefined) screen.from = top && top.from !== undefined ? top.from : '';
   if (top) destroy(top);
@@ -104,7 +123,7 @@ export function replace(screen) {
 
 // Clear everything and start over from one screen (sign in/out, server switch).
 export function reset(screen) {
-  ticket++;
+  cancelPending();
   while (stack.length) destroy(stack.pop());
   if (screen.from === undefined) screen.from = '';
   push(screen);
@@ -116,32 +135,24 @@ function destroy(screen) {
   if (screen.el.parentNode) screen.el.parentNode.removeChild(screen.el);
 }
 
-let exitAsk = false;
-
 export function back() {
+  cancelPending();
   if (stack.length <= 1) {
     const home = stack[0];
     if (home && home.name === 'home') {
-      if (exitAsk) return;
-      exitAsk = true;
-      import('./screens/confirm.js').then(m => {
-        exitAsk = false;
-        if (stack.length !== 1 || !stack[0] || stack[0].name !== 'home') return;
-        push(m.ConfirmScreen({
-          title: 'Exit Orama?',
-          message: '',
-          confirmLabel: 'Exit',
-          confirmIcon: icons.leave,
-          danger: false,
-          run: () => { exitApp(); return false; },
-        }));
-      }, () => { exitAsk = false; exitApp(); });
+      open(() => import('./screens/confirm.js').then(m => () => m.ConfirmScreen({
+        title: 'Exit Orama?',
+        message: '',
+        confirmLabel: 'Exit',
+        confirmIcon: icons.leave,
+        danger: false,
+        run: () => { exitApp(); return false; },
+      })), { onError: exitApp });
       return;
     }
     exitApp();
     return;
   }
-  ticket++;
   destroy(stack.pop());
   reveal(stack[stack.length - 1], 'back');
 }
@@ -150,7 +161,7 @@ export function back() {
 export function popTo(name) {
   const at = stack.findIndex(s => s.name === name);
   if (at < 0) return false;
-  ticket++;
+  cancelPending();
   if (at === stack.length - 1) return false;
   while (stack.length - 1 > at) destroy(stack.pop());
   reveal(stack[at], 'back');

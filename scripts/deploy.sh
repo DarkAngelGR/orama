@@ -152,11 +152,33 @@ if [ "$BUNDLED" = 1 ]; then
     console.log(out.map(f => `<link rel="modulepreload" href="${f}">`).join(" "));
   ' "$WORK/meta.json")
 else
-  # Plain modules: preload the ones start-up needs so the TV fetches them in
-  # parallel instead of discovering the import graph one level at a time.
-  # (Screens that load on first use are left out.)
-  LAZY='screens/(search|settings|settings-groups|person|catalog|info|users|downloads|updates|jellyfin-login|watchlist|browse|server)\.js|util/smart\.js|vendor/qrcode\.js|dev/'
-  PRELOADS=$(cd "$OUT" && find js -name '*.js' | grep -Ev "$LAZY" | sort | sed 's|.*|<link rel="modulepreload" href="&">|' | tr '\n' ' ')
+  # With no bundler, follow the app's static relative imports from main.js.
+  # The second pattern handles the closing line of multiline named imports.
+  PRELOADS=$(cd "$OUT" && awk -v quote="'" '
+    function normalize(path, count, i, depth, parts, dirs, result) {
+      count = split(path, parts, "/")
+      for (i = 1; i <= count; i++) {
+        if (parts[i] == "..") depth--
+        else if (parts[i] != ".") dirs[++depth] = parts[i]
+      }
+      result = dirs[1]
+      for (i = 2; i <= depth; i++) result = result "/" dirs[i]
+      return result
+    }
+    function walk(file, line, dir, fields) {
+      if (seen[file]++) return
+      printf "<link rel=\"modulepreload\" href=\"%s\"> ", file
+      dir = file
+      sub(/[^/]+$/, "", dir)
+      while ((getline line < file) > 0) {
+        if (line !~ /^(import[[:space:]]+|export[[:space:]]+[{*]|}[[:space:]]+from[[:space:]]+)/) continue
+        split(line, fields, "[\"" quote "]")
+        if (fields[2] ~ /^\.\.?\//) walk(normalize(dir fields[2]))
+      }
+      close(file)
+    }
+    BEGIN { walk("js/main.js") }
+  ')
 fi
 sed -i.bak "s|</head>|$PRELOADS</head>|" "$OUT/index.html" && rm "$OUT/index.html.bak"
 # chrome68 must not leave optional chaining, nullish coalescing, or class fields.

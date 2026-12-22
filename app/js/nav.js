@@ -2,9 +2,6 @@
 // Screens you open now and then (search, settings, a person, the catalog) load
 // on first use, so starting the app reads less code.
 import * as router from './router.js';
-import { DetailScreen } from './screens/detail.js';
-import { LibraryScreen } from './screens/library.js';
-import { PlayerScreen } from './screens/player.js';
 import { session } from './session.js';
 import { notice } from './ui/notice.js';
 import { playbackBlocked } from './util/kids.js';
@@ -16,125 +13,131 @@ function aboveRating(item) {
   return true;
 }
 
-export function openItem(item) {
-  if (item.type === 'clip') { playItem(item); return; }
+function loadDetail(item, opts) {
   if (aboveRating(item)) return;
-  router.push(DetailScreen(item));
+  return import('./screens/detail.js').then(m => () => {
+    if (!aboveRating(item)) return m.DetailScreen(item, opts);
+  });
+}
+
+function loadPlayer(item, opts) {
+  if (aboveRating(item)) return;
+  return import('./screens/player.js').then(m => () => {
+    if (!aboveRating(item)) return m.PlayerScreen(item, opts);
+  });
+}
+
+function loadItem(item) {
+  return item.type === 'clip' ? loadPlayer(item) : loadDetail(item);
+}
+
+export function openItem(item) {
+  return router.open(() => loadItem(item));
 }
 
 export function playItem(item, opts) {
-  if (aboveRating(item)) return;
+  // Play on a show means "the next episode"; the detail screen resolves it.
   if (item.type === 'show' || item.type === 'season') {
-    // Play on a show means "the next episode"; the detail screen resolves it.
-    router.push(DetailScreen(item, { autoplay: true }));
-    return;
+    return router.open(() => loadDetail(item, { autoplay: true }));
   }
-  router.push(PlayerScreen(item, opts || {}));
+  return router.open(() => loadPlayer(item, opts));
 }
 
-export function openLibrary(section) {
-  const s = LibraryScreen(section);
-  s.sectionKey = section && section.key != null ? String(section.key) : '';
-  router.setDestination(s);
+function sectionKey(section) {
+  return section && section.key != null ? String(section.key) : '';
 }
 
-// Rail OK. Home pops back to Home; top-level destinations replace any prior
-// destination above Home (reselecting the current destination restores it
-// without re-pushing); Profile pushes Who's watching over the current screen.
+function openLibrary(section) {
+  return router.open(() => import('./screens/library.js').then(m => () => {
+    const screen = m.LibraryScreen(section);
+    screen.sectionKey = sectionKey(section);
+    return screen;
+  }), { mode: 'destination' });
+}
+
+// Home pops back to Home; top-level destinations replace any prior destination
+// above Home. Profile pushes Who's watching over the current screen.
 export function activateRail(n) {
   if (!n) return;
+  router.cancelPending();
   if (n.id === 'home') { router.popTo('home'); return; }
-  if (n.id === 'profile') { openUsers(); return; }
+  if (n.id === 'profile') return openUsers();
   const cur = router.top();
   if (n.id === 'section') {
-    const key = n.section && n.section.key != null ? String(n.section.key) : '';
-    if (cur && cur.name === 'library' && cur.sectionKey === key) return;
-    openLibrary(n.section);
-    return;
+    if (cur && cur.name === 'library' && cur.sectionKey === sectionKey(n.section)) return;
+    return openLibrary(n.section);
   }
   if (cur && cur.name === n.id) return;
   if (router.popTo(n.id)) return;
-  if (n.id === 'watchlist') { openWatchlist(); return; }
-  if (n.id === 'server') { openServer(); return; }
-  if (n.id === 'search') { openSearch(); return; }
-  if (n.id === 'settings') openSettings();
+  if (n.id === 'watchlist') return router.open(() => import('./screens/watchlist.js').then(m => m.WatchlistScreen), { mode: 'destination' });
+  if (n.id === 'server') return openServer();
+  if (n.id === 'search') return router.open(() => import('./screens/search.js').then(m => m.SearchScreen), { mode: 'destination' });
+  if (n.id === 'settings') return router.open(() => import('./screens/settings.js').then(m => m.SettingsScreen), { mode: 'destination' });
 }
 
-export function openUsers() {
-  router.pushAsync(() => import('./screens/users.js').then(m => m.UsersScreen()));
+export function openUsers(onDone) {
+  return router.open(() => import('./screens/users.js').then(m => () => m.UsersScreen({ onDone })), onDone
+    ? { mode: 'reset', onError: onDone }
+    : undefined);
 }
 
-export function openWatchlist() {
-  router.pushAsync(() => import('./screens/watchlist.js').then(m => m.WatchlistScreen()), { destination: true });
+function serverAllowed() {
+  if (mediadash.allowed()) return true;
+  notice('Server isn\'t available');
+  return false;
 }
 
-export function openServer() {
-  if (!mediadash.allowed()) {
-    notice('Server isn\'t available');
-    return;
-  }
-  router.pushAsync(() => import('./screens/server.js').then(m => m.ServerScreen()), { destination: true });
+function openServer() {
+  return router.open(() => {
+    if (!serverAllowed()) return;
+    return import('./screens/server.js').then(m => () => {
+      if (serverAllowed()) return m.ServerScreen();
+    });
+  }, { mode: 'destination' });
 }
 
-export function openSearch() {
-  router.pushAsync(() => import('./screens/search.js').then(m => m.SearchScreen()), { destination: true });
-}
-
-export function openSettings() {
-  router.pushAsync(() => import('./screens/settings.js').then(m => m.SettingsScreen()), { destination: true });
-}
-
-// A title from Plex's catalog that isn't on your server.
 export function openPerson(person) {
-  router.pushAsync(() => import('./screens/person.js').then(m => m.PersonScreen(person)));
+  return router.open(() => import('./screens/person.js').then(m => () => m.PersonScreen(person)));
 }
 
-// A title's catalog page (details, Add to Watchlist), found by title and year.
-// A second lookup, or leaving the screen, drops the one already in flight.
-let lookupGen = 0;
-export async function openCatalogLookup({ title, year, kind, id }) {
-  const gen = ++lookupGen;
-  const from = router.top();
-  const still = () => gen === lookupGen && router.top() === from;
-  try {
-    if (session.server && session.server.kind === 'jellyfin') {
-      // No catalog on Jellyfin: open it from the library if it's there already.
-      const type = kind === 'show' ? 'show' : 'movie';
-      const hubs = await session.server.search(title);
-      if (!still()) return false;
-      const all = [].concat(...hubs.map(hb => hb.Metadata || []));
-      const m = all.find(x => x.type === type && (!year || Math.abs((x.year || 0) - year) <= 1));
-      if (m) { openItem(m); return true; }
-      // Not there yet: Radarr/Sonarr's record, to request it.
-      const { lookup, baseUrl } = await import('./plex/watchlist.js');
-      if (!still()) return false;
-      const found = baseUrl() ? await lookup(type, id ? { id } : { q: title }).catch(() => null) : null;
-      if (!still()) return false;
-      const c = (found || []).find(x => !year || !x.year || Math.abs(x.year - year) <= 1);
-      if (c) { openCatalog(c); return true; }
-      if (!still() || !session.server) return false;
-      notice(title + ' isn\'t on ' + (session.server.name || 'this server') + ' yet', 4000);
-      return false;
-    }
-    const { search } = await import('./plex/discover.js');
-    if (!still()) return false;
-    const found = await search(title, { limit: 10 });
-    if (!still()) return false;
-    const type = kind === 'show' ? 'show' : 'movie';
-    const m = found.find(x => x.type === type && (!year || Math.abs((x.year || 0) - year) <= 1)) || found.find(x => x.type === type);
-    if (m) openCatalog(m);
-    return !!m;
-  } catch (e) {
-    // The screen that asked is gone; don't surface a failure there.
-    if (!still()) return false;
-    throw e;
-  }
-}
-
-export function openCatalog(item) {
+function loadCatalog(item) {
   if (session.server && session.server.kind === 'jellyfin' && !item.arr) {
     notice('Set up Orama Server (Settings › Downloads) to request titles', 4000);
     return;
   }
-  router.pushAsync(() => import('./screens/catalog.js').then(m => m.CatalogScreen(item)));
+  return import('./screens/catalog.js').then(m => () => m.CatalogScreen(item));
+}
+
+export function openCatalog(item) {
+  return router.open(() => loadCatalog(item));
+}
+
+// Keep title lookup and screen loading part of the same navigation.
+export function openCatalogLookup({ title, year, kind, id }) {
+  return router.open(async isCurrent => {
+    const type = kind === 'show' ? 'show' : 'movie';
+    const server = session.server;
+    if (server && server.kind === 'jellyfin') {
+      // No catalog on Jellyfin: look in the library, then try Radarr/Sonarr.
+      const hubs = await server.search(title);
+      if (!isCurrent()) return;
+      const all = [].concat(...hubs.map(hb => hb.Metadata || []));
+      const m = all.find(x => x.type === type && (!year || Math.abs((x.year || 0) - year) <= 1));
+      if (m) return loadItem(m);
+      const { lookup, baseUrl } = await import('./plex/watchlist.js');
+      if (!isCurrent()) return;
+      const found = baseUrl() ? await lookup(type, id ? { id } : { q: title }).catch(() => null) : null;
+      if (!isCurrent()) return;
+      const c = (found || []).find(x => !year || !x.year || Math.abs(x.year - year) <= 1);
+      if (c) return loadCatalog(c);
+      notice(title + ' isn\'t on ' + (server.name || 'this server') + ' yet', 4000);
+      return;
+    }
+    const { search } = await import('./plex/discover.js');
+    if (!isCurrent()) return;
+    const found = await search(title, { limit: 10 });
+    if (!isCurrent()) return;
+    const m = found.find(x => x.type === type && (!year || Math.abs((x.year || 0) - year) <= 1)) || found.find(x => x.type === type);
+    if (m) return loadCatalog(m);
+  });
 }

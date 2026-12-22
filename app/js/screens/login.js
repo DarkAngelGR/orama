@@ -115,8 +115,8 @@ export function LoginScreen({ onDone }) {
         return true;
       }
       if (action === 'enter') {
-        if (onOther) router.pushAsync(() => import('./jellyfin-login.js').then(m => m.JellyfinLoginScreen({ onDone })));
-        else start();
+        if (onOther) router.open(() => import('./jellyfin-login.js').then(m => () => m.JellyfinLoginScreen({ onDone })));
+        else { router.cancelPending(); start(); }
         return true;
       }
       return false;

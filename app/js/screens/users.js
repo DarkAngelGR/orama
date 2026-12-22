@@ -114,6 +114,7 @@ export function UsersScreen({ onDone } = {}) {
         users = await homeUsers(session.accountToken);
       }
     } catch (e) {
+      if (!alive) return;
       error('home users failed', e);
       if (onDone) { onDone(); return; }
       setText(note, e.status === 401 ? 'This account can\'t switch profiles (only the account holder can).' : 'Couldn\'t load profiles (' + e.message + ')');
@@ -224,7 +225,7 @@ export function UsersScreen({ onDone } = {}) {
   async function chooseJellyfin(u) {
     if (busy) return;
     if (session.user && u.uuid === session.user.uuid && !onDone) { router.back(); return; }
-    if (!await allowSwitch(u)) return;
+    if (!await allowSwitch(u) || !alive) return;
     if (u.forcePassword) { askPassword(u); return; }
     busy = true;
     setText(note, 'Switching to ' + u.title + '…');
@@ -266,7 +267,7 @@ export function UsersScreen({ onDone } = {}) {
     if (isJellyfin()) { chooseJellyfin(u); return; }
     if (busy) return;
     if (session.user && u.uuid === session.user.uuid && !onDone) { router.back(); return; }
-    if (!await allowSwitch(u)) return;
+    if (!await allowSwitch(u) || !alive) return;
     if (u.protected && !pin) {
       router.push(PromptScreen({
         title: 'PIN for ' + u.title, hint: 'The 4-digit Plex Home PIN', secret: true, numeric: true,

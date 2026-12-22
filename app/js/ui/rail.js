@@ -250,7 +250,7 @@ export function Rail(parent, { current, onActivate }) {
     if (!opts.length) return;
     librariesPicker.open('Libraries', opts, section => {
       if (!section || String(section.key) === String(current)) {
-        if (section) router.cancelAsync();
+        if (section) router.cancelPending();
         render();
         return;
       }
@@ -281,7 +281,7 @@ export function Rail(parent, { current, onActivate }) {
         return true;
       }
       if (!n || isCurrent(n)) {
-        if (n) router.cancelAsync();
+        if (n) router.cancelPending();
         closeRail();
         return 'closed';
       }

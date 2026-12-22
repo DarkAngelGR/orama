@@ -6,7 +6,6 @@
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { Rail } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
-import { activateRail } from '../nav.js';
 import * as store from '../util/store.js';
 import { Grid, GRID_LAYOUT } from '../ui/grid.js';
 import { Picker, LetterPicker } from '../ui/picker.js';
@@ -14,7 +13,7 @@ import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
 import { enabled as kidsOn, filterItems, listingFilter } from '../util/kids.js';
-import { openItem, playItem } from '../nav.js';
+import { activateRail, openItem, playItem } from '../nav.js';
 import * as router from '../router.js';
 import { pickRandom } from '../util/pick.js';
 import { error } from '../util/log.js';
@@ -575,7 +574,7 @@ export function LibraryScreen(section) {
   }
 
   function openBrowse(opts) {
-    router.pushAsync(() => import('./browse.js').then(m => m.BrowseScreen(Object.assign({ section }, opts))));
+    router.open(() => import('./browse.js').then(m => () => m.BrowseScreen(Object.assign({ section }, opts))));
   }
 
   function openCollections() {

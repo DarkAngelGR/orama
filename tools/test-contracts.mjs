@@ -111,6 +111,16 @@ globalThis.cancelAnimationFrame = noop;
 const { Rail, mountCrumb } = await import('../app/js/ui/rail.js');
 const { Picker, LetterPicker } = await import('../app/js/ui/picker.js');
 const router = await import('../app/js/router.js');
+const { inject } = await import('../app/js/input.js');
+const { hideNotice } = await import('../app/js/ui/notice.js');
+const { activateRail, openCatalogLookup, playItem } = await import('../app/js/nav.js');
+const { session } = await import('../app/js/session.js');
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { promise, resolve, reject };
+}
 const { HeroArt } = await import('../app/js/ui/backdrop.js');
 const { Row } = await import('../app/js/ui/row.js');
 const { migrateContinueWatching } = await import('../app/js/util/migrations.js');
@@ -328,85 +338,58 @@ test('Picker supports mixed-height rows and scrolls 12 two-line rows so the last
   parent.remove();
 });
 
-test('Rail invalidates stale pushAsync destination when reselecting current tab or same library', async () => {
+test('rail reselects Home and the current library before a pending destination constructs', async () => {
   const container = makeEl('div');
-  rootDoc.body.appendChild(container);
-  router.init(container, () => false);
-  let railHome = null;
-  let railLib = null;
-
+  router.init(container);
+  const home = { el: makeEl('div'), name: 'home', crumb: 'Home' };
+  const movies = { el: makeEl('div'), name: 'library', sectionKey: '1', crumb: 'Movies' };
+  const sections = [{ key: '1', title: 'Movies' }, { key: '2', title: 'Shows' }];
+  const homeRail = Rail(home.el, { current: 'home', onActivate: activateRail });
+  const libraryRail = Rail(movies.el, { current: '1', onActivate: activateRail });
+  let constructed = 0;
+  const buildSearch = () => {
+    constructed++;
+    return { el: makeEl('div'), name: 'search' };
+  };
   try {
-    const home = { el: makeEl('div'), name: 'home', crumb: 'Home' };
     router.reset(home);
-
-    // Case 1: on Home, trigger slow Search, then reselect Home in bar before Search resolves.
-    let resolveSearch;
-    const pendingSearch = new Promise(r => { resolveSearch = r; });
-    let searchDestroyed = false;
-    const searchPromise = router.pushAsync(
-      () => pendingSearch,
-      { destination: true },
-    );
-
-    railHome = Rail(home.el, { current: 'home', onActivate: () => {} });
-    railHome.setSections([{ key: '1', title: 'Movies', type: 'movie' }]);
-    railHome.openRail();
-    assert.equal(railHome.onKey('enter'), 'closed'); // reselects Home
-
-    resolveSearch({ el: makeEl('div'), name: 'search', destroy() { searchDestroyed = true; } });
-    await searchPromise;
-    assert.equal(searchDestroyed, true);
+    const search = deferred();
+    const first = router.open(() => search.promise, { mode: 'destination' });
+    homeRail.openRail();
+    assert.equal(homeRail.onKey('enter'), 'closed');
+    search.resolve(buildSearch);
+    assert.equal(await first, undefined);
     assert.equal(router.top(), home);
-    railHome.destroy();
-    railHome = null;
 
-    // Case 2: on Library Movies (section 1), trigger slow Search, then reselect Movies in Libraries picker.
-    const movies = { el: makeEl('div'), name: 'library', sectionKey: '1', crumb: 'Movies' };
-    router.setDestination(movies);
-
-    let resolveSearch2;
-    const pendingSearch2 = new Promise(r => { resolveSearch2 = r; });
-    let search2Destroyed = false;
-    const searchPromise2 = router.pushAsync(
-      () => pendingSearch2,
-      { destination: true },
-    );
-
-    railLib = Rail(movies.el, { current: '1', onActivate: () => {} });
-    railLib.setSections([
-      { key: '1', title: 'Movies', type: 'movie' },
-      { key: '2', title: 'Shows', type: 'show' },
-    ]);
-    railLib.openRail();
-    railLib.openLibrariesPicker();
-    assert.equal(railLib.onKey('enter'), true); // reselects Movies (section 1)
-
-    resolveSearch2({ el: makeEl('div'), name: 'search', destroy() { search2Destroyed = true; } });
-    await searchPromise2;
-    assert.equal(search2Destroyed, true);
+    await router.open(() => Promise.resolve(() => movies), { mode: 'destination' });
+    const nextSearch = deferred();
+    const second = router.open(() => nextSearch.promise, { mode: 'destination' });
+    libraryRail.setSections(sections);
+    libraryRail.openRail();
+    libraryRail.openLibrariesPicker();
+    assert.equal(libraryRail.onKey('enter'), true);
+    nextSearch.resolve(buildSearch);
+    assert.equal(await second, undefined);
+    assert.equal(constructed, 0);
     assert.equal(router.top(), movies);
   } finally {
-    if (railHome) railHome.destroy();
-    if (railLib) railLib.destroy();
-    container.remove();
+    homeRail.destroy();
+    libraryRail.destroy();
   }
 });
 
-test('router captures screen.from on push/pushAsync, keeps on replace, replaces single destination, and drops stale async loads', async () => {
+test('the latest destination wins and preserves breadcrumbs and the Home stack', async () => {
   const container = makeEl('div');
-  rootDoc.body.appendChild(container);
-  router.init(container, () => false);
-
+  router.init(container);
   const homeShows = [];
   const home = { el: makeEl('div'), name: 'home', crumb: 'Home', onShow: s => homeShows.push(s) };
   router.reset(home);
   assert.equal(home.from, '');
-  assert.equal(homeShows.length, 1);
+  assert.deepEqual(homeShows, [home]);
 
   const movies = { el: makeEl('div'), name: 'library', crumb: 'Movies' };
-  router.setDestination(movies);
+  assert.equal(await router.open(() => Promise.resolve(() => movies), { mode: 'destination' }), movies);
   assert.equal(movies.from, 'Home');
-  assert.equal(router.top(), movies);
 
   const detail = { el: makeEl('div'), name: 'detail', crumb: 'Night Harbor' };
   router.push(detail);
@@ -420,29 +403,194 @@ test('router captures screen.from on push/pushAsync, keeps on replace, replaces 
   router.replace(confirm2);
   assert.equal(confirm2.from, 'Night Harbor');
 
-  // Switching top-level destination destroys prior destination + pushed screens without revealing Home.
-  const homeCountBefore = homeShows.length;
-  let staleDestroyed = false;
-  let resolveStale;
-  const p = new Promise(r => { resolveStale = r; });
-  const stalePromise = router.pushAsync(() => p, { destination: true });
+  const search = deferred();
+  const settings = deferred();
+  const first = router.open(() => search.promise, { mode: 'destination' });
+  const last = router.open(() => settings.promise, { mode: 'destination' });
+  const screen = { el: makeEl('div'), name: 'settings' };
+  settings.resolve(() => screen);
+  assert.equal(await last, screen);
+  assert.deepEqual(container.children, [home.el, screen.el]);
+  assert.deepEqual(homeShows, [home]);
+  let constructed = 0;
+  search.resolve(() => { constructed++; return { el: makeEl('div'), name: 'search' }; });
+  assert.equal(await first, undefined);
+  assert.equal(constructed, 0);
+  assert.equal(router.top(), screen);
 
-  const settings = { el: makeEl('div'), name: 'settings', crumb: 'Settings' };
-  router.setDestination(settings);
-  assert.equal(homeShows.length, homeCountBefore);
-  assert.equal(router.top(), settings);
-
-  resolveStale({ el: makeEl('div'), name: 'search', destroy() { staleDestroyed = true; } });
-  await stalePromise;
-  assert.equal(staleDestroyed, true);
-  assert.equal(router.top(), settings);
-
-  // Back from top-level destination returns to Home.
   router.back();
   assert.equal(router.top(), home);
-  assert.equal(homeShows.length, homeCountBefore + 1);
+  assert.deepEqual(homeShows, [home, home]);
+});
 
-  container.remove();
+test('remote OK and Back cancel pending title and player routes without changing the stack', async () => {
+  const container = makeEl('div');
+  router.init(container);
+  let result;
+  let loads = 0;
+  let detailLoad = deferred();
+  let playerLoad = deferred();
+  let built = 0;
+  const home = {
+    el: makeEl('div'), name: 'home', crumb: 'Home',
+    onKey(action) {
+      if (action !== 'enter') return false;
+      result = router.open(() => { loads++; return detailLoad.promise; });
+      return true;
+    },
+  };
+  const detail = {
+    el: makeEl('div'), name: 'detail', crumb: 'Title',
+    onKey(action) {
+      if (action !== 'enter') return false;
+      result = router.open(() => { loads++; return playerLoad.promise; });
+      return true;
+    },
+  };
+  const player = { el: makeEl('div'), name: 'player' };
+  router.reset(home);
+
+  inject('enter');
+  inject('enter');
+  const latest = result;
+  inject('back');
+  detailLoad.resolve(() => { built++; return detail; });
+  assert.equal(await latest, undefined);
+  assert.equal(loads, 2);
+  assert.equal(built, 0);
+  assert.equal(router.top(), home);
+
+  detailLoad = deferred();
+  inject('enter');
+  detailLoad.resolve(() => detail);
+  assert.equal(await result, detail);
+  assert.equal(detail.from, 'Home');
+
+  inject('enter');
+  inject('back');
+  playerLoad.resolve(() => { built++; return player; });
+  assert.equal(await result, undefined);
+  assert.equal(built, 0);
+  assert.equal(router.top(), detail);
+
+  playerLoad = deferred();
+  inject('enter');
+  playerLoad.resolve(() => player);
+  assert.equal(await result, player);
+  assert.equal(player.from, 'Title');
+  inject('back');
+  assert.equal(router.top(), detail);
+});
+
+test('active route failures show a notice and canceled failures leave the origin alone', async () => {
+  router.init(makeEl('div'));
+  const home = { el: makeEl('div'), name: 'home' };
+  router.reset(home);
+  const logs = [];
+  const originalError = console.error;
+  console.error = (...args) => logs.push(args);
+  try {
+    const failed = router.open(() => import('./missing-screen-for-test.js'));
+    assert.equal(await failed, undefined);
+    assert.equal(router.top(), home);
+    const toast = rootDoc.body.querySelector('.notice');
+    assert.match(toast.textContent, /Couldn't open that .*missing-screen-for-test/);
+
+    const badFactory = new Error('constructor failed');
+    assert.equal(await router.open(() => Promise.resolve(() => { throw badFactory; })), undefined);
+    assert.match(toast.textContent, /constructor failed/);
+
+    const stale = deferred();
+    const canceled = router.open(() => stale.promise);
+    inject('back');
+    stale.reject(new Error('stale failure'));
+    assert.equal(await canceled, undefined);
+    assert.match(toast.textContent, /constructor failed/);
+    assert.equal(logs.length, 2);
+  } finally {
+    console.error = originalError;
+    hideNotice();
+  }
+});
+
+test('constructor navigation keeps a newer pending route and cleans up the unmounted screen', async () => {
+  const container = makeEl('div');
+  router.init(container);
+  const home = { el: makeEl('div'), name: 'home' };
+  const newer = { el: makeEl('div'), name: 'newer' };
+  router.reset(home);
+  const load = deferred();
+  let latest;
+  let destroyed = 0;
+  let hidden = 0;
+  const reentered = router.open(() => Promise.resolve(() => {
+    latest = router.open(() => load.promise);
+    return { el: makeEl('div'), onHide() { hidden++; }, destroy() { destroyed++; } };
+  }));
+  assert.equal(await reentered, undefined);
+  assert.equal(destroyed, 1);
+  assert.equal(hidden, 0);
+  assert.deepEqual(container.children, [home.el]);
+  load.resolve(() => newer);
+  assert.equal(await latest, newer);
+  assert.deepEqual(container.children, [home.el, newer.el]);
+});
+
+test('account gate blocks old screen input and a newer reset drops its load and fallback', async () => {
+  const container = makeEl('div');
+  router.init(container);
+  const home = { el: makeEl('div'), name: 'home', onKey() { assert.fail('old screen took input'); } };
+  const login = { el: makeEl('div'), name: 'login' };
+  router.reset(home);
+  const load = deferred();
+  let recovered = 0;
+  const gate = router.open(() => load.promise, { mode: 'reset', onError: () => { recovered++; } });
+  inject('enter');
+  inject('back');
+  assert.equal(router.top(), home);
+  router.reset(login);
+  load.reject(new Error('old gate failed'));
+  assert.equal(await gate, undefined);
+  assert.equal(recovered, 0);
+  assert.deepEqual(container.children, [login.el]);
+});
+
+test('canceling a catalog lookup discards its result even when the same Home stays open', async () => {
+  const container = makeEl('div');
+  router.init(container);
+  const home = { el: makeEl('div'), name: 'home' };
+  router.reset(home);
+  const server = session.server;
+  const search = deferred();
+  session.server = { kind: 'jellyfin', search: () => search.promise };
+  try {
+    const lookup = openCatalogLookup({ title: 'A Movie', kind: 'movie' });
+    activateRail({ id: 'home' });
+    search.resolve([{ Metadata: [{ type: 'movie', title: 'A Movie' }] }]);
+    assert.equal(await lookup, undefined);
+    assert.deepEqual(container.children, [home.el]);
+  } finally {
+    session.server = server;
+  }
+});
+
+test('lazy playback rechecks Kids mode before launching the player', async () => {
+  const { setOn } = await import('../app/js/util/kids.js');
+  const container = makeEl('div');
+  router.init(container);
+  const home = { el: makeEl('div'), name: 'home' };
+  router.reset(home);
+  setOn(false);
+  try {
+    const opening = playItem({ ratingKey: '1', type: 'movie', contentRating: 'R' });
+    setOn(true);
+    assert.equal(await opening, undefined);
+    assert.deepEqual(container.children, [home.el]);
+    assert.match(rootDoc.body.querySelector('.notice').textContent, /Kids mode is on/);
+  } finally {
+    setOn(false);
+    hideNotice();
+  }
 });
 
 test('HeroArt supports legacy class string and aperture mode with .clear()', async () => {

@@ -23,7 +23,6 @@ import { DownloadsScreen } from './downloads.js';
 import { UpdatesScreen } from './updates.js';
 import { ServerSettingsScreen } from './server.js';
 import * as mediadash from '../plex/mediadash.js';
-import { UsersScreen } from './users.js';
 import * as themeMusic from '../ui/theme-music.js';
 import * as updates from '../plex/updates.js';
 import * as store from '../util/store.js';
@@ -96,20 +95,20 @@ export function SettingsScreen() {
       return [
         kidsRow,
         isJellyfin()
-          ? { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => router.push(UsersScreen()), action: 'Switch' }
-          : { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => router.push(UsersScreen()), action: 'Switch' },
+          ? { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => nav.openUsers(), action: 'Switch' }
+          : { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => nav.openUsers(), action: 'Switch' },
         { label: 'Sign out', value: isJellyfin() ? 'To switch server' : '', help: 'Sign out of your account on this TV (asks for the Kids PIN first).', run: doSignOut },
       ];
     }
     return [kidsRow].concat(isJellyfin() ? [
       // Shown for information only: focus steps over it (Sign out switches server).
       { label: 'Server', value: session.server.name + ' (Jellyfin)', inert: true, help: 'The Jellyfin server you are signed in to. Sign out to connect to another server.', run: () => {} },
-      { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => router.push(UsersScreen()), action: 'Switch' },
+      { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => nav.openUsers(), action: 'Switch' },
       { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last user', help: 'Ask which user is watching when Orama opens, or resume with the last one.', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
       { label: 'Sign out', value: 'To switch server', help: 'Sign out of this Jellyfin server and return to the sign-in screen.', run: doSignOut },
     ] : [
       { label: 'Server', value: session.server ? session.server.name : '—', help: 'Switch between Plex Media Servers available on your account.', run: switchServer },
-      { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => router.push(UsersScreen()), action: 'Switch' },
+      { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => nav.openUsers(), action: 'Switch' },
       { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last profile', help: 'Ask which profile is watching when Orama opens, or resume with the last one.', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
       { label: 'Sign out', value: '', help: 'Sign out of your Plex account on this TV and return to the sign-in screen.', run: doSignOut },
     ]).concat([
