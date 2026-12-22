@@ -208,7 +208,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function play(t, offset) {
-    if (t) playItem(t, playOpts(t, offset));
+    if (t) return playItem(t, playOpts(t, offset));
   }
 
   async function shuffleShow() {
@@ -1324,8 +1324,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (autoplay) {
         autoplay = false;
         const t = target();
-        if (t) play(t, t.viewOffset || 0);
-        return;
+        if (t && await play(t, t.viewOffset || 0)) return;
+        // The player may fail to open or be canceled. Populate the card if
+        // this title remains visible, including after a Back during loading.
+        if (!alive || gen !== viewGen || !shownNow) return;
       }
       prepareChoice(true).catch(e => error('play options failed', e));
     } catch (e) {
