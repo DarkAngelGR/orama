@@ -76,7 +76,7 @@ const noticeText = () => (noticeHost.children[0] && noticeHost.children[0].textC
 
 async function playback(t, {
   audio = true, subtitles = false, extraSubs = 0, episode = false, chapters = 0, versions = false, holdSeek = false,
-  embedded = false, quality,
+  embedded = false, transcode = embedded, quality,
 } = {}) {
   const stream = [];
   if (audio) stream.push({ streamType: 2, id: 1, codec: 'aac', displayTitle: 'English Stereo' });
@@ -107,7 +107,7 @@ async function playback(t, {
     downloadSubtitle: async () => {},
   };
   const conversions = [];
-  if (embedded) {
+  if (transcode) {
     session.server.embeddedTextUrls = () => [];
     session.server.prepareTranscode = async (_, options) => {
       conversions.push(options.subtitleStreamID);
@@ -207,7 +207,7 @@ test('subtitle timing and search return to their rows, and a playback error dism
   let finishSearch;
   t.mock.method(session.server, 'searchSubtitles', () => new Promise(resolve => { finishSearch = resolve; }));
   keys(screen, 'enter', 'enter');
-  assert.match(heading(screen), /^Searching for /);
+  assert.match(heading(screen), /^Searching /);
   set('forceDirect', true);
   listener.onerror('test failure');
   finishSearch([{ title: 'Late result' }]);
@@ -262,10 +262,10 @@ function openSubtitles(screen, fromMore) {
   else keys(screen, 'down', 'right', 'right', 'enter');
 }
 
-function downloadedItem(item, title) {
+function downloadedItem(item, title, codec = 'srt') {
   const file = item.Media[0];
   const next = {
-    streamType: 3, id: 9, codec: 'srt', displayTitle: title, title, languageCode: 'eng', key: '/new.srt',
+    streamType: 3, id: 9, codec, displayTitle: title, title, languageCode: 'eng', key: '/new.srt',
   };
   return {
     ...item,
@@ -314,7 +314,9 @@ test('search results can change language, retry, and step back without dropping 
   await waitFor(() => heading(screen) === 'English subtitles');
   assert.equal(visibleLabels(screen)[0], 'Change language');
   keys(screen, 'down', 'down');
-  assert.equal(rowLabel(focused(screen)), 'OpenSubtitles  ·  Second hit');
+  assert.equal(rowLabel(focused(screen)), 'Second hit');
+  assert.equal(focused(screen).querySelector('.opts-detail').textContent, 'OpenSubtitles');
+  assert.equal(focused(screen).classList.has('on'), false);
   keys(screen, 'back');
   assert.equal(heading(screen), 'Subtitle language');
   assert.equal(rowLabel(focused(screen)), 'English');
@@ -328,23 +330,25 @@ test('search results can change language, retry, and step back without dropping 
   assert.equal(rowLabel(focused(screen)), 'Search subtitles…');
 });
 
-test('a canceled search or download cannot refill the list or apply a track', async t => {
+test('canceled searches and downloads cannot replace a newer result or its subtitle', async t => {
   const { screen, item, opens } = await playback(t, { subtitles: true });
   let finishSearch;
-  let finishDownload;
+  let downloadSignal;
+  const downloads = [];
   t.mock.method(session.server, 'searchSubtitles', () => new Promise(resolve => { finishSearch = resolve; }));
-  t.mock.method(session.server, 'downloadSubtitle', (_, hit, opts) => new Promise((resolve, reject) => {
-    finishDownload = resolve;
-    const signal = opts && opts.signal;
-    if (signal) signal.addEventListener('abort', () => {
+  t.mock.method(session.server, 'downloadSubtitle', (_, hit, { signal }) => {
+    downloads.push(hit.key);
+    if (hit.key === 'second') return Promise.resolve();
+    downloadSignal = signal;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => {
       const err = new Error('aborted');
       err.name = 'AbortError';
       reject(err);
-    });
-  }));
+    }));
+  });
   openSubtitles(screen, false);
   keys(screen, 'enter', 'enter');
-  assert.match(heading(screen), /^Searching for /);
+  assert.match(heading(screen), /^Searching /);
   keys(screen, 'back');
   assert.equal(heading(screen), 'Subtitle language');
   finishSearch([{ title: 'Stale hit', language: 'eng' }]);
@@ -352,20 +356,32 @@ test('a canceled search or download cannot refill the list or apply a track', as
   assert.equal(heading(screen), 'Subtitle language');
 
   t.mock.method(session.server, 'searchSubtitles', async () => ([
-    { title: 'Live hit', providerTitle: 'OpenSubtitles', language: 'eng' },
+    { key: 'first', title: 'First hit', providerTitle: 'OpenSubtitles', language: 'eng' },
+    { key: 'second', title: 'Second hit', providerTitle: 'OpenSubtitles', language: 'eng' },
   ]));
   keys(screen, 'enter');
   await waitFor(() => heading(screen) === 'English subtitles');
-  keys(screen, 'down', 'enter');
-  await waitFor(() => typeof finishDownload === 'function' && /^Downloading /.test(heading(screen)));
   keys(screen, 'enter');
+  await waitFor(() => downloadSignal && /^Downloading /.test(heading(screen)));
+  keys(screen, 'enter');
+  assert.equal(downloadSignal.aborted, true);
   assert.equal(heading(screen), 'English subtitles');
-  assert.equal(rowLabel(focused(screen)), 'OpenSubtitles  ·  Live hit');
-  session.server.metadata = async () => downloadedItem(item, 'Live hit');
-  finishDownload();
-  await wait(900);
-  assert.equal(heading(screen), 'English subtitles');
-  assert.equal(optionsOpen(screen), true);
+  assert.equal(rowLabel(focused(screen)), 'First hit');
+
+  // The canceled request still wrote on the server. It is the only new track
+  // when the second request polls for the first time.
+  let polls = 0;
+  session.server.metadata = async () => {
+    if (!downloads.includes('second')) return item;
+    polls++;
+    return downloadedItem(item, polls === 1 ? 'First hit' : 'Second hit');
+  };
+  keys(screen, 'down', 'enter');
+  await waitFor(() => polls === 1);
+  assert.match(heading(screen), /^Downloading /);
+  await waitFor(() => !optionsOpen(screen), 4000);
+  assert.deepEqual(downloads, ['first', 'second']);
+  assert.match(byClass(screen, '.osd-pill.focus').textContent, /Second hit/);
   assert.equal(opens.length, 1);
 });
 
@@ -393,7 +409,7 @@ test('a failed download returns to the same result, and success keeps one video 
   await waitFor(() => heading(screen) === 'English subtitles');
   keys(screen, 'down', 'enter');
   await waitFor(() => heading(screen) === 'English subtitles' && downloads === 1);
-  assert.equal(rowLabel(focused(screen)), 'OpenSubtitles  ·  Live hit');
+  assert.equal(rowLabel(focused(screen)), 'Live hit');
   let downloaded = false;
   let failedPoll = false;
   t.mock.method(session.server, 'downloadSubtitle', async () => { downloaded = true; });
@@ -411,4 +427,19 @@ test('a failed download returns to the same result, and success keeps one video 
   assert.equal(opens.length, 1);
   assert.match(byClass(screen, '.osd-pill.focus').textContent, /^Subtitles/);
   assert.equal(byClass(screen, '.osd-play-mode').textContent, 'Direct Play');
+});
+
+test('a downloaded subtitle that requires conversion keeps paused playback paused', async t => {
+  const { screen, item, opens, conversions, pauses } = await playback(t, { transcode: true });
+  let downloaded = false;
+  session.server.searchSubtitles = async () => [{ key: 'picture', title: 'Picture track', language: 'eng' }];
+  session.server.downloadSubtitle = async () => { downloaded = true; };
+  session.server.metadata = async () => downloaded ? downloadedItem(item, 'Picture track', 'pgs') : item;
+  openSubtitles(screen, false);
+  keys(screen, 'enter', 'enter');
+  await waitFor(() => heading(screen) === 'English subtitles');
+  keys(screen, 'pause', 'enter');
+  await waitFor(() => opens.length === 2 && screen.el.classList.contains('paused'));
+  assert.deepEqual(conversions, [9]);
+  assert.deepEqual(pauses, ['play', 'pause', 'play', 'pause']);
 });

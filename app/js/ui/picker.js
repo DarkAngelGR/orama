@@ -24,13 +24,14 @@ export class Picker {
     return !this.el.classList.contains('hidden');
   }
 
-  // options: [{ label, on, value }]. onClose runs for Back, not for a pick.
+  // Options can set focus without marking a row selected with on.
+  // onClose runs for Back, not for a pick.
   open(title, options, onPick, onClose) {
     setText(this.head, title);
     this.options = options;
     this.onPick = onPick;
     this.onClose = onClose || null;
-    this.index = Math.max(0, options.findIndex(o => o.on));
+    this.index = Math.max(0, options.findIndex(o => o.focus || o.on));
     this.list.innerHTML = '';
     let y = 0;
     options.forEach(o => {

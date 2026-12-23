@@ -407,8 +407,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let thumbsFor = null;
   function loadThumbs() {
     if (thumbsFor === part || !part) return;   // once per file (each HLS seek reopens)
+    clearTimeout(thumbsTimer);
     const forPart = thumbsFor = part;
     thumbsTimer = setTimeout(() => {
+      if (!alive || part !== forPart) return;
       session.server.previewThumbs(forPart)
         .then(buf => {
           if (!alive || part !== forPart || !buf) return;
@@ -641,7 +643,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     });
   }
 
-  async function open(atMs) {
+  async function open(atMs, stayPaused = false) {
     const gen = ++openGen;
     const server = session.server;
     // The player is closed once playback ends; nothing may reopen it behind Up Next.
@@ -722,10 +724,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           && mode === 'direct' && subStream === want) applyTracks();
       }, 1200);
     }
-    paused = false;
     started = true;
     // Reopened in the lobby (e.g. a quality change): stay paused until the group starts.
-    if (lobby && together && !together.follow) { player.pause(); paused = true; }
+    paused = stayPaused || !!(lobby && together && !together.follow);
+    if (paused) player.pause();
     paintLobbyHint();
     if (!playSent) { playSent = true; playDone(playAt, mode); }
     position = mode === 'direct' ? atMs : base;
@@ -1181,7 +1183,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     openOptions(btn === audioPill ? 'audio' : btn === subPill ? 'subtitles' : btn === qualPill ? 'quality' : 'chapters');
   }
 
-  async function choose(category, opt) {
+  async function choose(category, opt, keepPaused = false) {
     if (opt.sleep != null) {
       const picked = setSleep(opt.sleep, Date.now());
       options.close();
@@ -1243,7 +1245,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       mode = wanted;
       triedFallback = false;
       subtitles.reset();
-      await open(position).catch(e => failed(e.message));
+      await open(position, keepPaused && paused).catch(e => failed(e.message));
     }
   }
 
@@ -1274,7 +1276,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     part = freshPart;
     audioStream = audio || streamsOf(freshPart, 2)[0] || null;
     subtitles.reset();
-    await choose('subtitles', { stream: live });
+    await choose('subtitles', { stream: live }, true);
   }
 
   // --- Ending -----------------------------------------------------------

@@ -5,22 +5,20 @@
 // without leaving the flow. Each stage has its own validity token so a late
 // answer or rejection cannot reopen a list, apply a track, or steal focus
 // after the user cancelled that stage or started another.
-//
-// Aborting the TV's wait does not always stop the server. A cancelled download
-// may still write the file. The next attempt snapshots current external tracks
-// first, and a same-language result is accepted only when it can be told apart
-// from another new track. If two new tracks of that language appear and neither
-// matches the picked title, the wait keeps going rather than guessing.
 import { notice, hideNotice } from './notice.js';
 import { languageLabel, subtitleSearchLanguages } from '../player/subprefs.js';
 import { streamsOf } from '../player/options.js';
+import { key } from '../util/lang.js';
 import {
-  subtitleHitLabel, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
-  subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp,
+  subtitleHitRow, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
+  subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp, subtitleResultTitle,
 } from '../plex/subtitles.js';
 
-const op = createSearchOp();
 let stopHook = null;
+// A canceled request can still write on the server. Providers do not expose
+// the resulting track ID, so a later download must distinguish its own track
+// from older attempts for this item and language, even if the picker reopened.
+const unconfirmedDownloads = new WeakMap();
 // Bumped by every new search. The search retires its token before applying the
 // download (applying picks a track, which cancels searches), so the closing
 // notice checks this instead.
@@ -50,7 +48,7 @@ function delay(ms, signal) {
 
 function partOf(item, mediaId) {
   const medias = (item && item.Media) || [];
-  const media = medias.find(m => mediaId != null && String(m.id) === String(mediaId)) || medias[0];
+  const media = mediaId == null ? medias[0] : medias.find(m => String(m.id) === String(mediaId));
   return media && media.Part && media.Part[0];
 }
 
@@ -61,9 +59,10 @@ async function snapshotExternals(server, item, mediaId, itemId, still) {
     const full = await server.metadata(itemId);
     if (!still()) return null;
     const merged = mergeRefreshedItem(item, full, mediaId);
+    const part = partOf(merged, mediaId);
     return {
-      item: merged,
-      keys: externalSubtitleKeys(streamsOf(partOf(merged, mediaId), 3)),
+      item: part ? merged : item,
+      keys: externalSubtitleKeys(streamsOf(part || partOf(item, mediaId), 3)),
     };
   } catch (e) {
     if (!still()) return null;
@@ -74,7 +73,8 @@ async function snapshotExternals(server, item, mediaId, itemId, still) {
   }
 }
 
-async function waitForSubtitle(server, item, mediaId, itemId, before, language, hit, still, signal) {
+async function waitForSubtitle(server, item, mediaId, itemId, before, { language, match, still, signal }) {
+  let failedRead = false;
   try {
     for (let i = 0; i < 8; i++) {
       await delay(i ? 1500 : 800, signal);
@@ -86,13 +86,15 @@ async function waitForSubtitle(server, item, mediaId, itemId, before, language, 
       try {
         full = await server.metadata(itemId);
       } catch (e) {
-        if (e && e.name === 'AbortError') return null;
         if (!still()) return null;
+        if (failedRead) throw e;
+        failedRead = true;
         continue;
       }
       if (!still()) return null;
+      failedRead = false;
       const merged = mergeRefreshedItem(item, full, mediaId);
-      const stream = newSubtitleStream(streamsOf(partOf(merged, mediaId), 3), before, language, hit);
+      const stream = newSubtitleStream(streamsOf(partOf(merged, mediaId), 3), before, language, match);
       if (stream) return { item: merged, stream };
     }
   } catch (e) {
@@ -105,7 +107,6 @@ async function waitForSubtitle(server, item, mediaId, itemId, before, language, 
 // Drop whatever search is in flight. 'back' is the user; anything else is the
 // screen going away or a newer track/version choice.
 export function cancelSubtitleSearch(reason) {
-  op.invalidate();
   const fn = stopHook;
   stopHook = null;
   if (fn) fn(reason || 'hide');
@@ -118,60 +119,37 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
     notice('Subtitle search isn\'t available on this server', 6000);
     return;
   }
-  const run = op.start();
   const seq = ++searchSeq;
   const itemId = subtitleItemId(item, (item.Media || []).find(m => mediaId != null && String(m.id) === String(mediaId)));
-  const still = () => alive() && op.current(run.token);
+  const still = () => alive() && stopHook === stop;
+  const stage = createSearchOp();
 
-  let stage = 0;
-  let stageAbort = null;
+  let downloadStarted = null;
   let langCode = '';
   let hits = [];
   let hitIndex = 0;
-  let view = 'languages';
 
-  function abortStage() {
-    stage += 1;
-    if (stageAbort) {
-      stageAbort.abort();
-      stageAbort = null;
-    }
+  function rememberUnconfirmed() {
+    if (!downloadStarted) return;
+    const { target, id, title } = downloadStarted;
+    let items = unconfirmedDownloads.get(server);
+    if (!items) unconfirmedDownloads.set(server, items = new Map());
+    let attempts = items.get(target);
+    if (!attempts) items.set(target, attempts = new Map());
+    attempts.set(id, title);
+    downloadStarted = null;
   }
 
-  function beginStage() {
-    abortStage();
-    stageAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    return { id: stage, signal: stageAbort ? stageAbort.signal : undefined };
-  }
-
-  function stageAlive(id) {
-    return still() && id === stage;
-  }
-
-  function closePicker() {
-    if (!picker) return;
+  function stop(reason) {
+    stage.invalidate();
+    rememberUnconfirmed();
+    hideNotice();
     picker.onClose = null;
     if (picker.isOpen) picker.close();
-  }
-
-  // Retire this run. restore puts focus back on the subtitle row that opened it.
-  function finish(restore) {
-    if (!op.current(run.token)) return;
-    stopHook = null;
-    abortStage();
-    op.invalidate();
-    hideNotice();
-    closePicker();
-    if (restore && onCancel) onCancel();
-  }
-
-  stopHook = (reason) => {
-    abortStage();
-    hideNotice();
-    closePicker();
     if (reason === 'back' && onCancel) onCancel();
-  };
+  }
 
+  stopHook = stop;
   const leave = () => cancelSubtitleSearch('back');
 
   function languages() {
@@ -182,17 +160,15 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
 
   function showLanguages() {
     if (!still()) return;
-    view = 'languages';
     hideNotice();
     picker.open('Subtitle language', languages(), code => { search(code); }, leave);
   }
 
   function showResults() {
     if (!still()) return;
-    view = 'results';
     hideNotice();
     const rows = [{ label: 'Change language', value: 'change' }].concat(hits.map((hit, i) => ({
-      label: subtitleHitLabel(hit), value: i, on: i === hitIndex,
+      ...subtitleHitRow(hit), value: i, focus: i === hitIndex,
     })));
     picker.open(languageLabel(langCode) + ' subtitles', rows, value => {
       if (value === 'change') { showLanguages(); return; }
@@ -203,9 +179,8 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
 
   function showSearchProblem(title) {
     if (!still()) return;
-    view = 'problem';
     picker.open(title, [
-      { label: 'Try again', value: 'retry', on: true },
+      { label: 'Try again', value: 'retry' },
       { label: 'Change language', value: 'change' },
     ], value => {
       if (value === 'retry') search(langCode);
@@ -220,16 +195,18 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
   }
 
   function cancelSearch() {
-    if (!still() || view !== 'searching') return;
-    abortStage();
+    if (!still()) return;
+    stage.invalidate();
     showLanguages();
   }
 
   function cancelDownload() {
-    if (!still() || view !== 'downloading') return;
-    abortStage();
+    if (!still()) return;
+    stage.invalidate();
+    const sent = !!downloadStarted;
+    rememberUnconfirmed();
     showResults();
-    notice('Download canceled. The server may still add it.', 6000);
+    if (sent) notice('Download canceled. The server may still add it.', 6000);
   }
 
   showLanguages();
@@ -237,19 +214,18 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
   async function search(code) {
     if (!still() || !code) return;
     langCode = code;
-    const job = beginStage();
-    view = 'searching';
-    pending('Searching for ' + languageLabel(code) + ' subtitles…', cancelSearch);
+    const { token, signal } = stage.start();
+    pending('Searching · ' + languageLabel(code), cancelSearch);
     let found;
     try {
-      found = await server.searchSubtitles(item, code, { signal: job.signal, itemId });
+      found = await server.searchSubtitles(item, code, { signal, itemId });
     } catch (e) {
-      if (!stageAlive(job.id)) return;
-      showSearchProblem(subtitleSearchError(e));
+      if (!still() || !stage.current(token)) return;
+      showSearchProblem('Search failed');
+      notice(subtitleSearchError(e), 8000);
       return;
     }
-    if (!stageAlive(job.id)) return;
-    hideNotice();
+    if (!still() || !stage.current(token)) return;
     if (!found || !found.length) {
       hits = [];
       hitIndex = 0;
@@ -263,24 +239,48 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
 
   async function download(hit, code) {
     if (!still() || !hit) return;
-    const job = beginStage();
-    view = 'downloading';
-    pending('Downloading ' + languageLabel(code) + ' subtitles…', cancelDownload);
+    const { token, signal } = stage.start();
+    const current = () => still() && stage.current(token);
+    pending('Downloading · ' + languageLabel(code), cancelDownload);
+    const language = hit.language || code;
+    const target = JSON.stringify([String(itemId), key(language)]);
+    const title = subtitleResultTitle(hit);
+    const id = hit.id || hit.key || title;
+    const items = unconfirmedDownloads.get(server);
+    const attempts = items && items.get(target);
+    const competing = attempts ? Array.from(attempts).filter(([previous]) => previous !== id) : [];
+    const sharedTitle = competing.some(([, previousTitle]) => previousTitle === title);
+    let found;
     try {
-      const snap = await snapshotExternals(server, item, mediaId, itemId, () => stageAlive(job.id));
-      if (!stageAlive(job.id) || !snap) return;
-      await server.downloadSubtitle(item, hit, { signal: job.signal, itemId });
-      const found = await waitForSubtitle(
-        server, snap.item, mediaId, itemId, snap.keys, hit.language || code, hit,
-        () => stageAlive(job.id), job.signal,
-      );
-      if (!stageAlive(job.id)) return;
-      if (!found) {
-        showResults();
-        notice(subtitleDownloadUnconfirmed(), 8000);
-        return;
-      }
-      finish(false);
+      const snap = await snapshotExternals(server, item, mediaId, itemId, current);
+      if (!current() || !snap) return;
+      downloadStarted = { target, id, title };
+      await server.downloadSubtitle(item, hit, { signal, itemId });
+      if (!current()) return;
+      found = await waitForSubtitle(server, snap.item, mediaId, itemId, snap.keys, {
+        language, match: { title: sharedTitle ? '' : title, requireTitle: competing.length > 0 },
+        still: current, signal,
+      });
+    } catch (e) {
+      if (!current()) return;
+      // An explicit client error rejected the request. A timeout or server
+      // error can still leave the eventual outcome unknown.
+      if (e && e.status >= 400 && e.status < 500) downloadStarted = null;
+      else rememberUnconfirmed();
+      showResults();
+      notice(subtitleSearchError(e), 8000);
+      return;
+    }
+    if (!current()) return;
+    if (!found) {
+      rememberUnconfirmed();
+      showResults();
+      notice(subtitleDownloadUnconfirmed(), 8000);
+      return;
+    }
+    downloadStarted = null;
+    cancelSubtitleSearch('applied');
+    try {
       await onAdded(found);
       // Applying the track can reopen playback. A failed reopen must not be
       // covered by a success notice, and focus stays with the control that
@@ -288,9 +288,7 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
       if (!alive() || seq !== searchSeq) return;
       notice(languageLabel(code) + ' subtitles added', 5000);
     } catch (e) {
-      if (!stageAlive(job.id)) return;
-      showResults();
-      notice(subtitleSearchError(e), 8000);
+      if (alive() && seq === searchSeq) notice('Couldn\'t select the downloaded subtitle', 8000);
     }
   }
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   mapPlexSubtitleSearch, mapJellyfinSubtitleSearch, plexDownloadParams,
-  subtitleHitLabel, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
+  subtitleHitRow, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
   subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp,
 } from '../app/js/plex/subtitles.js';
 import { iso3 } from '../app/js/util/lang.js';
@@ -22,7 +22,7 @@ test('Plex subtitle search maps stream entries and the download query', () => {
     key: '/library/streams/ondemand-en', codec: 'srt', language: 'eng',
     hearingImpaired: 1, forced: 0, providerTitle: 'OpenSubtitles',
   });
-  assert.equal(subtitleHitLabel(hits[0]), 'OpenSubtitles  ·  Movie.2020.1080p  ·  240 · HI');
+  assert.deepEqual(subtitleHitRow(hits[0]), { label: 'Movie.2020.1080p', detail: 'OpenSubtitles · 240 · HI' });
   assert.deepEqual(mapPlexSubtitleSearch({ Stream: { key: '/one', providerTitle: 'X', title: 'Release' } }).map(h => h.key), ['/one']);
   assert.deepEqual(mapPlexSubtitleSearch(null), []);
 });
@@ -38,7 +38,7 @@ test('Jellyfin subtitle search maps RemoteSubtitleInfo', () => {
   assert.equal(hits[0].codec, 'srt');
   assert.equal(hits[0].score, 40);
   assert.equal(hits[0].hashMatch, true);
-  assert.equal(subtitleHitLabel(hits[0]), 'Open Subtitles  ·  Movie.2020.WEBRip  ·  40 · match');
+  assert.deepEqual(subtitleHitRow(hits[0]), { label: 'Movie.2020.WEBRip', detail: 'Open Subtitles · 40 · match' });
   assert.equal(mapJellyfinSubtitleSearch({ Items: [] }).length, 0);
 });
 
@@ -67,9 +67,10 @@ test('subtitle search errors and the new stream after a download', () => {
   assert.equal(newSubtitleStream(streams, before, 'ja'), null);
   assert.equal(newSubtitleStream(streams, before, '').id, 4);
   const twins = streams.concat([ext({ id: 6, file: '/other.srt', title: 'Other', languageCode: 'eng' })]);
-  assert.equal(newSubtitleStream(twins, before, 'en', { title: 'Movie' }).id, 4);
-  assert.equal(newSubtitleStream(twins, before, 'en', { title: 'Missing' }), null);
-  assert.equal(newSubtitleStream(streams, before, 'en', { title: 'Renamed by the server' }).id, 4);
+  assert.equal(newSubtitleStream(twins, before, 'en', { title: 'movie' }).id, 4);
+  assert.equal(newSubtitleStream(twins, before, 'en', { title: 'missing' }), null);
+  assert.equal(newSubtitleStream(streams, before, 'en', { title: 'renamed by the server' }).id, 4);
+  assert.equal(newSubtitleStream(streams, before, 'en', { title: 'missing', requireTitle: true }), null);
   assert.equal(subtitleDownloadUnconfirmed().indexOf('Downloaded') < 0, true);
 
   const current = { ratingKey: 'movie', Media: [{ id: 'src', Part: [{ id: 'src' }] }] };
