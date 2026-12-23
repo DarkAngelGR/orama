@@ -114,7 +114,7 @@ export function externalSubtitleKeys(streams) {
   return out;
 }
 
-export function subtitleResultTitle(result) {
+function subtitleResultTitle(result) {
   return String(result.title || result.displayTitle || '').trim().toLowerCase();
 }
 
@@ -123,7 +123,7 @@ export function subtitleResultTitle(result) {
 // When a search hit is given, prefer a title match. If several new tracks of
 // that language appeared, wait rather than picking one at random: a cancelled
 // download may still have landed on the server.
-export function newSubtitleStream(streams, before, language, match) {
+export function newSubtitleStream(streams, before, language, hit) {
   const seen = before instanceof Set ? before : new Set(before || []);
   const fresh = (streams || []).filter(s => {
     const id = externalSubtitleKey(s);
@@ -131,11 +131,11 @@ export function newSubtitleStream(streams, before, language, match) {
   });
   const want = key(language || '');
   const matches = want ? fresh.filter(s => key(s.languageCode || s.language) === want) : fresh;
-  if (match) {
-    const { title, requireTitle } = match;
+  if (hit) {
+    const title = subtitleResultTitle(hit);
     const titled = title ? matches.filter(s => subtitleResultTitle(s) === title) : [];
     if (titled.length === 1) return titled[0];
-    if (requireTitle || matches.length > 1) return null;
+    if (matches.length > 1) return null;
   }
   return matches[0] || null;
 }

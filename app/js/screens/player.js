@@ -887,7 +887,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
   }
 
-  function failed(msg) {
+  function failed(msg, stayPaused = false) {
     if (!alive || ended) return;
     if (mode === 'direct' && forceDirect() && !quality.kbps) {
       error('direct play failed (forced)', msg);
@@ -902,8 +902,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       // directly; a failure later on may just be the network.
       failMsg = started ? '' : msg || 'failed';
       mode = 'hls';
-      open(position).catch(e => failed(e.message));
-      return;
+      return open(position, stayPaused).catch(e => failed(e.message, stayPaused));
     }
     if (mode === 'hls' && !started && !triedDvDirect && !quality.kbps && media && dvWithoutFallback(media)) {
       // The server couldn't convert this Dolby Vision version: better to play it
@@ -913,8 +912,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       triedFallback = true;
       mode = 'direct';
       toast('Your server couldn\'t convert this Dolby Vision version, so it plays as it is: colours may look off');
-      open(position).catch(e => failed(e.message));
-      return;
+      return open(position, stayPaused).catch(e => failed(e.message, stayPaused));
     }
     error('playback failed', msg);
     showFailure('Playback failed: ' + msg);
@@ -1245,7 +1243,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       mode = wanted;
       triedFallback = false;
       subtitles.reset();
-      await open(position, keepPaused && paused).catch(e => failed(e.message));
+      const stayPaused = keepPaused && paused;
+      await open(position, stayPaused).catch(e => failed(e.message, stayPaused));
     }
   }
 
@@ -1263,20 +1262,31 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   async function applyDownloadedSubtitle(found) {
     const full = found && found.item;
     const medias = (full && full.Media) || [];
-    const freshMedia = medias.find(m => media && String(m.id) === String(media.id)) || medias[mediaIdx] || medias[0];
+    const index = media && media.id != null ? medias.findIndex(m => String(m.id) === String(media.id)) : mediaIdx;
+    const freshMedia = medias[index];
     const freshPart = freshMedia && freshMedia.Part && freshMedia.Part[0];
-    if (!freshPart || !found.stream || !alive) return;
+    if (!freshPart || !alive) return false;
+    if (part && part.id != null && String(part.id) !== String(freshPart.id)) return false;
+    const tracks = streamsOf(freshPart, 3);
+    if (found.stream && !tracks.includes(found.stream)) return false;
     const jellyfin = !!(full && full.jellyfin);
-    const live = streamsOf(freshPart, 3).find(st => st === found.stream) || found.stream;
     const audio = remapStream(streamsOf(freshPart, 2), audioStream, { jellyfin });
     const lib = item.librarySectionID;
     item = full;
     if (lib && !item.librarySectionID) item.librarySectionID = lib;
     media = freshMedia;
+    mediaIdx = index;
     part = freshPart;
     audioStream = audio || streamsOf(freshPart, 2)[0] || null;
+    if (!found.stream) {
+      subStream = remapStream(tracks, subStream, { jellyfin }) || subStream;
+      syncSubtitles();
+      openOptions('subtitles');
+      return true;
+    }
     subtitles.reset();
-    await choose('subtitles', { stream: live }, true);
+    await choose('subtitles', { stream: found.stream }, true);
+    return true;
   }
 
   // --- Ending -----------------------------------------------------------

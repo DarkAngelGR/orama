@@ -76,9 +76,10 @@ const noticeText = () => (noticeHost.children[0] && noticeHost.children[0].textC
 
 async function playback(t, {
   audio = true, subtitles = false, extraSubs = 0, episode = false, chapters = 0, versions = false, holdSeek = false,
-  embedded = false, transcode = embedded, quality,
+  embedded = false, transcode = embedded, dolbyVision = false, quality,
 } = {}) {
   const stream = [];
+  if (dolbyVision) stream.push({ streamType: 1, DOVIPresent: true, DOVIProfile: 5 });
   if (audio) stream.push({ streamType: 2, id: 1, codec: 'aac', displayTitle: 'English Stereo' });
   if (subtitles) stream.push({ streamType: 3, id: 2, codec: 'srt', displayTitle: 'English', key: '/sub.srt' });
   if (embedded) stream.push({ streamType: 3, id: 2, index: 0, codec: 'srt', displayTitle: 'English' });
@@ -269,7 +270,7 @@ function downloadedItem(item, title, codec = 'srt') {
   };
   return {
     ...item,
-    Media: [{ ...file, Part: [{ ...file.Part[0], Stream: file.Part[0].Stream.concat([next]) }] }],
+    Media: [{ ...file, Part: [{ ...file.Part[0], Stream: file.Part[0].Stream.concat([next]) }] }, ...item.Media.slice(1)],
   };
 }
 
@@ -374,22 +375,32 @@ test('canceled searches and downloads cannot replace a newer result or its subti
   session.server.metadata = async () => {
     if (!downloads.includes('second')) return item;
     polls++;
-    return downloadedItem(item, polls === 1 ? 'First hit' : 'Second hit');
+    return downloadedItem(item, 'Second hit');
   };
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   keys(screen, 'down', 'enter');
-  await waitFor(() => polls === 1);
+  await settle();
+  t.mock.timers.tick(800);
+  await settle();
+  assert.equal(polls, 1);
   assert.match(heading(screen), /^Downloading /);
-  await waitFor(() => !optionsOpen(screen), 4000);
+  for (let i = 0; i < 7; i++) {
+    t.mock.timers.tick(1500);
+    await settle();
+  }
+  t.mock.timers.reset();
+  assert.equal(heading(screen), 'Subtitles');
+  assert.ok(visibleLabels(screen).some(label => /^Second hit/.test(label)));
+  assert.match(rowLabel(screen.el.querySelector('.opts-row.on')), /^English/);
   assert.deepEqual(downloads, ['first', 'second']);
-  assert.match(byClass(screen, '.osd-pill.focus').textContent, /Second hit/);
   assert.equal(opens.length, 1);
 });
 
 test('a failed download returns to the same result, and success keeps one video with new cues', async t => {
-  const { screen, item, opens } = await playback(t, { subtitles: true });
+  const { screen, item, opens } = await playback(t, { subtitles: true, versions: true });
   let downloads = 0;
   t.mock.method(session.server, 'searchSubtitles', async () => ([
-    { title: 'Live hit', providerTitle: 'OpenSubtitles', language: 'eng' },
+    { key: 'live', title: 'Live hit', providerTitle: 'OpenSubtitles', language: 'eng' },
   ]));
   t.mock.method(session.server, 'downloadSubtitle', async () => {
     downloads += 1;
@@ -419,7 +430,8 @@ test('a failed download returns to the same result, and success keeps one video 
       failedPoll = true;
       throw new Error('temporary metadata failure');
     }
-    return downloadedItem(item, 'Live hit');
+    const updated = downloadedItem(item, 'Live hit');
+    return { ...updated, Media: updated.Media.slice().reverse() };
   };
   keys(screen, 'enter');
   await waitFor(() => byClass(screen, '.subs-text') && byClass(screen, '.subs-text').textContent === 'Downloaded cue', 4500);
@@ -427,6 +439,8 @@ test('a failed download returns to the same result, and success keeps one video 
   assert.equal(opens.length, 1);
   assert.match(byClass(screen, '.osd-pill.focus').textContent, /^Subtitles/);
   assert.equal(byClass(screen, '.osd-play-mode').textContent, 'Direct Play');
+  keys(screen, 'right', 'enter');
+  assert.match(rowLabel(focused(screen)), /^Theatrical/);
 });
 
 test('a downloaded subtitle that requires conversion keeps paused playback paused', async t => {
@@ -441,5 +455,21 @@ test('a downloaded subtitle that requires conversion keeps paused playback pause
   keys(screen, 'pause', 'enter');
   await waitFor(() => opens.length === 2 && screen.el.classList.contains('paused'));
   assert.deepEqual(conversions, [9]);
+  assert.deepEqual(pauses, ['play', 'pause', 'play', 'pause']);
+});
+
+test('a failed subtitle conversion keeps pause through Dolby Vision fallback', async t => {
+  const { screen, item, opens, pauses } = await playback(t, { transcode: true, dolbyVision: true });
+  let downloaded = false;
+  session.server.searchSubtitles = async () => [{ key: 'picture', title: 'Picture track', language: 'eng' }];
+  session.server.downloadSubtitle = async () => { downloaded = true; };
+  session.server.metadata = async () => downloaded ? downloadedItem(item, 'Picture track', 'pgs') : item;
+  session.server.prepareTranscode = async () => { throw new Error('Dolby Vision conversion failed'); };
+  openSubtitles(screen, false);
+  keys(screen, 'enter', 'enter');
+  await waitFor(() => heading(screen) === 'English subtitles');
+  keys(screen, 'pause', 'enter');
+  await waitFor(() => opens.length === 2 && screen.el.classList.contains('paused'));
+  assert.match(byClass(screen, '.osd-play-mode').textContent, /^Direct Play/);
   assert.deepEqual(pauses, ['play', 'pause', 'play', 'pause']);
 });

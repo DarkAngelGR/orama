@@ -698,6 +698,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const part = currentPart();
     const audios = streamsOf(part, 2);
     const audio = audios.find(a => a.id === choice.audioId) || audios[0];
+    const subtitle = streamsOf(part, 3).find(s => s.id === choice.subId);
     const media = currentMedia();
     openSubtitleSearch({
       picker, server: session.server, item: t, mediaId: media && media.id,
@@ -705,17 +706,28 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       alive: () => alive && !!choice && choice.full && choice.full.ratingKey === t.ratingKey,
       onCancel() { focusCardRow('Subtitles'); },
       onAdded(found) {
-        const idx = (found.item.Media || []).findIndex(m => media && String(m.id) === String(media.id));
-        if (idx >= 0) choice.mediaIndex = idx;
+        const idx = media && media.id != null
+          ? (found.item.Media || []).findIndex(m => String(m.id) === String(media.id))
+          : choice.mediaIndex;
+        if (idx < 0) return false;
+        choice.mediaIndex = idx;
         fullCache.set(t.ratingKey, found.item);
         choice.full = found.item;
         const freshAudios = streamsOf(currentPart(), 2);
         const kept = remapStream(freshAudios, audio, { jellyfin: !!found.item.jellyfin });
         choice.audioId = (kept || freshAudios[0] || {}).id;
+        if (!found.stream) {
+          const current = remapStream(streamsOf(currentPart(), 3), subtitle, { jellyfin: !!found.item.jellyfin });
+          if (current) choice.subId = current.id;
+          renderCard();
+          pickSubtitles();
+          return true;
+        }
         choice.subId = found.stream.id;
         saveStreams();
         rememberPick();
         renderCard();
+        return true;
       },
     });
   }

@@ -11,7 +11,7 @@ import { streamsOf } from '../player/options.js';
 import { key } from '../util/lang.js';
 import {
   subtitleHitRow, subtitleSearchError, newSubtitleStream, externalSubtitleKeys,
-  subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp, subtitleResultTitle,
+  subtitleItemId, mergeRefreshedItem, subtitleDownloadUnconfirmed, createSearchOp,
 } from '../plex/subtitles.js';
 
 let stopHook = null;
@@ -73,7 +73,8 @@ async function snapshotExternals(server, item, mediaId, itemId, still) {
   }
 }
 
-async function waitForSubtitle(server, item, mediaId, itemId, before, { language, match, still, signal }) {
+async function waitForSubtitle(server, item, mediaId, itemId, before, { language, hit, manual, still, signal }) {
+  let latest = item;
   let failedRead = false;
   try {
     for (let i = 0; i < 8; i++) {
@@ -94,14 +95,18 @@ async function waitForSubtitle(server, item, mediaId, itemId, before, { language
       if (!still()) return null;
       failedRead = false;
       const merged = mergeRefreshedItem(item, full, mediaId);
-      const stream = newSubtitleStream(streamsOf(partOf(merged, mediaId), 3), before, language, match);
+      const part = partOf(merged, mediaId);
+      if (!part) continue;
+      latest = merged;
+      if (manual) continue;
+      const stream = newSubtitleStream(streamsOf(part, 3), before, language, hit);
       if (stream) return { item: merged, stream };
     }
   } catch (e) {
     if (e && e.name === 'AbortError') return null;
     throw e;
   }
-  return null;
+  return manual ? { item: latest, stream: null } : null;
 }
 
 // Drop whatever search is in flight. 'back' is the user; anything else is the
@@ -131,12 +136,12 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
 
   function rememberUnconfirmed() {
     if (!downloadStarted) return;
-    const { target, id, title } = downloadStarted;
+    const { target, id } = downloadStarted;
     let items = unconfirmedDownloads.get(server);
     if (!items) unconfirmedDownloads.set(server, items = new Map());
     let attempts = items.get(target);
-    if (!attempts) items.set(target, attempts = new Map());
-    attempts.set(id, title);
+    if (!attempts) items.set(target, attempts = new Set());
+    attempts.add(id);
     downloadStarted = null;
   }
 
@@ -244,22 +249,19 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
     pending('Downloading · ' + languageLabel(code), cancelDownload);
     const language = hit.language || code;
     const target = JSON.stringify([String(itemId), key(language)]);
-    const title = subtitleResultTitle(hit);
-    const id = hit.id || hit.key || title;
+    const id = hit.id || hit.key;
     const items = unconfirmedDownloads.get(server);
     const attempts = items && items.get(target);
-    const competing = attempts ? Array.from(attempts).filter(([previous]) => previous !== id) : [];
-    const sharedTitle = competing.some(([, previousTitle]) => previousTitle === title);
+    const manual = !!attempts && (attempts.size > 1 || !id || !attempts.has(id));
     let found;
     try {
       const snap = await snapshotExternals(server, item, mediaId, itemId, current);
       if (!current() || !snap) return;
-      downloadStarted = { target, id, title };
+      downloadStarted = { target, id };
       await server.downloadSubtitle(item, hit, { signal, itemId });
       if (!current()) return;
       found = await waitForSubtitle(server, snap.item, mediaId, itemId, snap.keys, {
-        language, match: { title: sharedTitle ? '' : title, requireTitle: competing.length > 0 },
-        still: current, signal,
+        language, hit, manual, still: current, signal,
       });
     } catch (e) {
       if (!current()) return;
@@ -281,12 +283,16 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
     downloadStarted = null;
     cancelSubtitleSearch('applied');
     try {
-      await onAdded(found);
+      const applied = await onAdded(found);
       // Applying the track can reopen playback. A failed reopen must not be
       // covered by a success notice, and focus stays with the control that
       // opened Options.
       if (!alive() || seq !== searchSeq) return;
-      notice(languageLabel(code) + ' subtitles added', 5000);
+      if (applied === false) {
+        notice(subtitleDownloadUnconfirmed(), 8000);
+        return;
+      }
+      notice(found.stream ? languageLabel(code) + ' subtitles added' : 'Choose a track from the refreshed subtitle list', 5000);
     } catch (e) {
       if (alive() && seq === searchSeq) notice('Couldn\'t select the downloaded subtitle', 8000);
     }
