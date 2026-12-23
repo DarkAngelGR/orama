@@ -306,8 +306,8 @@ test('text subtitles are preferred, and only picture tracks are burned', () => {
   assert.equal(remapStream([sidecar], { id: 3, codec: 'srt', languageCode: 'eng' }, { jellyfin: false }), sidecar);
   const prior = { ...sidecar, external: true, file: '/original.srt' };
   const reusedIndex = { ...prior, file: '/new.srt' };
-  const original = { ...prior, id: 8 };
-  assert.equal(remapStream([reusedIndex, original], prior, { jellyfin: true }), original);
+  const movedFile = { ...prior, id: 8 };
+  assert.equal(remapStream([reusedIndex, movedFile], prior, { jellyfin: true }), movedFile);
 
   const plexItem = toPlex({
     Id: 'movie1', Name: 'Movie', Type: 'Movie',
