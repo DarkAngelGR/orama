@@ -11,7 +11,7 @@
 .home-name { height: 88px; margin-top: 10px; }
 .home-logo { display: block; max-width: 600px; height: 88px; object-fit: contain; object-position: left center; }
 .home-title {
-  font: 800 var(--fs-display)/86px var(--font); letter-spacing: -.03em;
+  font: 800 72px/88px var(--font); letter-spacing: -.03em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .home-meta {

@@ -1,6 +1,7 @@
 // Top bar shared by Home, Library, Search, Watchlist, Settings and Server.
 // Up from the top content boundary opens it; Down or Back returns ownership
 // to the screen. Libraries opens a right-side Picker; Profile opens Who's watching.
+import { APP_NAME } from '../config.js';
 import { h, setText, toggleClass } from '../util/dom.js';
 import { Picker } from './picker.js';
 import * as router from '../router.js';
@@ -68,7 +69,7 @@ export function Rail(parent, { current, onActivate }) {
   const mark = h('div', 'rail-mark', brand);
   mark.innerHTML = MARK_SVG;
   const word = h('div', 'rail-word', brand);
-  setText(word, 'Orama');
+  setText(word, APP_NAME);
   const tabsEl = h('div', 'topbar-tabs', el);
   const cluster = h('div', 'topbar-cluster', el);
 

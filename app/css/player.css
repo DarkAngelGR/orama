@@ -45,7 +45,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 .seeking .osd-seek { display: block; }
 /* Preview picture of the seek target, above the time label */
 .osd-thumb {
-  display: none; position: absolute; left: 0; bottom: 212px; width: 320px; height: 180px;
+  display: none; position: absolute; left: 0; bottom: 244px; width: 320px; height: 180px;
   border-radius: 10px; overflow: hidden; background: #000;
   box-shadow: 0 0 0 3px #fff; will-change: transform;
 }
@@ -113,7 +113,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 }
 .player.has-skip .subs { bottom: 160px; }
 .osd-on .subs, .osd-on.has-skip .subs { bottom: 280px; }
-.player.seeking .subs { bottom: 420px; }
+.player.seeking .subs { bottom: 492px; }
 .options-open .subs:not(.subs-top) { right: 710px; bottom: 280px; }
 .in-lobby .subs { bottom: 160px; }
 .player.guarded .subs { left: 80px; right: 800px; }

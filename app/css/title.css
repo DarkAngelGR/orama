@@ -23,7 +23,7 @@
 /* Shared title header, mounted directly by Catalog and on the Detail track. */
 .title-head {
   position: absolute; left: 80px; top: 120px; width: 960px; height: 660px;
-  contain: strict;
+  contain: layout style;
 }
 .title-head .detail-eyebrow, .title-head .catalog-eyebrow, .play-card-title, .ep-label {
   height: 30px; color: var(--text-2);
@@ -37,7 +37,7 @@
 }
 .detail-logo { display: block; max-width: 640px; max-height: 140px; object-fit: contain; }
 .title-head .detail-title, .title-head .catalog-title {
-  font: 800 var(--fs-display)/1 var(--font); letter-spacing: -.03em;
+  font: 800 70px/80px var(--font); letter-spacing: -.03em;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   overflow-wrap: break-word; max-height: 160px;
 }

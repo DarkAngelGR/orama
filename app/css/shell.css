@@ -2,6 +2,7 @@
 
 .rail.topbar {
   position: absolute; z-index: 10; left: 0; top: 0; width: 1920px; height: 110px;
+  display: flex; align-items: flex-start; padding: 0 80px;
 }
 .topbar-shade {
   position: absolute; left: 0; top: 0; width: 1920px; height: 160px;
@@ -9,7 +10,7 @@
   pointer-events: none;
 }
 .rail-brand {
-  position: absolute; left: 80px; top: 32px; height: 64px;
+  position: relative; flex: none; margin: 32px 16px 0 0; height: 64px;
   display: flex; align-items: center;
   padding: 0 24px 0 18px;
   border-radius: 32px;
@@ -28,12 +29,11 @@
 }
 
 .topbar-tabs {
-  position: absolute; left: 50%; top: 30px; height: 68px;
-  padding: 6px; white-space: nowrap;
-  border-radius: 34px;
+  position: relative; flex: none; margin: 28px auto 0; height: 72px;
+  padding: 8px; white-space: nowrap;
+  border-radius: 36px;
   background: var(--glass);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  transform: translateX(-50%);
 }
 .topbar-tab {
   display: inline-flex; align-items: center; vertical-align: top; position: relative;
@@ -55,7 +55,7 @@
 }
 
 .topbar-cluster {
-  position: absolute; right: 80px; top: 32px; height: 64px;
+  position: relative; flex: 0 1 auto; min-width: 0; margin: 32px 0 0 16px; height: 64px;
   display: flex; align-items: center; white-space: nowrap;
   padding: 0 20px 0 10px;
   border-radius: 32px;
@@ -66,7 +66,7 @@
   display: inline-flex; align-items: center; height: 44px; padding: 0 16px; margin-right: 12px;
   border-radius: 22px; background: rgba(255, 255, 255, 0.08);
   font: 600 var(--fs-label)/44px var(--font); color: var(--text-2);
-  max-width: 260px; overflow: hidden;
+  max-width: 260px; flex: 0 6 auto; min-width: 0; overflow: hidden;
 }
 .topbar-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar-spin {
@@ -76,7 +76,7 @@
 }
 
 .topbar-profile {
-  display: inline-flex; align-items: center; height: 48px; padding: 4px 16px 4px 4px;
+  display: inline-flex; flex: 0 1 auto; align-items: center; height: 48px; padding: 4px 16px 4px 4px;
   margin-right: 16px; border-radius: 24px; background: transparent;
   font: 600 var(--fs-label)/40px var(--font); color: var(--text);
 }
@@ -89,7 +89,7 @@
   position: absolute; left: 0; top: 0; width: 40px; height: 40px; object-fit: cover;
   opacity: 0; transition: opacity 200ms ease;
 }
-.topbar-pname { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-pname { min-width: 70px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-kids {
   height: 28px; line-height: 28px; padding: 0 10px; margin-left: 10px;
   border-radius: var(--r-chip); background: var(--surface-2); color: var(--text);

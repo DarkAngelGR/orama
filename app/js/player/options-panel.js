@@ -114,20 +114,22 @@ export function createOptionsPanel(el, { onOpen, onClose, onChoose, onStop, subt
         const height = !categories && opt.detail ? OPTION_DETAIL_ROW_H : OPTION_ROW_H;
         rowOffsets.push(rowOffsets[rowOffsets.length - 1] + height + OPTION_ROW_GAP);
       });
-      listHeight = Math.min(OPTION_LIST_MAX_H, rowOffsets[list.length] - OPTION_ROW_GAP);
+      // End on a row edge so no row is ever cut through.
+      listHeight = rowOffsets.filter(o => o && o - OPTION_ROW_GAP <= OPTION_LIST_MAX_H).pop() - OPTION_ROW_GAP;
       panelClip.style.height = listHeight + 'px';
       listShift = 0;
     }
     const end = rowOffsets[index + 1] - OPTION_ROW_GAP;
     listShift = Math.min(rowOffsets[index], Math.max(listShift, end - listHeight));
+    listShift = rowOffsets.find(o => o >= listShift);
     setText(panelCount, rowOffsets[list.length] - OPTION_ROW_GAP > listHeight ? (index + 1) + ' / ' + list.length : '');
     let first = index;
     while (first > 0 && rowOffsets[first] > listShift) first--;
     panelRows.forEach((row, i) => {
       const at = first + i;
       const opt = list[at];
-      const visible = opt && rowOffsets[at] < listShift + listHeight &&
-        rowOffsets[at + 1] - OPTION_ROW_GAP > listShift;
+      const visible = opt && rowOffsets[at] >= listShift &&
+        rowOffsets[at + 1] - OPTION_ROW_GAP <= listShift + listHeight;
       toggleClass(row.el, 'hidden', !visible);
       toggleClass(row.el, 'focus', visible && at === index);
       if (!visible) return;

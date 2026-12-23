@@ -13,7 +13,7 @@
 }
 .scat.cur { background: var(--surface-2); color: var(--text); }
 .scat.cur::before {
-  content: ''; position: absolute; left: 0; top: 20px; width: 4px; height: 40px;
+  content: ''; position: absolute; left: 10px; top: 24px; width: 4px; height: 32px;
   border-radius: 2px; background: var(--gold);
 }
 .scat.focus { background: var(--focus); color: var(--on-focus); }

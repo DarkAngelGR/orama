@@ -5,7 +5,7 @@
 }
 .search .search-bar > .ring {
   top: -8px; left: -8px; width: 1776px; height: 96px;
-  border-radius: calc(var(--r-control) + var(--ring-out));
+  border-radius: 48px;
 }
 .search.rail-open .search-bar > .ring, .search.picker-open .search-bar > .ring { opacity: 0; }
 .search-icon svg { width: 40px; height: 40px; display: block; color: var(--text-2); }
