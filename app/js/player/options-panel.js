@@ -68,8 +68,11 @@ export function createOptionsPanel(el, { onOpen, onClose, onChoose, onStop, subt
     });
     const direct = panelCats.findIndex(row => row.id === category);
     categoryIndex = Math.max(0, direct);
-    panelOpener = opener;
-    panelPage = direct >= 0 ? 'direct' : 'categories';
+    // A refreshed track list stays at the same depth and keeps its opener.
+    if (!panelPage) {
+      panelOpener = opener;
+      panelPage = direct >= 0 ? 'direct' : 'categories';
+    }
     adjusting = false;
     toggleClass(el, 'options-open', true);
     panel.setAttribute('aria-hidden', 'false');

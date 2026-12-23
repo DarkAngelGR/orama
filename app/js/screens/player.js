@@ -1181,7 +1181,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     openOptions(btn === audioPill ? 'audio' : btn === subPill ? 'subtitles' : btn === qualPill ? 'quality' : 'chapters');
   }
 
-  async function choose(category, opt, keepPaused = false) {
+  async function choose(category, opt) {
     if (opt.sleep != null) {
       const picked = setSleep(opt.sleep, Date.now());
       options.close();
@@ -1243,7 +1243,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       mode = wanted;
       triedFallback = false;
       subtitles.reset();
-      const stayPaused = keepPaused && paused;
+      const stayPaused = category === 'subtitles' && paused;
       await open(position, stayPaused).catch(e => failed(e.message, stayPaused));
     }
   }
@@ -1285,7 +1285,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       return true;
     }
     subtitles.reset();
-    await choose('subtitles', { stream: found.stream }, true);
+    await choose('subtitles', { stream: found.stream });
     return true;
   }
 

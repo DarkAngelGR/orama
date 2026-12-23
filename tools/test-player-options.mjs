@@ -392,6 +392,8 @@ test('canceled searches and downloads cannot replace a newer result or its subti
   assert.equal(heading(screen), 'Subtitles');
   assert.ok(visibleLabels(screen).some(label => /^Second hit/.test(label)));
   assert.match(rowLabel(screen.el.querySelector('.opts-row.on')), /^English/);
+  keys(screen, 'down', 'down', 'down', 'enter');
+  assert.match(byClass(screen, '.osd-pill.focus').textContent, /^Subtitles/);
   assert.deepEqual(downloads, ['first', 'second']);
   assert.equal(opens.length, 1);
 });
