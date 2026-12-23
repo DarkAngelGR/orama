@@ -44,18 +44,41 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
   flex: none; contain: strict; background: var(--surface-2);
 }
 .person-photo .tile-ph { align-items: center; justify-content: center; padding: 0; font-size: 56px; }
-.person-text { margin-left: 40px; min-width: 0; }
+.person-text { margin-left: 40px; min-width: 0; flex: 1; }
 .person-name {
   font: 800 var(--fs-h1)/1.05 var(--font); letter-spacing: -.025em;
+  max-height: 118px; overflow: hidden;
+}
+.person-facts {
+  margin-top: 10px; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.person-facts:empty { display: none; }
 .person-bio {
-  margin-top: 16px; height: 122px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+  margin-top: 12px; max-height: 122px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .person-bio:empty { display: none; }
+.person-bio.more { color: var(--text); }
+.person-bio.focus {
+  box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
+}
+.person-bio-hint {
+  margin-top: 6px; color: var(--text-3); font: 600 var(--fs-micro)/28px var(--font);
+}
+.person-bio-hint:empty, .person-bio-hint.hidden { display: none; }
 .person-sub { margin-top: 12px; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
 .person-rows { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }
+.person-bio-full {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0;
+  background: #101218; padding: 120px 80px 80px; z-index: 6;
+}
+.person-bio-full.hidden { display: none; }
+.person-bio-full h2 { font: 800 var(--fs-h2)/1.1 var(--font); margin-bottom: 20px; }
+.person-bio-full p {
+  font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+  max-height: 720px; overflow: hidden;
+}
 .person > .clock, .browse > .clock, .catalog > .clock {
   right: 80px; top: 44px; font: 600 var(--fs-body)/30px var(--font); color: var(--text-2);
 }

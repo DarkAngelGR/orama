@@ -28,7 +28,7 @@ const movie = (name, i) => ({
   DateCreated: new Date(EPOCH - i * DAY).toISOString(),
   PremiereDate: (2014 + (i % 11)) + '-03-14T00:00:00Z',
   UserData: i < 5 ? { PlaybackPositionTicks: (20 + i * 9) * MIN, Played: false } : { Played: i % 3 === 0 },
-  People: [{ Name: 'M. Lindqvist', Type: 'Director' }, { Name: 'Ana Ferreira', Type: 'Actor', Role: 'Ines', Id: 'pa' }, { Name: 'Jonah Reyes', Type: 'Actor', Role: 'Cole', Id: 'pb' }],
+  People: [{ Name: 'M. Lindqvist', Type: 'Director' }, { Name: 'Ana Ferreira', Type: 'Actor', Role: 'Ines', Id: 'pa' }, { Name: process.env.MOCK_LONG_NAMES === '1' ? 'Jonah Reyes With A Very Long Professional Name That Should Wrap' : 'Jonah Reyes', Type: 'Actor', Role: 'Cole', Id: 'pb' }],
   Studios: [{ Name: 'Northlight Pictures' }],
 });
 const show = (name, i) => ({
@@ -49,6 +49,19 @@ const all = new Map([...movies, ...shows].map(x => [x.Id, x]));
 all.set('box1', { Id: 'box1', Name: 'Harbor Stories' });
 all.set('box2', { Id: 'box2', Name: 'Signal Collection' });
 all.set('pl1', { Id: 'pl1', Name: 'Late Night' });
+const LONG_BIO = 'Ana Ferreira grew up beside the harbour and spent thirty years playing women who keep other people\'s secrets. '.repeat(18);
+const PEOPLE = {
+  pa: {
+    Id: 'pa', Name: 'Ana Ferreira', Type: 'Person', Overview: LONG_BIO,
+    PremiereDate: '1974-06-12T00:00:00.0000000Z', ProductionLocations: ['Lisbon, Portugal'],
+    ProviderIds: { Tmdb: '9001' }, ImageTags: { Primary: 'p' },
+  },
+  pb: {
+    Id: 'pb', Name: 'Jonah Reyes With A Very Long Professional Name That Should Wrap', Type: 'Person',
+    Overview: 'A supporting actor.', PremiereDate: '1988-01-20T00:00:00.0000000Z',
+    ProductionLocations: ['Valparaíso'], ProviderIds: { Tmdb: '9002' }, ImageTags: { Primary: 'p' },
+  },
+};
 const addedSubs = new Map();
 const plexSubs = new Map();
 const sources = id => [{
@@ -143,6 +156,14 @@ location.href='/index.html';
   if (p === `/Users/${U}/Items`) {
     const pid = q.get('ParentId') || '';
     const types = q.get('IncludeItemTypes') || '';
+    if (q.get('PersonIds')) {
+      const pid = q.get('PersonIds');
+      const pool = (pid === 'lib-s' || q.get('ParentId') === 'lib-s' ? shows : movies)
+        .filter(item => (item.People || []).some(p => p.Id === pid) || pid === 'pa' || pid === 'pb');
+      const list = q.get('ParentId') === 'lib-s' ? shows.filter((_, i) => i < 3) : movies.filter((_, i) => i < 6);
+      const items = pool.length ? pool : list;
+      return json(res, { Items: items, TotalRecordCount: items.length });
+    }
     if (q.get('searchTerm')) {
       const term = q.get('searchTerm').toLowerCase();
       const results = [...movies, ...shows].filter(item => item.Name.toLowerCase().includes(term));
@@ -202,6 +223,8 @@ location.href='/index.html';
       const ep = episode(s, Number(epId[3]), Number(epId[2]));
       return json(res, Object.assign({}, ep, { MediaSources: sources(ep.Id) }));
     }
+    const person = PEOPLE[m[1]];
+    if (person) return json(res, person);
     const it = all.get(m[1]);
     if (!it) { res.writeHead(404); res.end(); return; }
     return json(res, Object.assign({}, it, it.Type === 'Movie' ? { MediaSources: sources(it.Id), Taglines: ['Some ships never left port.'] } : {}));
@@ -262,6 +285,10 @@ location.href='/index.html';
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).slice(1)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     res.end(readFileSync(f));
     return;
+  }
+  if ((m = /^\/Persons\/([^/]+)$/.exec(p))) {
+    const person = PEOPLE[decodeURIComponent(m[1])] || Object.values(PEOPLE).find(x => x.Name === decodeURIComponent(m[1]));
+    return json(res, person || { Items: [] });
   }
   if (/^\/(Users|Shows|Items|Videos|Audio|Genres|Persons)/.test(p)) return json(res, { Items: [] });
   res.writeHead(404);

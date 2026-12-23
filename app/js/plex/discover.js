@@ -16,6 +16,22 @@ function token() {
   return session.token;
 }
 
+// Discover person records want the plex.tv account token; a Home profile's
+// server token is rejected. Fall back to the signed-in token when that is all we have.
+function accountToken() {
+  return session.accountToken || session.token;
+}
+
+function hexId(id) {
+  return /^[0-9a-f]{24}$/i.test(String(id || ''));
+}
+
+function firstMap(value) {
+  if (!value) return null;
+  if (Array.isArray(value)) return value[0] && typeof value[0] === 'object' ? value[0] : null;
+  return typeof value === 'object' ? value : null;
+}
+
 const mc = data => (data && data.MediaContainer) || {};
 
 // Movies and shows matching `query`, catalog-wide. Each item has the catalog
@@ -80,4 +96,39 @@ export function addToWatchlist(id) {
 
 export function removeFromWatchlist(id) {
   return request(DISCOVER + '/actions/removeFromWatchlist', { method: 'PUT', token: token(), params: { ratingKey: id }, timeout: 10000, raw: true });
+}
+
+// Person biography from Discover. Plezy maps this row as summary, bornAt,
+// diedAt, birthPlace. `id` is the 24-hex Role.tagKey. Unknown people come
+// back as an empty container, not a 404.
+export async function person(id) {
+  if (!hexId(id)) return null;
+  const data = await request(DISCOVER + '/library/people/' + encodeURIComponent(id), {
+    token: accountToken(), timeout: 10000,
+  });
+  const box = mc(data);
+  if (box.totalSize === 0) return null;
+  return firstMap(box.Metadata) || firstMap(box.Directory) || (box.summary || box.bornAt || box.tag ? box : null);
+}
+
+// Full filmography grouped by department. Plezy reads MediaContainer.CreditGroup[]
+// of { title, type, Credit[] }, each Credit { role, Metadata }.
+export async function personCredits(id) {
+  if (!hexId(id)) return [];
+  const data = await request(DISCOVER + '/library/people/' + encodeURIComponent(id) + '/credits', {
+    token: accountToken(), timeout: 12000,
+  });
+  const groups = mc(data).CreditGroup || [];
+  const out = [];
+  for (let g = 0; g < groups.length; g++) {
+    const group = groups[g] || {};
+    const credits = group.Credit || [];
+    for (let i = 0; i < credits.length; i++) {
+      const credit = credits[i] || {};
+      const meta = firstMap(credit.Metadata);
+      if (!meta || !meta.ratingKey || (meta.type !== 'movie' && meta.type !== 'show')) continue;
+      out.push(Object.assign({}, meta, { catalog: true, role: credit.role || '', creditType: group.type || '' }));
+    }
+  }
+  return out;
 }

@@ -210,6 +210,18 @@ export function toCatalog(x) {
 
 // Titles you don't have yet, for the home screen's Discover rows:
 // [{ id, title, items: [catalog items] }]. [] when this watchlist-sync is too old.
+// TMDB person: bio, birth data and credits. `tmdb` or `q` (name). null when
+// this Orama Server is too old, has no TMDB key, or the lookup fails.
+export async function person({ tmdb, q } = {}) {
+  const query = tmdb ? 'tmdb=' + encodeURIComponent(tmdb) : 'q=' + encodeURIComponent(q || '');
+  try {
+    return await call('/api/tv/person?' + query, { timeout: 15000 });
+  } catch (e) {
+    if (e.status === 404 || e.status === 409) return null;
+    throw e;
+  }
+}
+
 export async function discover() {
   try {
     const r = await call('/api/tv/discover', { timeout: 30000 });

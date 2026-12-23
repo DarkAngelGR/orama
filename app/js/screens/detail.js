@@ -1006,7 +1006,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     const people = roles.map((r, i) => ({
       ratingKey: 'person-' + (r.id || i), type: 'person', title: r.tag, role: r.role || '',
-      thumb: r.thumb || '', filter: r.filter || (r.id ? 'actor=' + r.id : ''), id: r.id,
+      thumb: r.thumb || '', filter: r.filter || (r.id ? 'actor=' + r.id : ''), id: r.id, tagKey: r.tagKey || '',
     }));
     if (!cast) {
       castWrap.innerHTML = '';

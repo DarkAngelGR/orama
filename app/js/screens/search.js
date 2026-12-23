@@ -209,7 +209,7 @@ export function SearchScreen() {
           if (!id || !title || seen.has(id)) return;
           seen.add(id);
           people.push({
-            ratingKey: id, type: 'person', title, thumb: entry.thumb,
+            ratingKey: id, type: 'person', title, thumb: entry.thumb, tagKey: entry.tagKey || '',
             filter: entry.filter || (hub.type === 'director' ? 'director=' : 'actor=') + encodeURIComponent(id),
           });
         });
