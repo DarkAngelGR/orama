@@ -1262,9 +1262,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       { id: 'sleep', label: 'Sleep', rows: sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })) },
       { id: 'playback', label: 'Playback', detail: playbackInfo.mode, rows: playRows },
     ];
-    // More lists only what the bar does not already offer.
-    const cats = category ? all : all.filter(c => c.id !== 'audio' && c.id !== 'subtitles' && c.id !== 'quality');
-    options.open(cats, category, osdCol);
+    options.open(all, category, osdCol);
   }
 
   function openOsdCol(col) {

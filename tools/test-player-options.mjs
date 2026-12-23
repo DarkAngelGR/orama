@@ -152,12 +152,15 @@ test('More and Down from Play show all available categories and restore their in
   keys(screen, 'down', 'down');
   assert.equal(heading(screen), 'Options');
   assert.deepEqual(screen.el.querySelectorAll('.opts-row').filter(row => !row.classList.has('hidden')).map(rowLabel),
-    ['Chapters', 'Episodes', 'Sleep', 'Playback']);
+    ['Audio', 'Subtitles', 'Quality / Version', 'Chapters', 'Episodes', 'Sleep']);
+  assert.equal(focused(screen).querySelector('.opts-detail').textContent, 'English Stereo');
   keys(screen, 'down', 'down', 'right');
-  assert.equal(heading(screen), 'Sleep');
+  assert.equal(heading(screen), 'Quality / Version');
+  assert.match(rowLabel(focused(screen)), /^Theatrical/);
+  assert.equal(screen.el.querySelectorAll('.opts-row.on').filter(row => !row.classList.has('hidden')).length, 2);
   keys(screen, 'back');
   assert.equal(heading(screen), 'Options');
-  assert.equal(rowLabel(focused(screen)), 'Sleep');
+  assert.equal(rowLabel(focused(screen)), 'Quality / Version');
   keys(screen, 'enter', 'left', 'back');
   assert.equal(optionsOpen(screen), false);
   assert.ok(byClass(screen, '.osd-pp.focus'));
@@ -170,7 +173,7 @@ test('More and Down from Play show all available categories and restore their in
 test('codec and bitrate stay in Options Playback, not on the OSD line', async t => {
   const { screen } = await playback(t);
   assert.equal(byClass(screen, '.osd-play-mode').textContent, 'Direct Play');
-  keys(screen, 'down', 'down', 'down', 'down', 'down', 'right');
+  keys(screen, 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'down', 'right');
   assert.equal(heading(screen), 'Playback');
   assert.match(rowLabel(focused(screen)), /Direct Play/);
   assert.match(focused(screen).querySelector('.opts-detail').textContent, /H\.264|Mbps|AAC/);
@@ -283,7 +286,7 @@ function downloadedItem(item, title, codec = 'srt') {
   };
 }
 
-test('subtitle search opens on the current track, keeps Search first, and More omits track picks', async t => {
+test('subtitle search opens on the current track, keeps Search first, and works from More', async t => {
   const { screen } = await playback(t, { subtitles: true, extraSubs: 10 });
   openSubtitles(screen, false);
   assert.equal(heading(screen), 'Subtitles');
@@ -298,8 +301,7 @@ test('subtitle search opens on the current track, keeps Search first, and More o
   assert.equal(screen.el.classList.contains('paused'), false);
   keys(screen, 'back', 'right', 'right', 'enter');
   assert.equal(heading(screen), 'Options');
-  assert.deepEqual(visibleLabels(screen), ['Sleep', 'Playback']);
-  keys(screen, 'back', 'left', 'left', 'enter');
+  keys(screen, 'down', 'enter');
   assert.equal(heading(screen), 'Subtitles');
   assert.equal(rowLabel(focused(screen)), 'English · external');
 });
