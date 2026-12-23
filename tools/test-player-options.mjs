@@ -515,6 +515,7 @@ test('a late error from the outgoing stream cannot interrupt paused subtitle con
   keys(screen, 'pause', 'enter');
   await waitFor(() => release);
   playbackState.listener.onerror('outgoing stream closed');
+  assert.equal(byClass(screen, '.player-error').classList.contains('hidden'), true);
   assert.equal(opens.length, 1);
   assert.doesNotMatch(noticeText(), /subtitles added/);
   release();
