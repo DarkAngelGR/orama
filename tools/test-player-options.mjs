@@ -392,8 +392,14 @@ test('canceled searches and downloads cannot replace a newer result or its subti
   assert.equal(heading(screen), 'Subtitles');
   assert.ok(visibleLabels(screen).some(label => /^Second hit/.test(label)));
   assert.match(rowLabel(screen.el.querySelector('.opts-row.on')), /^English/);
+  t.mock.method(globalThis, 'fetch', async () => ({
+    ok: true,
+    text: async () => '1\n00:00:00,000 --> 00:00:04,000\nChosen cue',
+    headers: { get: () => 'text/plain' },
+  }));
   keys(screen, 'down', 'down', 'down', 'enter');
   assert.match(byClass(screen, '.osd-pill.focus').textContent, /^Subtitles/);
+  await waitFor(() => byClass(screen, '.subs-text').textContent === 'Chosen cue');
   assert.deepEqual(downloads, ['first', 'second']);
   assert.equal(opens.length, 1);
 });
