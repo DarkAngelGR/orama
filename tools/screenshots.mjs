@@ -211,6 +211,12 @@ async function shoot(page, base) {
   await page.keyboard.down('ArrowRight');
   await page.waitForFunction(() => document.documentElement.classList.contains('fast'));
   await page.waitForFunction(first => document.querySelector('.detail .row-person .tile.hot .tile-cap')?.textContent !== first, firstActor);
+  const castLag = await detailScreen.locator('.row-person .row-track').evaluate(track => {
+    const shown = new DOMMatrix(getComputedStyle(track).transform).m41;
+    const target = new DOMMatrix(track.style.transform).m41;
+    return Math.abs(shown - target);
+  });
+  if (castLag > 1) throw new Error('The Cast row trails focus by ' + Math.round(castLag) + ' pixels during a held direction');
   await page.keyboard.up('ArrowRight');
   await page.waitForFunction(() => !document.documentElement.classList.contains('fast'));
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));

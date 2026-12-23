@@ -46,13 +46,16 @@
   --ease-even: cubic-bezier(0.25, 0.1, 0.25, 1);
   --t-ring: 120ms;
   --t-track: 240ms;
-  --t-track-fast: 100ms;
+  --t-track-fast: 0ms;
   --t-sheet-in: 200ms;
   --t-sheet-out: 160ms;
   --t-screen: 180ms;
   --t-art: 320ms;
   --art-rest: 250ms;
 }
+
+/* During rapid navigation the visible track should move with focus. */
+html.fast { --t-track: var(--t-track-fast); }
 
 /* Christmas replaces the gold accent. The focus ring stays white. */
 html.xmas {
