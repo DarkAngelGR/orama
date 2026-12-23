@@ -126,7 +126,7 @@ createServer((req, res) => {
     res.end(`<!DOCTYPE html><meta charset="utf-8"><script>
 if (location.search !== '?fresh') localStorage.clear();
 const S=(k,v)=>localStorage.setItem('ss.'+k,JSON.stringify(v));
-if (location.search === '?page') S('cwOpens','page');
+if (location.search === '?page') {S('cwOpens','page');S('cwResumeDefault',true);}
 S('season','off');
 S('token','demo');
 S('user',{title:'Alex',uuid:'${U}'});

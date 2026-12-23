@@ -121,6 +121,7 @@
 .play-card-chev { width: 12px; text-align: right; margin-left: 12px; }
 .detail:not(.picker-open) .play-card-row.focus { background: var(--focus); color: var(--on-focus); border-radius: 16px; }
 .detail:not(.picker-open) .play-card-row.focus > span { color: var(--on-focus); }
+.play-card.short .play-card-foot { display: none; }
 .play-card-foot {
   margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--title-line, var(--line));
   font: 600 var(--fs-label)/26px var(--font); color: var(--text-2);

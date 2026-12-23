@@ -3,14 +3,6 @@ import { BETA } from '../config.js';
 
 const PREFIX = BETA ? 'orama-beta.' : 'ss.';
 
-export function hasSavedData() {
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.indexOf(PREFIX) === 0) return true;
-  }
-  return false;
-}
-
 export function get(key, fallback) {
   try {
     const raw = localStorage.getItem(PREFIX + key);

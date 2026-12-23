@@ -126,9 +126,12 @@ export function UpdatesScreen() {
     if (kept >= 0) index = kept;
     index = Math.min(index, items.length - 1);
     items.forEach(it => {
-      it.el = h('div', 'srow', list);
+      const value = it.value + (it.action ? ' · ' + it.action : '');
+      const long = !!it.action && value.length > 38;
+      it.el = h('div', 'srow' + (long ? ' two-line' : ''), list);
       h('span', 'srow-label', it.el).textContent = it.label;
-      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
+      h('span', 'srow-value', it.el).textContent = long ? it.action : value;
+      if (long) h('div', 'srow-sub', it.el).textContent = it.value;
     });
     const noteText = fresh && latest.notes ? 'What\'s new in ' + latest.version + ':\n' + latest.notes
       : installer ? '' : 'Updates install through Orama Server on your media server (port '
@@ -153,9 +156,12 @@ export function UpdatesScreen() {
     if (kept >= 0) index = kept;
     index = Math.min(index, items.length - 1);
     items.forEach(it => {
-      it.el = h('div', 'srow', list);
+      const value = it.value + (it.action ? ' · ' + it.action : '');
+      const long = !!it.action && value.length > 38;
+      it.el = h('div', 'srow' + (long ? ' two-line' : ''), list);
       h('span', 'srow-label', it.el).textContent = it.label;
-      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
+      h('span', 'srow-value', it.el).textContent = long ? it.action : value;
+      if (long) h('div', 'srow-sub', it.el).textContent = it.value;
     });
     const notesText = fresh && latest.notes ? 'What\'s new in ' + latest.version + ':\n' + latest.notes + '\n\n' : '';
     setText(notes, notesText + 'Update through the webOS Homebrew Channel, or install the .ipk from the GitHub release.');

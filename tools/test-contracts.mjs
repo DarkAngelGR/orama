@@ -637,7 +637,7 @@ test('Row supports explicit captionH alongside caption', () => {
   assert.equal(rowCustom.height - rowDefault.height, 10);
 });
 
-test('Continue Watching migration distinguishes fresh, signed-out, and explicit choices', () => {
+test('Continue Watching migration makes OK resume once, then keeps the choice', () => {
   const original = globalThis.localStorage;
   const entries = new Map();
   globalThis.localStorage = {
@@ -647,22 +647,14 @@ test('Continue Watching migration distinguishes fresh, signed-out, and explicit 
     setItem: (key, value) => entries.set(key, value),
   };
   try {
+    entries.set('ss.cwOpens', '"page"');
     migrateContinueWatching();
     assert.equal(entries.get('ss.cwOpens'), '"play"');
-    assert.equal(entries.get('ss.cwRedesignMigrated'), 'true');
+    assert.equal(entries.get('ss.cwResumeDefault'), 'true');
 
-    entries.clear();
-    entries.set('ss.askProfile', 'true');
+    entries.set('ss.cwOpens', '"page"');
     migrateContinueWatching();
     assert.equal(entries.get('ss.cwOpens'), '"page"');
-    assert.equal(entries.get('ss.cwRedesignMigrated'), 'true');
-
-    ['play', 'page'].forEach(choice => {
-      entries.clear();
-      entries.set('ss.cwOpens', JSON.stringify(choice));
-      migrateContinueWatching();
-      assert.equal(entries.get('ss.cwOpens'), JSON.stringify(choice));
-    });
   } finally {
     globalThis.localStorage = original;
   }

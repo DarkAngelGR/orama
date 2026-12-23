@@ -190,6 +190,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let hlsStarted = false;   // a transcode session exists on the server
   let mode = 'direct';
   let triedFallback = false;
+  let prepared = false;   // start() picked a version and tracks
   let triedDvDirect = false;   // a Dolby Vision conversion failed: played as it is
   let base = 0;             // HLS restarts at an offset; AVPlay time is relative to it
   let position = offset || 0;
@@ -352,7 +353,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function canConvert() {
-    return !!(media && !quality.kbps && (mode === 'direct' || forceDirect()));
+    return !!(media && !quality.kbps && mode === 'direct');
   }
 
   // The error card sits in the middle, with a way forward.
@@ -379,6 +380,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     add('Try again', () => {
       hideFailure();
       triedFallback = false;
+      if (!prepared) { start(); return; }
+      mode = decideMode();
       open(position).catch(e => failed(e.message));
     }, !canConvert());
     if (canConvert()) {
@@ -957,6 +960,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         m.endTimeOffset > m.startTimeOffset);
       renderTitles();
       mode = decideMode();
+      prepared = true;
       if (dvWithoutFallback(media) && !quality.kbps) {
         setTimeout(() => { if (mode === 'hls' && !triedDvDirect) toast('Converting the picture: this Dolby Vision version has no HDR the TV can show'); }, 2500);
       }
@@ -1021,7 +1025,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     } else {
       player.pause();
       paused = true;
-      showOsd(true);
+      showOsd();
     }
     markPaused(paused);
     report(paused ? 'paused' : 'playing');

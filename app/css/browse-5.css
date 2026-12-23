@@ -55,13 +55,12 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 }
 .person-facts:empty { display: none; }
 .person-bio {
-  margin-top: 12px; max-height: 122px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+  margin: 4px -12px -8px; padding: 8px 12px; max-height: 138px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .person-bio:empty { display: none; }
 .person-bio.more { color: var(--text); }
 .person-bio.focus {
-  padding: 8px 12px; margin-left: -12px; margin-right: -12px;
   border-radius: 16px;
   box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
 }

@@ -158,7 +158,7 @@ async function shoot(page, base) {
   // Start the app before the fixture writes any account data. A seeded account
   // with no saved preference would exercise the upgrade path instead.
   await page.goto(base + '/index.html');
-  await page.waitForFunction(() => localStorage.getItem('ss.cwRedesignMigrated') === 'true');
+  await page.waitForFunction(() => localStorage.getItem('ss.cwResumeDefault') === 'true');
   await homeShot('fresh', '1-home', 'OK Resume');
   await homeShot('page', '1b-home-open-page', 'OK Open page');
   const firstArt = await page.locator(home + ' .hero-img.on').getAttribute('src');

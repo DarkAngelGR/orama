@@ -67,7 +67,7 @@ export function DownloadsScreen() {
       { label: 'Password', value: watchlist.password() ? 'Set' : 'None', run: editPassword },
     ];
     items.forEach(it => {
-      const long = it.label === 'Orama Server' && String(it.value).length > 42;
+      const long = it.label === 'Orama Server' && (it.value + (it.action ? ' · ' + it.action : '')).length > 38;
       it.el = h('div', 'srow' + (long ? ' two-line' : ''), list);
       h('span', 'srow-label', it.el).textContent = it.label;
       if (long) {

@@ -180,7 +180,7 @@ export function SettingsScreen() {
           { label: 'Off', value: 'off', on: seasonPref() === 'off' },
         ],
         pick: id => { setSeason(id); build(); } },
-      { label: 'About', value: APP_NAME + ' ' + VERSION, help: 'Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''), kind: 'page', run: () => {} },
+      { label: 'About', value: APP_NAME + ' ' + VERSION, help: 'Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''), inert: true, run: () => {} },
       // For before/after recordings: brings back the full-screen gradients that took ~2s per repaint.
       ...(DEV ? [{ label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', help: 'Bring back full-screen software gradients for before-and-after performance comparisons.', kind: 'toggle', run: () => { setLegacyGradients(!legacyGradients()); build(); } }] : []),
     ]);

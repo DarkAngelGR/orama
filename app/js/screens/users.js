@@ -335,7 +335,8 @@ export function UsersScreen({ onDone } = {}) {
         if (action === 'left' || action === 'right') { emptyIndex = action === 'left' ? 0 : 1; paintEmpty(); return true; }
         if (action === 'enter') {
           if (emptyIndex === 0) {
-            if (isJellyfin()) router.open(() => import('./jellyfin-login.js').then(m => () => m.JellyfinLoginScreen({ onDone })));
+            if (isJellyfin()) router.open(() => import('./jellyfin-login.js').then(m => () => m.JellyfinLoginScreen({ onDone: onDone
+              || (() => { session.skipProfileOnce = true; window.dispatchEvent(new Event('flexplex:restart')); }) })));
             else { signOut(); window.dispatchEvent(new Event('flexplex:restart')); }
           } else router.back();
           return true;

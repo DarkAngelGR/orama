@@ -121,7 +121,7 @@
 }
 
 /* Confirm & Prompt modal cards */
-.screen.confirm, .screen.prompt { background: rgba(0, 0, 0, 0.72); }
+.screen.confirm, .screen.prompt { background: rgba(0, 0, 0, 0.9); }
 .modal-wrap {
   position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
   display: flex; align-items: center; justify-content: center;
