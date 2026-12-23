@@ -158,7 +158,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     subtitleSearch: () => ({
       server: session.server, item, mediaId: media && media.id,
       audioLang: langOf(audioStream),
-      alive: () => alive && !ended,
+      alive: () => alive && !ended && !playbackFailed(),
       onAdded: applyDownloadedSubtitle,
     }),
     setTiming: (streamId, ms) => subtitles.setOffset(streamId, ms),
@@ -1134,14 +1134,16 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   function openOptions(category) {
     const audios = streamsOf(part, 2).map(s => ({ label: audioLabel(s), stream: s, on: s === audioStream }));
-    const texts = [{ label: 'Off', stream: null, on: !subStream }].concat(streamsOf(part, 3).map(s => ({
-      label: subtitleLabel(s) + (subtitleForcesConversion(s, {
-        quality, media, audio: audioStream, forced: forceDirect(), refused: directRefused(part.id),
-      }) ? ' · converts' : ''),
-      stream: s, on: s === subStream,
-    })));
+    const texts = [{ label: 'Search subtitles…', search: true }].concat(
+      [{ label: 'Off', stream: null, on: !subStream }],
+      streamsOf(part, 3).map(s => ({
+        label: subtitleLabel(s) + (subtitleForcesConversion(s, {
+          quality, media, audio: audioStream, forced: forceDirect(), refused: directRefused(part.id),
+        }) ? ' · converts' : ''),
+        stream: s, on: s === subStream,
+      })),
+    );
     if (isSidecarText(subStream)) texts.push({ streamId: subStream.id, offset: subOffset(subStream.id) });
-    texts.push({ label: 'Search subtitles…', search: true });
 
     const versions = versionOptions();
     const qualities = versions.concat(qualitiesFor(media).map(q => ({ label: q.label, quality: q, on: q === quality })));
@@ -1679,6 +1681,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         else if (postplayPicker.isOpen && (action === 'up' || action === 'down' || action === 'enter')) postplayPicker.onKey(action);
         return true;
       }
+      if (action === 'playpause' || action === 'play' || action === 'pause') {
+        if (action === 'playpause') { if (seekTarget != null) commitSeek(); else togglePause(); }
+        else if (action === 'play') { if (paused) togglePause(); }
+        else if (!paused) togglePause();
+        return true;
+      }
       if (options.isOpen) return options.onKey(action);
       switch (action) {
         case 'enter':
@@ -1691,9 +1699,6 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           else if (el.classList.contains('osd-on') || paused) togglePause();
           else showOsd();
           return true;
-        case 'playpause': if (seekTarget != null) commitSeek(); else togglePause(); return true;
-        case 'play': if (paused) togglePause(); return true;
-        case 'pause': if (!paused) togglePause(); return true;
         case 'left':
           if (osdCol >= 0) { osdCol = stepOsd(-1); paintOsdFocus(); showOsd(true); return true; }
           seekBy(-1); return true;

@@ -66,6 +66,10 @@ test('subtitle search errors and the new stream after a download', () => {
   assert.equal(newSubtitleStream(streams, before, 'el').id, 5);
   assert.equal(newSubtitleStream(streams, before, 'ja'), null);
   assert.equal(newSubtitleStream(streams, before, '').id, 4);
+  const twins = streams.concat([ext({ id: 6, file: '/other.srt', title: 'Other', languageCode: 'eng' })]);
+  assert.equal(newSubtitleStream(twins, before, 'en', { title: 'Movie' }).id, 4);
+  assert.equal(newSubtitleStream(twins, before, 'en', { title: 'Missing' }), null);
+  assert.equal(newSubtitleStream(streams, before, 'en', { title: 'Renamed by the server' }).id, 4);
   assert.equal(subtitleDownloadUnconfirmed().indexOf('Downloaded') < 0, true);
 
   const current = { ratingKey: 'movie', Media: [{ id: 'src', Part: [{ id: 'src' }] }] };

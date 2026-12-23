@@ -115,17 +115,44 @@ export function externalSubtitleKeys(streams) {
   return out;
 }
 
+function hitTitle(hit) {
+  return String((hit && (hit.title || hit.displayTitle || hit.providerTitle)) || '').toLowerCase();
+}
+
+function streamTitle(s) {
+  return String((s && (s.title || s.displayTitle || '')) || '').toLowerCase();
+}
+
+function titlesOverlap(stream, hit) {
+  const a = streamTitle(stream);
+  const b = hitTitle(hit);
+  if (!a || !b) return false;
+  return a.indexOf(b) >= 0 || b.indexOf(a) >= 0;
+}
+
 // A newly downloaded external subtitle: its identity was not in `before`.
 // A language was asked for, so a different new track is not a match.
-export function newSubtitleStream(streams, before, language) {
+// When a search hit is given, prefer a title match. If several new tracks of
+// that language appeared, wait rather than picking one at random: a cancelled
+// download may still have landed on the server.
+export function newSubtitleStream(streams, before, language, hit) {
   const seen = before instanceof Set ? before : new Set(before || []);
   const fresh = (streams || []).filter(s => {
     const id = externalSubtitleKey(s);
     return id && !seen.has(id);
   });
   const want = key(language || '');
-  if (!want) return fresh[0] || null;
-  return fresh.find(s => key(s.languageCode || s.language) === want) || null;
+  const matches = want ? fresh.filter(s => key(s.languageCode || s.language) === want) : fresh;
+  if (!matches.length) return null;
+  if (hit) {
+    const titled = matches.find(s => titlesOverlap(s, hit));
+    if (titled) return titled;
+    // One new track is the usual success path, even if the server renamed it.
+    // Two or more same-language tracks need a title match so a late cancelled
+    // download is not applied in place of the one the user just picked.
+    if (matches.length > 1) return null;
+  }
+  return matches[0];
 }
 
 // The item id subtitle search, download and the refresh afterwards all use.

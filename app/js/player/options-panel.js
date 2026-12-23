@@ -60,9 +60,13 @@ export function createOptionsPanel(el, { onOpen, onClose, onChoose, onStop, subt
 
   function open(categories, category, opener) {
     panelCats = categories.filter(entry => entry.rows.length).map(({ id, label, rows, detail }) => {
-      const index = Math.max(0, rows.findIndex(row => row.on));
-      const chosen = rows[index];
-      return { id, label, rows, index, detail: detail == null && chosen.on ? chosen.label : detail };
+      const onAt = rows.findIndex(row => row.on);
+      const chosen = onAt >= 0 ? rows[onAt] : rows[0];
+      const searchAt = rows.findIndex(row => row.search);
+      // Long subtitle lists hide a last-row Search action. Open on it so it is
+      // reachable, while the gold check still marks the track that is playing.
+      const index = searchAt >= 0 ? searchAt : Math.max(0, onAt);
+      return { id, label, rows, index, detail: detail == null && chosen && chosen.on ? chosen.label : detail };
     });
     const direct = panelCats.findIndex(row => row.id === category);
     categoryIndex = Math.max(0, direct);
