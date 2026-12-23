@@ -55,7 +55,7 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 }
 .person-facts:empty { display: none; }
 .person-bio {
-  margin: 4px -12px -8px; padding: 8px 12px; max-height: 138px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
+  margin: 4px -12px 0; padding: 8px 12px; max-height: 138px; font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
 .person-bio:empty { display: none; }
@@ -65,7 +65,7 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
   box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
 }
 .person-bio-hint {
-  margin-top: 6px; color: var(--text-3); font: 600 var(--fs-micro)/28px var(--font);
+  margin-top: 10px; color: var(--text-3); font: 600 var(--fs-micro)/28px var(--font);
 }
 .person-bio-hint:empty, .person-bio-hint.hidden { display: none; }
 .person-sub { margin-top: 12px; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }

@@ -45,7 +45,8 @@
 .srow.kind-toggle .srow-value { min-width: 72px; text-align: right; }
 .srow.kind-danger .srow-label { color: #FF8A9A; }
 .srow.kind-danger.focus .srow-label { color: var(--on-focus); }
-.srow.two-line { height: 112px; align-items: flex-start; padding-top: 18px; }
+.srow.two-line { height: 112px; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; padding-top: 18px; }
+.srow.two-line .srow-sub { flex-basis: 100%; }
 .srow-sub { display: block; margin-top: 6px; font: 500 var(--fs-label)/28px var(--font); color: var(--text-2); white-space: normal; }
 .srow.focus .srow-sub { color: rgba(11, 12, 14, 0.72); }
 
