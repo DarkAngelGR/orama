@@ -1,6 +1,6 @@
 .together-lobby {
   position: absolute; left: 640px; top: 50%; width: 640px; padding: 32px; transform: translateY(-50%);
-  border-radius: var(--r-card); background: var(--surface); text-align: center;
+  border-radius: 28px; background: var(--glass-strong); border: 1px solid var(--glass-border); text-align: center;
 }
 .together-lobby-title { font: 700 var(--fs-h2)/1.1 var(--font); }
 .together-lobby-people { margin-top: 16px; font: 600 var(--fs-body)/36px var(--font); color: var(--text-2); }

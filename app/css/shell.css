@@ -1,51 +1,71 @@
 /* ---------- top bar (.rail.topbar) ---------- */
 
 .rail.topbar {
-  position: absolute; z-index: 10; left: 0; top: 0; width: 1920px; height: 96px;
+  position: absolute; z-index: 10; left: 0; top: 0; width: 1920px; height: 110px;
 }
 .topbar-shade {
   position: absolute; left: 0; top: 0; width: 1920px; height: 160px;
   background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
   pointer-events: none;
 }
-.rail-mark {
-  position: absolute; left: var(--safe-x); top: 26px; width: 44px; height: 44px;
+.rail-brand {
+  position: absolute; left: 80px; top: 32px; height: 64px;
+  display: flex; align-items: center;
+  padding: 0 24px 0 18px;
+  border-radius: 32px;
+  background: var(--glass);
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
-.rail-mark svg { width: 44px; height: 44px; display: block; }
-.rail-hat { position: absolute; left: 2px; top: -16px; width: 44px; height: 28px; pointer-events: none; }
-.rail-hat svg { width: 44px; height: 28px; }
+.rail-mark {
+  position: relative; left: auto; top: auto; width: 36px; height: 36px; flex: none;
+}
+.rail-mark svg { width: 36px; height: 36px; display: block; }
+.rail-hat { position: absolute; left: 2px; top: -16px; width: 36px; height: 24px; pointer-events: none; }
+.rail-hat svg { width: 36px; height: 24px; }
+.rail-word {
+  margin-left: 12px;
+  font: 800 26px/36px var(--font); letter-spacing: -0.02em; color: var(--text);
+}
 
 .topbar-tabs {
-  position: absolute; left: 160px; top: 20px; height: 56px; white-space: nowrap;
+  position: absolute; left: 50%; top: 30px; height: 68px;
+  padding: 6px; white-space: nowrap;
+  border-radius: 34px;
+  background: var(--glass);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transform: translateX(-50%);
 }
 .topbar-tab {
   display: inline-flex; align-items: center; vertical-align: top; position: relative;
-  height: 56px; padding: 0 24px; margin-right: 8px;
-  border-radius: var(--r-control);
-  font: 600 var(--fs-body)/56px var(--font); color: var(--text-2);
+  height: 54px; padding: 0 26px; margin-right: 6px;
+  border-radius: 27px;
+  font: 600 var(--fs-label)/54px var(--font); color: var(--text-2);
   white-space: nowrap;
 }
+.topbar-tab:last-child { margin-right: 0; }
 .topbar-tab-label {
   display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: top;
 }
 .topbar-tab-caret { margin-left: 6px; flex: none; }
 .topbar-tab .status-dot { margin-left: 10px; }
-.topbar-tab.cur { color: var(--text); }
-.topbar-tab.cur::after {
-  content: ''; position: absolute; left: 50%; margin-left: -12px; bottom: -10px;
-  width: 24px; height: 4px; border-radius: 2px; background: var(--gold);
+.topbar-tab.cur { color: var(--text); background: rgba(255, 255, 255, 0.14); }
+.topbar-tab.focus {
+  background: var(--focus); color: var(--on-focus);
+  box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
 }
-.topbar-tab.focus { background: var(--focus); color: var(--on-focus); }
-.topbar-tab.cur.focus::after { background: var(--gold-deep); bottom: 6px; }
 
 .topbar-cluster {
-  position: absolute; right: var(--safe-x); top: 20px; height: 56px;
+  position: absolute; right: 80px; top: 32px; height: 64px;
   display: flex; align-items: center; white-space: nowrap;
+  padding: 0 20px 0 10px;
+  border-radius: 32px;
+  background: var(--glass);
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 .topbar-status {
-  display: inline-flex; align-items: center; height: 56px; padding: 0 20px; margin-right: 16px;
-  border-radius: 28px; background: var(--control);
-  font: 600 var(--fs-label)/56px var(--font); color: var(--text-2);
+  display: inline-flex; align-items: center; height: 44px; padding: 0 16px; margin-right: 12px;
+  border-radius: 22px; background: rgba(255, 255, 255, 0.08);
+  font: 600 var(--fs-label)/44px var(--font); color: var(--text-2);
   max-width: 260px; overflow: hidden;
 }
 .topbar-status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -56,13 +76,13 @@
 }
 
 .topbar-profile {
-  display: inline-flex; align-items: center; height: 56px; padding: 8px 20px 8px 8px;
-  margin-right: 16px; border-radius: 28px; background: var(--control);
+  display: inline-flex; align-items: center; height: 48px; padding: 4px 16px 4px 4px;
+  margin-right: 16px; border-radius: 24px; background: transparent;
   font: 600 var(--fs-label)/40px var(--font); color: var(--text);
 }
 .topbar-av {
   position: relative; width: 40px; height: 40px; border-radius: 20px;
-  background: var(--surface-2); color: var(--text); text-align: center;
+  background: linear-gradient(135deg, #F5C451, #D99B26); color: var(--gold-ink); text-align: center;
   font: 800 var(--fs-micro)/40px var(--font); margin-right: 12px; overflow: hidden; flex: none;
 }
 .topbar-av img {
@@ -75,13 +95,16 @@
   border-radius: var(--r-chip); background: var(--surface-2); color: var(--text);
   font: 700 var(--fs-label)/28px var(--font); flex: none;
 }
-.topbar-profile.focus { background: var(--focus); color: var(--on-focus); }
+.topbar-profile.focus {
+  background: var(--focus); color: var(--on-focus);
+  box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
+}
 .topbar-profile.focus .topbar-av { background: var(--on-focus); color: var(--focus); }
 .topbar-profile.focus .topbar-kids { background: rgba(11, 12, 14, 0.14); color: var(--on-focus); }
 
 .topbar-clock {
-  height: 56px; line-height: 56px;
-  font: 600 var(--fs-body)/56px var(--font); color: var(--text-2);
+  height: 48px; line-height: 48px;
+  font: 600 var(--fs-label)/48px var(--font); color: var(--text-2);
   font-variant-numeric: tabular-nums;
   transition: opacity 400ms linear; will-change: opacity;
 }
@@ -89,7 +112,7 @@
 
 /* Standalone clock on pushed non-player screens (crumb + clock). */
 .clock {
-  position: absolute; z-index: 10; right: var(--safe-x); top: 40px; pointer-events: none;
+  position: absolute; z-index: 10; right: var(--safe-x); top: 44px; pointer-events: none;
   font: 600 var(--fs-body)/30px var(--font); color: var(--text-2); font-variant-numeric: tabular-nums;
 }
 

@@ -35,9 +35,10 @@ export class Row {
     this.ring.style.height = (this.size.h + 16) + 'px';
 
     this.captionH = captionH != null ? captionH : (caption ? 64 : 0);
-    const contentH = this.size.h + (caption ? this.captionH + 10 : 0);
-    clip.style.height = (contentH + 10) + 'px';
-    this.height = (title ? 52 : 0) + contentH + 16;
+    const internal = kind === 'wide' && caption;
+    const contentH = internal ? this.size.h : this.size.h + (caption ? this.captionH + 10 : 0);
+    clip.style.height = (contentH + (internal ? 20 : 10)) + 'px';
+    this.height = (title ? 52 : 0) + contentH + (internal ? 26 : 16);
     this.el.style.height = this.height + 'px';
 
     const visible = Math.ceil((1920 - inset) / this.step);

@@ -64,8 +64,11 @@ export function mountCrumb(parent) {
 export function Rail(parent, { current, onActivate }) {
   const el = h('nav', 'rail topbar', parent);
   h('div', 'topbar-shade', el);
-  const mark = h('div', 'rail-mark', el);
+  const brand = h('div', 'rail-brand', el);
+  const mark = h('div', 'rail-mark', brand);
   mark.innerHTML = MARK_SVG;
+  const word = h('div', 'rail-word', brand);
+  setText(word, 'Orama');
   const tabsEl = h('div', 'topbar-tabs', el);
   const cluster = h('div', 'topbar-cluster', el);
 

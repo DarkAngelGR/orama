@@ -4,7 +4,7 @@
 .player-stage, .av-object { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; }
 
 .osd { position: absolute; top: 0; left: 0; width: 1920px; height: 1080px; opacity: 0; transition: opacity 250ms ease; will-change: opacity; }
-.osd-on .osd { opacity: 1; }
+.osd-on .osd, .options-open .osd { opacity: 1; }
 html.fast .osd, html.no-motion .osd { transition: none; }
 .osd-top {
   position: absolute; top: 0; left: 0; width: 1920px; height: 200px; padding: 48px 80px 0;
@@ -18,13 +18,15 @@ html.fast .osd, html.no-motion .osd { transition: none; }
   color: rgba(255, 255, 255, 0.85); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .osd-bottom {
-  position: absolute; bottom: 0; left: 0; width: 1920px; height: 380px;
-  background: linear-gradient(0deg, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0.5) 46%, transparent);
+  position: absolute; left: 80px; bottom: 44px; width: 1760px; height: 196px;
+  padding: 26px 32px; border-radius: 34px;
+  background: var(--glass-strong);
+  border: 1px solid rgba(255, 255, 255, 0.18);
 }
-/* 1728px matches OSD_BAR_W in player.js */
-.osd-bar { position: absolute; left: 96px; width: 1728px; top: 200px; height: 8px; border-radius: 5px; background: rgba(255, 255, 255, 0.22); }
+/* 1696px matches OSD_BAR_W in player.js */
+.osd-bar { position: absolute; left: 32px; width: 1696px; top: 26px; height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.22); }
 .seeking .osd-bar { height: 12px; }
-.osd-chapters { position: absolute; left: 0; top: 0; width: 1728px; height: 10px; }
+.osd-chapters { position: absolute; left: 0; top: 0; width: 1696px; height: 10px; }
 .osd-chap { position: absolute; left: 0; top: -6px; width: 3px; height: 22px; background: rgba(255, 255, 255, 0.75); }
 .osd-fill {
   position: absolute; top: 0; left: 0; width: 100%; height: 100%;
@@ -43,7 +45,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 .seeking .osd-seek { display: block; }
 /* Preview picture of the seek target, above the time label */
 .osd-thumb {
-  display: none; position: absolute; left: 0; bottom: 248px; width: 320px; height: 180px;
+  display: none; position: absolute; left: 0; bottom: 212px; width: 320px; height: 180px;
   border-radius: 10px; overflow: hidden; background: #000;
   box-shadow: 0 0 0 3px #fff; will-change: transform;
 }
@@ -53,7 +55,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 .osd-thumb.sprite .osd-sprite { display: block; }
 .seeking .osd-thumb.has { display: block; }
 .osd-times {
-  position: absolute; left: 96px; width: 1728px; top: 224px;
+  position: absolute; left: 32px; width: 1696px; top: 48px;
   display: flex; justify-content: space-between; align-items: baseline;
   font: 600 var(--fs-label)/30px var(--font); color: var(--text);
 }
@@ -63,19 +65,23 @@ html.fast .osd, html.no-motion .osd { transition: none; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .osd-actions {
-  position: absolute; left: 96px; right: 96px; top: 268px; height: 64px;
+  position: absolute; left: 32px; right: 32px; top: 112px; height: 58px;
   display: flex; align-items: center; white-space: nowrap;
 }
 .osd-pill {
-  display: inline-flex; align-items: center; flex: 0 1 auto; height: 64px; margin-right: 12px;
-  padding: 0 20px; border-radius: var(--r-control); background: var(--control); color: var(--text);
+  display: inline-flex; align-items: center; flex: 0 1 auto; height: 58px; margin-right: 12px;
+  padding: 0 22px; border-radius: 29px; background: rgba(255, 255, 255, 0.12); color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   font: 600 var(--fs-label)/30px var(--font); white-space: nowrap; min-width: 0;
 }
 .osd-pill:last-child { margin-right: 0; }
 .osd-pill b { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 .osd-pill b:empty { display: none; }
-.osd-pill.focus { background: var(--focus); color: var(--on-focus); }
-.osd-ep { flex: 0 0 64px; justify-content: center; padding: 0; }
+.osd-pill.focus {
+  background: var(--focus); color: var(--on-focus); border-color: var(--focus);
+  box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
+}
+.osd-ep { flex: 0 0 58px; justify-content: center; padding: 0; }
 .osd-ep svg { width: 26px; height: 26px; }
 .osd-more { font-size: 30px; }
 
@@ -86,6 +92,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 }
 .pause-big svg { width: 88px; height: 88px; display: block; }
 .paused .pause-big { opacity: 1; }
+.osd-on .pause-big, .options-open .pause-big { opacity: 0; }
 /* The time of day, top right while paused */
 .pause-clock {
   position: absolute; z-index: 3; top: 52px; right: 80px; font: 700 64px/1 var(--font); letter-spacing: -0.02em;
@@ -94,7 +101,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 }
 .paused .pause-clock { opacity: 1; }
 /* The small OSD clock takes this corner while the controls are up. */
-.osd-on .pause-clock { opacity: 0; }
+.osd-on .pause-clock, .options-open .pause-clock { opacity: 0; }
 .paused .together-chip { top: 140px; }
 .osd-on .together-chip { top: 124px; }
 
@@ -105,9 +112,9 @@ html.fast .osd, html.no-motion .osd { transition: none; }
   text-shadow: 0 2px 6px #000, 0 0 3px #000, 0 0 3px #000;
 }
 .player.has-skip .subs { bottom: 160px; }
-.osd-on .subs, .osd-on.has-skip .subs { bottom: 392px; }
-.player.seeking .subs { bottom: 448px; }
-.options-open .subs:not(.subs-top) { right: 712px; }
+.osd-on .subs, .osd-on.has-skip .subs { bottom: 280px; }
+.player.seeking .subs { bottom: 420px; }
+.options-open .subs:not(.subs-top) { right: 710px; bottom: 280px; }
 .in-lobby .subs { bottom: 160px; }
 .player.guarded .subs { left: 80px; right: 800px; }
 /* Translated signs (anime) sit at the top, clear of the OSD title */
@@ -132,11 +139,12 @@ html.subs-bg .subs-text {
 
 /* Skip intro / credits: takes OK while visible, and while the pill row is not focused. */
 .skip {
-  position: absolute; z-index: 4; right: 80px; bottom: 80px; height: 64px; padding: 0 28px;
-  border-radius: var(--r-control); background: var(--control); color: var(--text);
-  font: 700 var(--fs-body)/64px var(--font); white-space: nowrap;
+  position: absolute; z-index: 4; right: 80px; bottom: 80px; height: 58px; padding: 0 28px;
+  border-radius: 29px; background: var(--glass); color: var(--text);
+  border: 1px solid var(--glass-border);
+  font: 700 var(--fs-body)/56px var(--font); white-space: nowrap;
 }
-.osd-on .skip { bottom: 220px; }
+.osd-on .skip { bottom: 260px; }
 .player:not(.paused):not(.seeking):not(.picker-open):not(.options-open):not(.guarded) .skip:not(.idle) {
   background: var(--focus); color: var(--on-focus);
 }
@@ -144,9 +152,9 @@ html.subs-bg .subs-text {
 
 /* The same recycled list displays categories, choices, and subtitle search. */
 .options-menu {
-  position: absolute; z-index: 6; right: 80px; bottom: 80px; width: 600px; padding: 16px;
-  background: rgba(25, 27, 31, .98); border: 1px solid rgba(255, 255, 255, .16);
-  border-radius: var(--r-card); contain: layout paint;
+  position: absolute; z-index: 6; right: 80px; bottom: 262px; width: 590px; padding: 24px;
+  background: var(--glass-strong); border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 30px; contain: layout paint;
   transform: translateY(8px); opacity: 0; visibility: hidden;
 }
 .options-open .options-menu {
@@ -174,8 +182,8 @@ html.subs-bg .subs-text {
 .opts-label, .opts-detail { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Row heights match the recycled list in player.js. */
 .opts-row {
-  position: absolute; top: 0; left: 0; width: 100%; height: 58px; padding: 0 14px;
-  display: flex; align-items: center; border-radius: var(--r-control);
+  position: absolute; top: 0; left: 0; width: 100%; height: 58px; padding: 0 16px;
+  display: flex; align-items: center; border-radius: 16px;
 }
 .opts-content { flex: 1; min-width: 0; }
 .options-menu:not(.opts-categories) .opts-row:not(.two-line) .opts-detail { display: none; }
@@ -199,7 +207,7 @@ html.fast .options-open .options-menu, html.no-motion .options-open .options-men
 
 .upnext, .player-error {
   position: absolute; z-index: 5; right: 80px; bottom: 80px; width: 640px; padding: 32px;
-  border-radius: var(--r-card); background: var(--surface);
+  border-radius: 28px; background: var(--glass-strong); border: 1px solid var(--glass-border);
 }
 .upnext-label { font: 700 var(--fs-micro)/28px var(--font); color: var(--text-2); letter-spacing: .14em; text-transform: uppercase; }
 .upnext-title { margin: 12px 0; font: 700 var(--fs-h2)/1.1 var(--font); }
@@ -208,7 +216,7 @@ html.fast .options-open .options-menu, html.no-motion .options-open .options-men
 .player-error { font: 600 var(--fs-body)/36px var(--font); }
 .player .osd-postplay {
   top: auto; right: 80px; bottom: 80px; width: 640px; height: 480px; padding: 32px;
-  border-radius: var(--r-card); background: var(--surface); contain: strict;
+  border-radius: 28px; background: var(--glass-strong); border: 1px solid var(--glass-border); contain: strict;
 }
 .osd-postplay .choice-list { height: 380px; }
 .osd-postplay .tracks-opt-label, .detail .tracks-opt-label { overflow: hidden; text-overflow: ellipsis; }

@@ -5,7 +5,7 @@
 }
 .osd-play-mode {
   flex: none; height: 34px; padding: 0 12px; margin-right: 16px; border-radius: var(--r-chip);
-  background: var(--surface); color: var(--text); line-height: 34px;
+  background: var(--glass); color: var(--text); line-height: 34px;
 }
 .osd-play-mode:empty { display: none; }
 .osd-play.direct .osd-play-mode, .osd-play.stream .osd-play-mode { color: var(--ok); }

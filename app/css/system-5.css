@@ -60,7 +60,7 @@
 .server-chip {
   flex: none; height: 36px; margin-left: 20px; padding: 0 14px; border-radius: var(--r-chip);
   font: 700 var(--fs-label)/36px var(--font); letter-spacing: 0.04em; text-transform: uppercase;
-  background: var(--surface-2); color: var(--text);
+  background: var(--glass); color: var(--text);
 }
 .server-chip.ok { color: var(--ok); }
 .server-chip.warn { color: var(--warn); }

@@ -17,9 +17,9 @@
 .hero-info.hero-swap-a { animation: hero-swap-a 280ms var(--ease); }
 .hero-info.hero-swap-b { animation: hero-swap-b 280ms var(--ease); }
 
-/* The focused button gives a small press when OK is pressed. */
-@keyframes press-a { 50% { transform: scale(0.95); } }
-@keyframes press-b { 50% { transform: scale(0.95); } }
+/* The focused button dips in opacity when OK is pressed. Scale is avoided on Tizen 4K. */
+@keyframes press-a { 50% { opacity: 0.82; } }
+@keyframes press-b { 50% { opacity: 0.82; } }
 .btn.press-a { animation: press-a 170ms var(--ease); }
 .btn.press-b { animation: press-b 170ms var(--ease); }
 

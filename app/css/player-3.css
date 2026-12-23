@@ -1,7 +1,7 @@
 /* Watch Together status and waiting room */
 .together-chip {
   position: absolute; top: 88px; right: 80px; height: 40px; padding: 0 16px;
-  border-radius: var(--r-chip); background: var(--surface); color: var(--text);
+  border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text);
   font: 600 var(--fs-label)/40px var(--font); white-space: nowrap;
   max-width: 560px; overflow: hidden; text-overflow: ellipsis;
   opacity: 0; transition: opacity var(--t-ring) ease; will-change: opacity;

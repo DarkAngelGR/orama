@@ -1,6 +1,7 @@
 .search .search-bar {
   position: absolute; top: 120px; left: 80px; width: 1760px; height: 80px; padding: 0 32px;
-  border-radius: var(--r-control); background: var(--surface); display: flex; align-items: center;
+  border-radius: 40px; background: var(--glass-strong); border: 1px solid var(--glass-border);
+  display: flex; align-items: center;
 }
 .search .search-bar > .ring {
   top: -8px; left: -8px; width: 1776px; height: 96px;
@@ -16,7 +17,7 @@
 .search-chips { position: absolute; top: 216px; left: 80px; right: 80px; height: 40px; overflow: hidden; }
 .search-chip {
   display: inline-block; height: 40px; padding: 0 14px; margin-right: 12px;
-  border-radius: var(--r-chip); background: var(--surface-2); color: var(--text-2);
+  border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-2);
   font: 600 var(--fs-label)/40px var(--font);
 }
 .search-status { position: absolute; top: 280px; left: 80px; color: var(--text-2); font: 600 var(--fs-body)/36px var(--font); }

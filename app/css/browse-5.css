@@ -17,17 +17,19 @@
 .home-tizen .hero-img { transition: none; will-change: auto; }
 /* Keep the end of each summary legible over light backgrounds. */
 .aperture .hero-fade {
-  background: linear-gradient(90deg, rgba(0,0,0,.68) 320px, transparent 620px);
+  background:
+    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.88) 32%, rgba(0, 0, 0, 0.38) 62%, rgba(0, 0, 0, 0.08) 100%),
+    linear-gradient(0deg, #000000 0%, rgba(0, 0, 0, 0.86) 24%, rgba(0, 0, 0, 0.18) 64%, rgba(0, 0, 0, 0.50) 100%);
 }
 .aperture .hero-fade::before, .aperture .hero-fade::after {
   content: ''; position: absolute; left: 0;
 }
 .aperture .hero-fade::before {
-  top: 0; width: 320px; height: 720px;
+  top: 0; width: 420px; height: 720px;
   background: linear-gradient(90deg, var(--bg), transparent);
 }
 .aperture .hero-fade::after {
-  bottom: 0; width: 1280px; height: 240px;
+  bottom: 0; width: 1280px; height: 280px;
   background: linear-gradient(transparent, var(--bg));
 }
 html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
@@ -55,7 +57,7 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 .person-sub { margin-top: 12px; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
 .person-rows { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }
 .person > .clock, .browse > .clock, .catalog > .clock {
-  right: 80px; top: 40px; font: 600 var(--fs-body)/30px var(--font); color: var(--text-2);
+  right: 80px; top: 44px; font: 600 var(--fs-body)/30px var(--font); color: var(--text-2);
 }
 
 .library.rail-open .grid .tile-cap, .library.rail-open .grid .tile-sub { opacity: 1; }

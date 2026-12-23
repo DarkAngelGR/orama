@@ -20,7 +20,7 @@ html.no-motion .rows-track, html.no-motion .row-track, html.no-motion .grid-trac
 html.no-motion .row-track > .ring, html.no-motion .grid-track > .ring { transition: none; }
 
 .tile { position: absolute; top: 0; left: 0; contain: strict; }
-.tile-frame { position: relative; border-radius: var(--r-tile); overflow: hidden; background: var(--surface-2); }
+.tile-frame { position: relative; border-radius: var(--r-tile); overflow: hidden; background: #14171D; border: 1px solid rgba(255, 255, 255, 0.12); }
 .tile-ph {
   position: absolute; top: 0; left: 0; right: 0; bottom: 0;
   display: flex; align-items: flex-end; padding: 18px;
@@ -32,6 +32,21 @@ html.no-motion .row-track > .ring, html.no-motion .grid-track > .ring { transiti
 .tile-img.in + .tile-ph { visibility: hidden; }
 .tile-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255,255,255,.22); }
 .tile-bar i { display: block; height: 100%; background: var(--gold); transform-origin: 0 0; }
+.tile-wide .tile-foot {
+  position: absolute; left: 12px; right: 12px; bottom: 12px;
+  padding: 12px 16px 14px; border-radius: 14px;
+  background: rgba(16, 18, 24, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.tile-wide .tile-cap, .tile-wide .tile-sub {
+  height: 28px; margin-top: 0; font: 700 var(--fs-label)/28px var(--font);
+}
+.tile-wide .tile-sub { font-weight: 500; margin-top: 2px; }
+.tile-wide .tile-bar {
+  position: relative; left: auto; right: auto; bottom: auto;
+  height: 5px; margin-top: 8px; border-radius: 3px;
+}
+.tile-wide .tile-bar i { border-radius: 3px; }
 .tile-badge {
   position: absolute; top: 10px; right: 10px; min-width: 36px; height: 36px; padding: 0 12px;
   border-radius: var(--r-chip); background: var(--surface); color: var(--text);
@@ -59,8 +74,9 @@ html.no-motion .row-track > .ring, html.no-motion .grid-track > .ring { transiti
 .lib-count { margin-left: 16px; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); font-variant-numeric: tabular-nums; }
 .lib-controls { display: flex; flex: none; margin-left: auto; padding-left: 24px; }
 .library .lib-controls .btn, .library .grid-retry, .home-empty .btn, .search .search-choice {
-  display: inline-flex; height: 56px; padding: 0 24px; border-radius: var(--r-control);
-  font: 600 var(--fs-body)/56px var(--font); background: var(--control); color: var(--text);
+  display: inline-flex; height: 56px; padding: 0 24px; border-radius: 28px;
+  font: 600 var(--fs-body)/56px var(--font); background: var(--glass); color: var(--text);
+  border: 1px solid var(--glass-border);
   box-shadow: none; transition: none;
 }
 .library .lib-controls .btn { display: block; margin: 0 0 0 12px; }

@@ -13,7 +13,7 @@
 .ep-season {
   position: absolute; left: 0; top: 0; width: 100%; height: 72px;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 20px; border-radius: var(--r-control); background: var(--title-surface, var(--surface));
+  padding: 0 20px; border-radius: 28px; background: var(--glass); border: 1px solid var(--glass-border);
   color: var(--text); font: 600 var(--fs-body)/36px var(--font);
 }
 .ep-season-name, .ep-title, .ep-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -29,7 +29,7 @@
 .ep-card {
   position: absolute; top: 0; left: 0; width: 100%; height: 176px; contain: strict;
   display: flex; align-items: center; padding: 7px;
-  border-radius: var(--r-card); background: var(--title-surface, var(--surface));
+  border-radius: 28px; background: var(--glass); border: 1px solid rgba(255, 255, 255, 0.12);
 }
 .ep-still {
   position: relative; width: 288px; height: 162px; overflow: hidden; flex: none;

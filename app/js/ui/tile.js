@@ -8,7 +8,7 @@ import { ratingLabel } from '../util/rated.js';
 
 export const KINDS = {
   poster: { w: 220, h: 330 },
-  wide: { w: 400, h: 225 },
+  wide: { w: 418, h: 235 },
   grid: { w: 216, h: 324 },
   land: { w: 360, h: 202 },
   'grid-land': { w: 400, h: 225 },
@@ -19,8 +19,9 @@ export const KINDS = {
 export function createTile(kind, { caption = false, captionH = 64, search = false } = {}) {
   const size = KINDS[kind];
   const el = h('div', 'tile tile-' + kind);
+  const internal = kind === 'wide' && caption;
   el.style.width = size.w + 'px';
-  el.style.height = (size.h + (caption ? captionH + (captionH === 32 ? 8 : 10) : 0)) + 'px';
+  el.style.height = (internal ? size.h : size.h + (caption ? captionH + (captionH === 32 ? 8 : 10) : 0)) + 'px';
   const frame = h('div', 'tile-frame', el);
   frame.style.width = size.w + 'px';
   frame.style.height = size.h + 'px';
@@ -33,9 +34,16 @@ export function createTile(kind, { caption = false, captionH = 64, search = fals
   let cap = null;
   let sub = null;
   if (caption) {
-    cap = h('div', 'tile-cap', el);
-    if (captionH === 32) el.classList.add('tile-single-caption');
-    else sub = h('div', 'tile-sub', el);
+    if (internal) {
+      const foot = h('div', 'tile-foot', frame);
+      cap = h('div', 'tile-cap', foot);
+      sub = h('div', 'tile-sub', foot);
+      foot.appendChild(bar);
+    } else {
+      cap = h('div', 'tile-cap', el);
+      if (captionH === 32) el.classList.add('tile-single-caption');
+      else sub = h('div', 'tile-sub', el);
+    }
   }
   return { el, img, ph, badge, bar, fill, cap, sub, kind, size, search, item: null };
 }

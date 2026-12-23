@@ -51,8 +51,8 @@ const TIMELINE_MS = 10000;
 const TOAST_MS = 1800;
 const THUMBS_AFTER_MS = 3000;   // fetch seek previews once playback has settled
 const THUMB_W = 320;
-const OSD_BAR_X = 96;    // .osd-bar left
-const OSD_BAR_W = 1728;  // .osd-bar width; the knob, ticks and preview share it
+const OSD_BAR_X = 32;    // .osd-bar left inside the floating capsule
+const OSD_BAR_W = 1696;  // .osd-bar width; the knob, ticks and preview share it
 
 // Language of a stream, for carrying the user's track choice to the next episode.
 function langOf(s) {
@@ -465,7 +465,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
     // Centred over the knob, kept on screen at both ends.
     const p = duration ? Math.max(0, Math.min(1, ms / duration)) : 0;
-    const x = Math.max(24, Math.min(1920 - THUMB_W - 24, Math.round(OSD_BAR_X + p * OSD_BAR_W - THUMB_W / 2)));
+    const x = Math.max(8, Math.min(1760 - THUMB_W - 8, Math.round(OSD_BAR_X + p * OSD_BAR_W - THUMB_W / 2)));
     setTransform(thumbEl, 'translateX(' + x + 'px)');
     toggleClass(thumbEl, 'has', true);
   }
