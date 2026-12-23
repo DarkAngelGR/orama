@@ -647,7 +647,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     });
   }
 
-  async function open(atMs, stayPaused = false) {
+  async function open(atMs, { stayPaused = false, ownErrors = false } = {}) {
     const gen = ++openGen;
     openingError = null;
     const server = session.server;
@@ -710,29 +710,34 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (mode === 'direct') showPlayback(null);
     log('play', mode, quality.id, item.title, media.container + '/' + media.videoCodec + '/' + (audioStream && audioStream.codec), 'at', clock(atMs));
     const uhdOut = !quality.kbps || quality.height >= 2160;
-    let rejected = false;
-    const backendFailure = new Promise((_, reject) => {
-      openingError = msg => {
-        rejected = true;
-        reject(new Error(msg));
-      };
-    });
-    const stillOpening = () => !rejected && !openIsStale(alive, gen, openGen);
-    await Promise.race([backendFailure, (async () => {
-      player.open(url, { uhd: uhdOut && media.videoResolution === '4k' && supports4K() });
-      if (!stillOpening()) return;
-      await player.prepare();
-      if (!stillOpening()) return;
-      if (mode === 'direct') {
-        applyTracks();
-        if (atMs > 0) await player.seek(atMs);
-      }
-      if (!stillOpening()) return;
-      syncSubtitles(true);
-      await player.play();
-    })()]);
+    // A subtitle choice waits for its reopen and any fallback before reporting
+    // success. Let it handle backend callbacks through the same rejection path.
+    let backendFailure = null;
+    let backendError = null;
+    if (ownErrors) {
+      backendFailure = new Promise((_, reject) => {
+        openingError = msg => {
+          backendError = new Error(msg);
+          reject(backendError);
+        };
+      });
+      backendFailure.catch(() => {}); // AVPlay can report an error before returning.
+    }
+    const waitForBackend = task => backendFailure ? Promise.race([backendFailure, task]) : task;
+    player.open(url, { uhd: uhdOut && media.videoResolution === '4k' && supports4K() });
+    if (backendError) throw backendError;
+    await waitForBackend(player.prepare());
     if (openIsStale(alive, gen, openGen)) return;
-    openingError = null;
+    if (mode === 'direct') {
+      applyTracks();
+      if (atMs > 0) await waitForBackend(player.seek(atMs));
+    }
+    if (openIsStale(alive, gen, openGen)) return;
+    syncSubtitles(true);
+    if (backendError) throw backendError;
+    const playback = player.play();
+    if (ownErrors) await waitForBackend(playback);
+    if (openIsStale(alive, gen, openGen)) return;
     // Some TVs switch to the file's default subtitle once playback starts:
     // select ours again a moment later.
     if (mode === 'direct' && isEmbeddedText(subStream)) {
@@ -742,10 +747,12 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
           && mode === 'direct' && subStream === want) applyTracks();
       }, 1200);
     }
-    started = true;
     // Reopened in the lobby (e.g. a quality change): stay paused until the group starts.
     paused = stayPaused || !!(lobby && together && !together.follow);
     if (paused) player.pause();
+    if (backendError) throw backendError;
+    started = true;
+    openingError = null;
     paintLobbyHint();
     if (!playSent) { playSent = true; playDone(playAt, mode); }
     position = mode === 'direct' ? atMs : base;
@@ -908,7 +915,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
   }
 
-  function failed(msg, stayPaused = false) {
+  function failed(msg, reopen) {
     if (!alive || ended) return;
     if (mode === 'direct' && forceDirect() && !quality.kbps) {
       error('direct play failed (forced)', msg);
@@ -923,7 +930,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       // directly; a failure later on may just be the network.
       failMsg = started ? '' : msg || 'failed';
       mode = 'hls';
-      return open(position, stayPaused).catch(e => failed(e.message, stayPaused));
+      return open(position, reopen).catch(e => failed(e.message, reopen));
     }
     if (mode === 'hls' && !started && !triedDvDirect && !quality.kbps && media && dvWithoutFallback(media)) {
       // The server couldn't convert this Dolby Vision version: better to play it
@@ -933,7 +940,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       triedFallback = true;
       mode = 'direct';
       toast('Your server couldn\'t convert this Dolby Vision version, so it plays as it is: colours may look off');
-      return open(position, stayPaused).catch(e => failed(e.message, stayPaused));
+      return open(position, reopen).catch(e => failed(e.message, reopen));
     }
     error('playback failed', msg);
     showFailure('Playback failed: ' + msg);
@@ -1264,8 +1271,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       mode = wanted;
       triedFallback = false;
       subtitles.reset();
-      const stayPaused = category === 'subtitles' && paused;
-      await open(position, stayPaused).catch(e => failed(e.message, stayPaused));
+      const reopen = category === 'subtitles' ? { stayPaused: paused, ownErrors: true } : undefined;
+      await open(position, reopen).catch(e => failed(e.message, reopen));
     }
   }
 
