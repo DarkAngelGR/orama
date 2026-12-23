@@ -13,6 +13,7 @@
   transition: transform var(--t-track) var(--ease); will-change: transform;
 }
 .users-ring { top: 4px; left: 16px; width: 216px; height: 216px; }
+html.fast .users-ring { transition-duration: var(--t-track-fast); }
 .user {
   position: relative; display: inline-block; vertical-align: top;
   width: 200px; margin: 12px 24px 0; text-align: center;
