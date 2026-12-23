@@ -244,13 +244,16 @@ export function HomeScreen() {
   }
 
   function renderRows() {
-    const offset = offsets[rowIndex] || 0;
-    const clipHeight = isTizen ? rowsClip.clientHeight : 0;
+    const clipHeight = rowsClip.clientHeight || 532;
+    const last = rows.length ? rows[rows.length - 1] : null;
+    const total = last ? (offsets[rows.length - 1] || 0) + last.height : 0;
+    const maxOff = Math.max(0, total - clipHeight);
+    const offset = Math.min(offsets[rowIndex] || 0, maxOff);
     rows.forEach((r, i) => {
       r.setActive(i === rowIndex);
       if (isTizen) {
         const top = offsets[i] - offset;
-        const inView = top >= 0 && top < clipHeight;
+        const inView = top + r.height > 0 && top < clipHeight;
         if (inView) r.el.style.top = top + 'px';
         toggleClass(r.el, 'hidden', !inView);
       }

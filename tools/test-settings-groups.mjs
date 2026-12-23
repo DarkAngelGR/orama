@@ -12,7 +12,7 @@ const FULL = [
   'Subtitle background', 'OK on Continue Watching', 'Updates',
   'Download service', 'Server monitor', 'Performance overlay', 'Discover rows on Home',
   'AI recommendations', 'Auto-fetch movies', 'Reset taste profile',
-  'Animations', 'Seasonal theme', 'Demo: original slow renderer',
+  'Animations', 'Seasonal theme', 'About',
 ].map(row);
 
 test('splits the full list into seven categories, in menu order', () => {
@@ -27,7 +27,7 @@ test('splits the full list into seven categories, in menu order', () => {
   assert.deepEqual(labels(groups[3].items), ['Discover rows on Home', 'Theme music', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']);
   assert.deepEqual(labels(groups[4].items), ['Animations', 'Seasonal theme']);
   assert.deepEqual(labels(groups[5].items), ['Updates', 'Download service', 'Server monitor']);
-  assert.deepEqual(labels(groups[6].items), ['Performance overlay', 'Demo: original slow renderer']);
+  assert.deepEqual(labels(groups[6].items), ['Performance overlay', 'About']);
   assert.equal(groups.flatMap(g => g.items).length, FULL.length);
   assert.equal(groups[0].items[0], FULL[0]);
 });

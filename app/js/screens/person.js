@@ -234,6 +234,7 @@ export function PersonScreen(person) {
   let alive = true;
   let zone = 'rows';
   let bioOpen = false;
+  let crumbFrom = '';
   let bioPage = 0;
   let bioText = '';
   let bioPages = [];
@@ -335,7 +336,8 @@ export function PersonScreen(person) {
       bioPage = 0;
       bioPages = [];
       paintFullBio();
-    }
+      crumb.set(person.title);
+    } else crumb.set(crumbFrom);
     render();
   }
 
@@ -351,7 +353,7 @@ export function PersonScreen(person) {
     if (bioPage >= bioPages.length) bioPage = Math.max(0, bioPages.length - 1);
     fullBody.textContent = bioPages[bioPage] || '';
     const n = bioPages.length || 1;
-    setText(fullFoot, 'Page ' + (bioPage + 1) + ' / ' + n + '   ·   Left / Right for pages   ·   OK to close');
+    setText(fullFoot, n < 2 ? 'OK to close' : 'Page ' + (bioPage + 1) + ' / ' + n + '   ·   Left / Right for pages   ·   OK to close');
   }
 
   // Plex gives each role a filter like "actor=12345" that works in any library.
@@ -576,7 +578,7 @@ export function PersonScreen(person) {
     el,
     name: 'person',
     crumb: person.title,
-    onShow(screen) { ambience.restore(); crumb.set(screen.from); },
+    onShow(screen) { ambience.restore(); crumbFrom = screen.from; crumb.set(bioOpen ? person.title : crumbFrom); },
     onKey(action) {
       if (bioOpen) {
         if (action === 'back' || action === 'enter') { showFullBio(false); return true; }

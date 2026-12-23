@@ -152,7 +152,7 @@ test('More and Down from Play show all available categories and restore their in
   keys(screen, 'down', 'down');
   assert.equal(heading(screen), 'Options');
   assert.deepEqual(screen.el.querySelectorAll('.opts-row').filter(row => !row.classList.has('hidden')).map(rowLabel),
-    ['Chapters', 'Episodes', 'Sleep']);
+    ['Chapters', 'Episodes', 'Sleep', 'Playback']);
   keys(screen, 'down', 'down', 'right');
   assert.equal(heading(screen), 'Sleep');
   keys(screen, 'back');
@@ -165,6 +165,15 @@ test('More and Down from Play show all available categories and restore their in
   assert.equal(heading(screen), 'Options');
   keys(screen, 'back');
   assert.ok(byClass(screen, '.osd-more.focus'));
+});
+
+test('codec and bitrate stay in Options Playback, not on the OSD line', async t => {
+  const { screen } = await playback(t);
+  assert.equal(byClass(screen, '.osd-play-mode').textContent, 'Direct Play');
+  keys(screen, 'down', 'down', 'down', 'down', 'down', 'right');
+  assert.equal(heading(screen), 'Playback');
+  assert.match(rowLabel(focused(screen)), /Direct Play/);
+  assert.match(focused(screen).querySelector('.opts-detail').textContent, /H\.264|Mbps|AAC/);
 });
 
 test('direct choices open on the current value and scroll to the last chapter', async t => {
@@ -289,7 +298,7 @@ test('subtitle search opens on the current track, keeps Search first, and More o
   assert.equal(screen.el.classList.contains('paused'), false);
   keys(screen, 'back', 'right', 'right', 'enter');
   assert.equal(heading(screen), 'Options');
-  assert.deepEqual(visibleLabels(screen), ['Sleep']);
+  assert.deepEqual(visibleLabels(screen), ['Sleep', 'Playback']);
   keys(screen, 'back', 'left', 'left', 'enter');
   assert.equal(heading(screen), 'Subtitles');
   assert.equal(rowLabel(focused(screen)), 'English · external');

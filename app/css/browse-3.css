@@ -16,9 +16,8 @@
 .search .search-input::placeholder { color: var(--text-2); }
 .search-chips { position: absolute; top: 216px; left: 80px; right: 80px; height: 40px; overflow: hidden; }
 .search-chip {
-  display: inline-block; height: 40px; padding: 0 14px; margin-right: 12px;
-  border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-border); color: var(--text-2);
-  font: 600 var(--fs-label)/40px var(--font);
+  display: inline-block; height: 40px; padding: 0; margin-right: 16px;
+  color: var(--text-2); font: 600 var(--fs-label)/40px var(--font);
 }
 .search-status { position: absolute; top: 280px; left: 80px; color: var(--text-2); font: 600 var(--fs-body)/36px var(--font); }
 .search-choices { position: absolute; top: 280px; left: 80px; right: 80px; z-index: 1; }

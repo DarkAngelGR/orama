@@ -30,7 +30,7 @@ export function seasonTarget(item) {
 }
 
 // kids: no Remove from Continue Watching. Nothing here deletes a file.
-export function menuActions(item, { continueRow = false, kids = false, playback = false } = {}) {
+export function menuActions(item, { continueRow = false, kids = false, playback = false, onShow = false } = {}) {
   if (!item || !item.ratingKey) return [];
   const opts = [];
   const playable = item.type === 'movie' || item.type === 'episode';
@@ -38,7 +38,7 @@ export function menuActions(item, { continueRow = false, kids = false, playback 
     opts.push({ label: item.viewOffset ? 'Resume' : 'Play', value: 'play' });
   }
   if (playable && (item.viewOffset || item.viewCount)) opts.push({ label: 'From the start', value: 'restart' });
-  if (item.type === 'episode' && item.grandparentRatingKey) opts.push({ label: 'Go to show', value: 'show' });
+  if (item.type === 'episode' && item.grandparentRatingKey && !onShow) opts.push({ label: 'Go to show', value: 'show' });
   if (item.type === 'episode' && item.parentRatingKey) opts.push({ label: 'Go to season', value: 'season' });
   const watched = isWatched(item);
   const markable = item.type === 'movie' || item.type === 'episode' || item.type === 'show' || item.type === 'season';

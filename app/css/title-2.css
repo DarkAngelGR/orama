@@ -19,12 +19,10 @@
 .ep-season-name, .ep-title, .ep-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ep-season-side { flex: none; margin-left: 12px; font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
 .ep-season.cur {
-  background: var(--title-control, var(--surface-2));
-  box-shadow: inset 4px 0 var(--title-accent, var(--gold));
+  background: rgba(245, 196, 81, 0.16);
 }
 .detail:not(.picker-open) .ep-season.focus { color: var(--on-focus); background: var(--focus); }
 .detail:not(.picker-open) .ep-season.focus .ep-season-side { color: var(--on-focus); }
-.detail:not(.picker-open) .ep-season.cur.focus { box-shadow: inset 4px 0 var(--gold-deep); }
 
 .ep-card {
   position: absolute; top: 0; left: 0; width: 100%; height: 176px; contain: strict;

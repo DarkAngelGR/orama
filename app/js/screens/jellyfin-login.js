@@ -15,7 +15,7 @@ import {
 
 export function JellyfinLoginScreen({ onDone }) {
   const el = h('div', 'screen login');
-  const ambience = useAmbience({ topLeft: '1c2340', topRight: '13121f', bottomLeft: '161a33', bottomRight: '221a3d' });
+  const ambience = useAmbience();
   const crumb = mountCrumb(el);
 
   const left = h('div', 'login-left', el);
@@ -151,6 +151,7 @@ export function JellyfinLoginScreen({ onDone }) {
           title: 'Password for ' + user,
           hint: 'Leave empty if there is none',
           secret: true,
+          confirmHint: 'OK to sign in',
           onCancel: restore,
           onDone: async pw => {
             setText(status, 'Signing in…');

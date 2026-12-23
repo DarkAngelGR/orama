@@ -9,7 +9,8 @@
   --glass-border: rgba(255, 255, 255, 0.18);
   --text: #F5F5F7;
   --text-2: rgba(245, 245, 247, 0.72);
-  --text-3: rgba(245, 245, 247, 0.52);
+  --text-3: rgba(245, 245, 247, 0.65);
+  /* Focus: white fill on controls, white ring on artwork. */
   --focus: #FFFFFF;
   --on-focus: #0B0C0E;
   --moat: #000000;

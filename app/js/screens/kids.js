@@ -65,7 +65,10 @@ export function KidsScreen() {
     const on = enabled();
     const level = levelById(read().level);
     const locked = () => notice('Turn kids mode off first', 3000);
-    items = [{
+    items = [on
+      ? { key: 'toggle', label: 'Kids mode', value: 'On', run: turnOff }
+      : { key: 'toggle', label: 'Kids mode', value: 'Off', run: turnOn },
+    {
       key: 'level',
       label: 'Maximum rating',
       value: level.label,
@@ -92,9 +95,6 @@ export function KidsScreen() {
         },
       });
     });
-    items.push(on
-      ? { key: 'toggle', label: 'Turn off', value: 'Asks for the PIN', run: turnOff }
-      : { key: 'toggle', label: 'Turn on', value: 'Set a 4-digit PIN', run: turnOn });
     const kept = keep ? items.findIndex(it => it.key === keep) : -1;
     if (kept >= 0) index = kept;
     if (index >= items.length) index = items.length - 1;

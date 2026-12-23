@@ -153,14 +153,27 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     } else {
       setText(title, item.title);
       showLogo(logo, title, item, p => server.image(p, 640, 140, { format: 'png' }));
+      logo.onload = () => layoutTitle();
     }
     api.crumb = item.title || item.name || initial.title;
+    layoutTitle();
     paintMeta();
     const people = (item.Director || []).slice(0, 1).map(d => 'Directed by ' + d.tag)
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(credits, people.join(' · '));
     setText(summary, item.summary || '');
     if (shownNow) art.set(server, item);
+  }
+
+  function layoutTitle() {
+    const tall = (title.offsetHeight || 80) > 88 || (logo.style.display !== 'none' && (logo.offsetHeight || 0) > 88);
+    const shift = tall ? 0 : -80;
+    titleBox.style.height = tall ? '160px' : '80px';
+    meta.style.top = (220 + shift) + 'px';
+    credits.style.top = (268 + shift) + 'px';
+    summary.style.top = (316 + shift) + 'px';
+    progWrap.style.top = (446 + shift) + 'px';
+    buttonsEl.style.top = (506 + shift) + 'px';
   }
 
   function paintMeta() {
@@ -349,7 +362,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   function openEpisodeMenu() {
     const ep = episodes && episodes.current();
     if (!libraryItem(ep)) return;
-    openTitleMenu(picker, ep, { kids: kidsOn() }, {
+    openTitleMenu(picker, ep, { kids: kidsOn(), playback: true, onShow: true }, {
       open: openItem,
       play: (it, opts) => play(it, opts && opts.offset != null ? opts.offset : 0),
       server: session.server,
@@ -437,7 +450,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const overflow = moreRows;
     const rows = overflow.map((a, i) => ({ label: a.label, value: 'header-' + i }));
     const watched = isShowLike() ? item.viewedLeafCount >= item.leafCount : !!item.viewCount;
-    rows.push({ label: watched ? 'Mark unwatched' : 'Mark watched', value: 'watched' });
+    rows.push({ label: watched ? 'Mark as unwatched' : 'Mark as watched', value: 'watched' });
     const season = isShowLike() ? seasons[seasonIndex] : null;
     if (season && season.ratingKey) {
       const done = season.leafCount > 0 && season.viewedLeafCount >= season.leafCount;
@@ -450,7 +463,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
     rows.push({ label: 'More info', value: 'info' });
     if (!kidsOn() && (item.type === 'movie' || item.type === 'show') && session.server && session.server.owned !== false) {
-      rows.push({ label: 'Delete', value: 'delete' });
+      rows.push({ label: 'Delete', value: 'delete', danger: true });
     }
     picker.open('More', rows, v => {
       if (String(v).indexOf('header-') === 0) { const a = overflow[Number(String(v).slice(7))]; if (a) a.run(); }
@@ -589,6 +602,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       const count = (choice.full.Media || []).length;
       const q = effectiveQuality(quality, media);
       add('Version', versionTitle(media) + (count > 1 ? '  (' + (choice.mediaIndex + 1) + ' of ' + count + ')' : ''), count > 1 ? pickVersion : null);
+      if (count < 2 && cardRows.length) toggleClass(cardRows[cardRows.length - 1].el, 'plain', true);
       add('Quality', q.kbps ? q.label : 'Original', qualitiesFor(media).length > 1 ? pickQuality : null);
       const audios = streamsOf(part, 2);
       const a = audios.find(s => s.id === choice.audioId);

@@ -12,7 +12,7 @@ const OPTION_LIST_MAX_H = 6 * (OPTION_ROW_H + OPTION_ROW_GAP) - OPTION_ROW_GAP;
 
 const CATEGORY_ICON = {
   audio: icons.audio, subtitles: icons.subtitles, quality: icons.quality,
-  chapters: icons.bookmark, episodes: icons.film, sleep: icons.sleep,
+  chapters: icons.bookmark, episodes: icons.film, sleep: icons.sleep, playback: icons.info,
 };
 
 export function createOptionsPanel(el, { onOpen, onClose, onChoose, onStop, subtitleSearch, setTiming }) {
@@ -97,7 +97,7 @@ export function createOptionsPanel(el, { onOpen, onClose, onChoose, onStop, subt
     const category = panelCats[categoryIndex];
     const list = categories ? panelCats : subSearch ? subSearch.rows : category.rows;
     const index = categories ? categoryIndex : subSearch ? subSearch.index : category.index;
-    const icon = categories ? icons.quality : CATEGORY_ICON[category.id];
+    const icon = categories ? icons.quality : (CATEGORY_ICON[category.id] || icons.info);
     if (headingIcon !== icon) {
       panelIcon.innerHTML = icon;
       headingIcon = icon;

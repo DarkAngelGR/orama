@@ -278,7 +278,7 @@ test('playback confirm escalates only for a 409 playing code, and says it once',
   assert.equal(playingBlock({ status: 409, code: '' }), false);
   const first = confirmCopy({ action: 'restart', name: 'Jellyfin' });
   assert.equal(first.title, 'Restart Jellyfin?');
-  assert.equal(first.message, 'It will stop and start again.');
+  assert.equal(first.message, 'MediaDash will stop this service and start it again.');
   assert.equal(first.confirmLabel, 'Restart');
   const second = confirmCopy({ action: 'restart', name: 'Jellyfin', force: true, errorText: 'Someone is watching on Jellyfin' });
   assert.equal(second.title, 'Restart Jellyfin?');
@@ -329,7 +329,7 @@ test('one settings check runs at a time and the latest request wins', async () =
   assert.deepEqual(log, ['start', 'start', 'apply']);
 });
 
-test('rowsFor orders Needs attention, Media server (and existing service groups), Downloads, Updates', () => {
+test('rowsFor orders Needs attention, Downloads, Media server (and existing service groups), Updates', () => {
   const rows = rowsFor({
     actions_enabled: true,
     problems: [{ id: 'sonarr', name: 'Sonarr', status: 'down', text: 'Not reachable' }],
@@ -342,7 +342,7 @@ test('rowsFor orders Needs attention, Media server (and existing service groups)
     updates: { available: ['plex'] },
   });
   const heads = rows.filter(r => r.kind === 'head').map(r => r.label);
-  assert.deepEqual(heads, ['Needs attention', 'Media server', 'Automation', 'Downloads', 'Updates']);
+  assert.deepEqual(heads, ['Needs attention', 'Downloads', 'Media server', 'Automation', 'Updates']);
 });
 
 test('ServerScreen focuses Refresh during initial Checking, preserves Refresh focus on stale error, and guards Update all', async () => {
@@ -454,6 +454,49 @@ test('ServerScreen focuses Refresh during initial Checking, preserves Refresh fo
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(updateAllBtn.classList.contains('hidden'), true);
     assert.equal(refreshBtn.classList.contains('focus'), true);
+  } finally {
+    hideNotice();
+    screen.destroy();
+    session.server = prevServer;
+    globalThis.fetch = prevFetch;
+    mediadash.setManualUrl('');
+    mediadash.setMode('auto');
+    container.remove();
+  }
+});
+
+test('first load with problems focuses the first problem, not Refresh', async () => {
+  const container = makeEl('div');
+  rootDoc.body.appendChild(container);
+  router.init(container, () => false);
+  const prevServer = session.server;
+  const prevFetch = globalThis.fetch;
+  session.server = { owned: true, sections: async () => [] };
+  mediadash.setManualUrl('http://127.0.0.1:8765');
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      product: 'mediadash',
+      level: 'bad',
+      headline: 'Radarr is down',
+      actions_enabled: true,
+      problems: [{ id: 'radarr', name: 'Radarr', status: 'down', text: 'Not reachable' }],
+      services: [{ id: 'plex', name: 'Plex', status: 'ok', text: 'Idle', actions: ['restart'] }],
+      downloads: [],
+      updates: { available: [] },
+    }),
+  });
+  const screen = ServerScreen();
+  try {
+    router.reset(screen);
+    assert.equal(screen.el.querySelector('.server-title').textContent, 'Checking…');
+    assert.equal(screen.el.querySelector('.server-actions .btn').classList.contains('focus'), true);
+    await new Promise(resolve => setImmediate(resolve));
+    const problem = screen.el.querySelectorAll('.srow').find(r => r.querySelector('.srow-label') && r.querySelector('.srow-label').textContent === 'Radarr');
+    assert.ok(problem);
+    assert.equal(problem.classList.contains('focus'), true);
+    assert.equal(screen.el.querySelector('.server-actions .btn').classList.contains('focus'), false);
   } finally {
     hideNotice();
     screen.destroy();

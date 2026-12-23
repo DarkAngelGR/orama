@@ -192,4 +192,6 @@ export function fillTile(tile, item) {
   toggleClass(tile.badge, 'done', badge === '✓');
 
   paintCaption(tile, item);
+  const name = tile.cap && tile.cap.textContent ? tile.cap.textContent : titleFor(item, kind);
+  if (tile.el.setAttribute) tile.el.setAttribute('aria-label', name || '');
 }

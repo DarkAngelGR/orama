@@ -28,6 +28,7 @@ test('the menu offers only the actions that apply', () => {
     grandparentRatingKey: '10', parentRatingKey: '11',
   };
   assert.deepEqual(labels(ep), ['restart', 'show', 'season', 'watched', 'unwatched', 'remove', 'open']);
+  assert.deepEqual(menuActions(ep, { playback: true, onShow: true }).map(o => o.value), ['play', 'restart', 'season', 'watched', 'unwatched', 'remove', 'open']);
   assert.deepEqual(showTarget(ep), { ratingKey: '10', type: 'show', title: undefined });
   assert.equal(seasonTarget(ep).type, 'season');
   assert.equal(seasonTarget(ep).ratingKey, '11');

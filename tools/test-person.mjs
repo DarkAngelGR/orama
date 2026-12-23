@@ -416,7 +416,7 @@ test('a login saved without flags asks plex.tv and skips Discover for a restrict
 });
 
 test('full bio reader paginates and shows the page count', async t => {
-  const long = Array.from({ length: 80 }, (_, i) => 'Word' + i).join(' ');
+  const long = Array.from({ length: 220 }, (_, i) => 'Word' + i).join(' ');
   const server = new JellyfinServer({ id: 'media', userId: 'viewer', uri: 'http://jf', token: 't' });
   session.server = server;
   session.user = { uuid: 'viewer' };
@@ -431,4 +431,26 @@ test('full bio reader paginates and shows the page count', async t => {
   screen.onKey('enter');
   assert.match(screen.el.textContent, /Page 1 \//);
   assert.match(screen.el.textContent, /Left \/ Right for pages/);
+  assert.match(screen.el.textContent, /Back · Ana Ferreira/);
+});
+
+test('a one-page biography hides the page count and paging help', async t => {
+  const server = new JellyfinServer({ id: 'media', userId: 'viewer', uri: 'http://jf', token: 't' });
+  session.server = server;
+  session.user = { uuid: 'viewer' };
+  server.sections = async () => [{ key: 'lib-m', title: 'Movies', type: 'movie' }];
+  server.get = async () => ({ Metadata: [movie('Local Film', { year: 2018 })] });
+  server.req = async () => { throw new Error('no person'); };
+  setManualUrl('');
+  const screen = PersonScreen({
+    title: 'Ana Ferreira', filter: 'person=pa',
+    summary: 'Ana Ferreira is a performer whose short biography still overflows the three-line preview.',
+  });
+  t.after(() => screen.destroy());
+  await settle(); await settle();
+  screen.onKey('up');
+  screen.onKey('enter');
+  assert.match(screen.el.textContent, /OK to close/);
+  assert.doesNotMatch(screen.el.textContent, /Page 1 \//);
+  assert.doesNotMatch(screen.el.textContent, /Left \/ Right for pages/);
 });

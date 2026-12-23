@@ -10,7 +10,4 @@
 .osd-play-mode:empty { display: none; }
 .osd-play.direct .osd-play-mode, .osd-play.stream .osd-play-mode { color: var(--ok); }
 .osd-play.transcode .osd-play-mode { color: var(--warn); }
-.osd-play-info {
-  max-width: 1450px; overflow: hidden; text-overflow: ellipsis; color: var(--text);
-  text-shadow: 0 1px 3px var(--moat);
-}
+.osd-play-info { display: none; }

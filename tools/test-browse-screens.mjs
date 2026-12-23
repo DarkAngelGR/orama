@@ -88,6 +88,15 @@ function jellyfin() {
   return session.server;
 }
 
+test('empty Search focuses the field on entry', t => {
+  session.server = { id: 'media' };
+  session.user = { uuid: 'viewer' };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  assert.equal(document.activeElement, screen.el.querySelector('.search-input'));
+});
+
 test('Search moves across Try and Recent searches by row and column', t => {
   session.server = { id: 'media' };
   session.user = { uuid: 'viewer' };

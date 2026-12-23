@@ -60,7 +60,7 @@ export function ConfirmScreen({ title, message, confirmLabel = 'Delete', confirm
   return {
     el,
     name: 'confirm',
-    onShow() { ambience.restore(); },
+    onShow() { /* keep the screen underneath visible */ },
     onKey(action) {
       if (busy || done) return true;
       if (action === 'left') { index = 0; render(); return true; }

@@ -59,7 +59,9 @@
 .choice-picker .tracks-opt.on::before {
   content: '✓'; position: absolute; left: 20px; top: 0; color: var(--gold); font-weight: 800;
 }
+.choice-picker .tracks-opt.danger { color: #FF8A9A; }
 .choice-picker .tracks-opt.focus { background: var(--focus); color: var(--on-focus); }
+.choice-picker .tracks-opt.danger.focus { background: #C81E3A; color: #fff; }
 .choice-picker .tracks-opt.on.focus::before { color: var(--gold-deep); }
 .choice-picker .tracks-opt.two-line { height: 92px; padding: 12px 24px 12px 56px; line-height: 34px; }
 .choice-picker .tracks-opt.two-line::before { content: none; }

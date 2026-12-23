@@ -3,11 +3,7 @@
   position: absolute; left: 80px; top: 146px; width: 900px; height: 340px;
   contain: strict; z-index: 2;
 }
-.home-eyebrow {
-  height: 30px; color: var(--gold); font: 700 var(--fs-micro)/30px var(--font);
-  letter-spacing: .10em; text-transform: uppercase;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.home-eyebrow { display: none; }
 .home-name { height: 88px; margin-top: 10px; }
 .home-logo { display: block; max-width: 600px; height: 88px; object-fit: contain; object-position: left center; }
 .home-title {

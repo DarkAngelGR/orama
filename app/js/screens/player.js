@@ -148,7 +148,11 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   const skipBtn = h('div', 'skip hidden', el);
   const toastEl = h('div', 'toast', el);
   const options = createOptionsPanel(el, {
-    onOpen: hideOsd,
+    onOpen() {
+      toggleClass(el, 'osd-on', true);
+      paintOsdFocus();
+      placeOptions();
+    },
     onClose(opener) {
       osdCol = opener;
       if (osdCol >= 0 && osdBtns[osdCol].classList.contains('hidden')) osdCol = ppCol;
@@ -399,9 +403,22 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   function paintOsdFocus() {
-    osdBtns.forEach((b, i) => toggleClass(b, 'focus', !options.isOpen && i === osdCol));
+    osdBtns.forEach((b, i) => {
+      toggleClass(b, 'focus', !options.isOpen && i === osdCol);
+      toggleClass(b, 'open', options.isOpen && i === osdCol);
+    });
     toggleClass(skipBtn, 'idle', osdCol >= 0);
+    toggleClass(el, 'osd-btns', osdCol >= 0);
     paintLobbyHint();
+  }
+
+  function placeOptions() {
+    const menu = el.querySelector('.options-menu');
+    const btn = osdCol >= 0 ? osdBtns[osdCol] : morePill;
+    if (!menu || !btn) return;
+    const left = 80 + 32 + (btn.offsetLeft || 0);
+    const max = 1920 - 80 - 590;
+    menu.style.left = Math.max(80, Math.min(max, left)) + 'px';
   }
 
   // "Press OK to start" only while OK really starts: playback ready, no OSD button focused.
@@ -541,6 +558,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   // mc: the server's transcode decision (null when playing the file directly).
   let lastDecision = null;
+  let playbackInfo = { mode: '', detail: '' };
   function showPlayback(mc) {
     lastDecision = mc;
     const v = videoOf(part);
@@ -590,6 +608,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (mc && !quality.kbps && directRefused(part.id)) info.push('the TV refused this file before');
     setText(osdPlayMode, modeText);
     setText(osdPlayInfo, info.filter(Boolean).join('  ·  '));
+    playbackInfo = { mode: modeText, detail: info.filter(Boolean).join('  ·  ') };
     ['direct', 'stream', 'transcode'].forEach(k => toggleClass(osdPlay, k, k === kind));
     // HDR is much brighter than the UI expects (a conversion is tone-mapped).
     toggleClass(el, 'hdr', !!hdr && kind !== 'transcode');
@@ -1229,6 +1248,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
     const cur = chapterIndex(chapters, position);
     const curSleep = sleepMode();
+    const playRows = [{ label: playbackInfo.mode || 'Playback', detail: playbackInfo.detail, on: true }];
     const all = [
       { id: 'audio', label: 'Audio', rows: audios },
       { id: 'subtitles', label: 'Subtitles', rows: texts },
@@ -1236,6 +1256,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       { id: 'chapters', label: 'Chapters', rows: chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })) },
       { id: 'episodes', label: 'Episodes', detail: episodeLabel(item), rows: eps },
       { id: 'sleep', label: 'Sleep', rows: sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })) },
+      { id: 'playback', label: 'Playback', detail: playbackInfo.mode, rows: playRows },
     ];
     // More lists only what the bar does not already offer.
     const cats = category ? all : all.filter(c => c.id !== 'audio' && c.id !== 'subtitles' && c.id !== 'quality');
@@ -1256,6 +1277,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   }
 
   async function choose(category, opt) {
+    if (category === 'playback') { options.close(); return; }
     if (opt.sleep != null) {
       const picked = setSleep(opt.sleep, Date.now());
       options.close();

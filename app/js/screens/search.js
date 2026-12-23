@@ -398,6 +398,7 @@ export function SearchScreen() {
       rail.paintWho();
       rail.syncServer();
       dress(el);
+      if (!input.value) input.focus();
     },
     onHide() { input.blur(); },
     wantsHold() {

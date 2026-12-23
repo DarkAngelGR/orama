@@ -55,7 +55,9 @@ export function push(screen) {
   cancelPending();
   const top = stack[stack.length - 1];
   if (screen.from === undefined) screen.from = top && top.crumb ? String(top.crumb) : '';
-  if (top) hide(top);
+  const overlay = screen.name === 'confirm' || screen.name === 'prompt';
+  if (top && !overlay) hide(top);
+  else if (top) hideNotice();
   stack.push(screen);
   root.appendChild(screen.el);
   reveal(screen);

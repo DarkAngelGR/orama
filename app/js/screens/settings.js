@@ -70,7 +70,7 @@ export function SettingsScreen() {
   const helpText = h('div', 'settings-help-text', helpCard);
   const meta = h('div', 'settings-meta', el);
   const serverUri = session.server ? session.server.uri.replace(/X-Plex-Token=.*/, '') : '';
-  setText(meta, APP_NAME + ' ' + VERSION + (DEV ? ' (dev)' : '') + ' · Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''));
+  setText(meta, APP_NAME + ' ' + VERSION + (DEV ? ' (dev)' : ''));
 
   let focus = 'cats'; // 'cats' | 'rows'
   let cat = 0;
@@ -180,8 +180,9 @@ export function SettingsScreen() {
           { label: 'Off', value: 'off', on: seasonPref() === 'off' },
         ],
         pick: id => { setSeason(id); build(); } },
+      { label: 'About', value: APP_NAME + ' ' + VERSION, help: 'Aggelos (DarkAngelGR)' + (serverUri ? ' · ' + serverUri : ''), kind: 'page', run: () => {} },
       // For before/after recordings: brings back the full-screen gradients that took ~2s per repaint.
-      { label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', help: 'Bring back full-screen software gradients for before-and-after performance comparisons.', kind: 'toggle', run: () => { setLegacyGradients(!legacyGradients()); build(); } },
+      ...(DEV ? [{ label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', help: 'Bring back full-screen software gradients for before-and-after performance comparisons.', kind: 'toggle', run: () => { setLegacyGradients(!legacyGradients()); build(); } }] : []),
     ]);
   }
 

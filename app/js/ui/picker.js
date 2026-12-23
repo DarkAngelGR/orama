@@ -44,6 +44,7 @@ export class Picker {
         o.el.textContent = o.label;
       }
       toggleClass(o.el, 'on', !!o.on);
+      toggleClass(o.el, 'danger', !!o.danger);
       o.y = y;
       o.h = o.detail ? TWO_LINE_H : ROW_H;
       y += o.h;

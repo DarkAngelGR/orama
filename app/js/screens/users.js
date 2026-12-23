@@ -208,6 +208,7 @@ export function UsersScreen({ onDone } = {}) {
       title: 'Password for ' + u.title,
       hint: u.hasPassword ? '' : 'Leave empty if this user has none',
       secret: true,
+      confirmHint: 'OK to sign in',
       onDone: async pw => {
         if (!alive) return;
         if (pw == null) return;

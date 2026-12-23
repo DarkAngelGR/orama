@@ -6,8 +6,12 @@ import * as store from '../util/store.js';
 
 const root = document.documentElement;
 
+function reducedMotion() {
+  return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function enabled() {
-  return store.get('animations') !== false;
+  return store.get('animations') !== false && !reducedMotion();
 }
 
 export function setEnabled(on) {

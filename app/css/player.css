@@ -36,6 +36,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
   position: absolute; left: -13px; top: -9px; width: 26px; height: 26px; border-radius: 13px;
   background: #fff; will-change: transform;
 }
+.osd-btns .osd-knob { opacity: 0.4; }
 .seeking .osd-knob { top: -7px; }
 .osd-seek {
   display: none; position: absolute; bottom: 40px; left: 13px;
@@ -77,7 +78,7 @@ html.fast .osd, html.no-motion .osd { transition: none; }
 .osd-pill:last-child { margin-right: 0; }
 .osd-pill b { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 .osd-pill b:empty { display: none; }
-.osd-pill.focus {
+.osd-pill.focus, .options-open .osd-pill.open {
   background: var(--focus); color: var(--on-focus); border-color: var(--focus);
   box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
 }
@@ -153,7 +154,7 @@ html.subs-bg .subs-text {
 
 /* The same recycled list displays categories, choices, and subtitle search. */
 .options-menu {
-  position: absolute; z-index: 6; right: 80px; bottom: 262px; width: 590px; padding: 24px;
+  position: absolute; z-index: 6; left: 80px; right: auto; bottom: 262px; width: 590px; padding: 24px;
   background: var(--glass-strong); border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 30px; contain: layout paint;
   transform: translateY(8px); opacity: 0; visibility: hidden;

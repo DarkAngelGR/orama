@@ -213,7 +213,7 @@ export function confirmCopy({ action, name, force, errorText, names }) {
   const title = verb + ' ' + (name || 'this') + '?';
   let message;
   if (force) message = playingMessage(errorText, action === 'restart' ? 'Restarting' : 'Updating');
-  else if (action === 'restart') message = 'It will stop and start again.';
+  else if (action === 'restart') message = 'MediaDash will stop this service and start it again.';
   else message = 'MediaDash will update it.';
   return { title, message, confirmLabel: verb };
 }
@@ -270,22 +270,6 @@ export function rowsFor(data) {
     });
   }
 
-  // MediaDash labels streaming services "Watching" (older versions used "Media").
-  const groups = new Map([['Media server', []]]);
-  services.forEach(s => {
-    if (!s || problemIds.has(s.id)) return;
-    const group = !s.group || /^(Watching|Media|Streaming)$/i.test(s.group) ? 'Media server' : s.group;
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push(s);
-  });
-  groups.forEach((items, group) => {
-    if (!items.length) return;
-    head(group);
-    items.forEach(s => {
-      rows.push({ kind: 'service', name: s.name || s.id || 'Service', value: s.text || '', status: s.status, service: s });
-    });
-  });
-
   const downloads = asList(data.downloads);
   if (downloads.length) {
     head('Downloads');
@@ -303,6 +287,22 @@ export function rowsFor(data) {
       });
     });
   }
+
+  // MediaDash labels streaming services "Watching" (older versions used "Media").
+  const groups = new Map([['Media server', []]]);
+  services.forEach(s => {
+    if (!s || problemIds.has(s.id)) return;
+    const group = !s.group || /^(Watching|Media|Streaming)$/i.test(s.group) ? 'Media server' : s.group;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(s);
+  });
+  groups.forEach((items, group) => {
+    if (!items.length) return;
+    head(group);
+    items.forEach(s => {
+      rows.push({ kind: 'service', name: s.name || s.id || 'Service', value: s.text || '', status: s.status, service: s });
+    });
+  });
 
   const updates = data.updates || {};
   const available = asList(updates.available);
@@ -369,6 +369,7 @@ export function ServerScreen() {
   let stale = false;
   let staleError = '';
   let freshAt = 0;
+  let landed = false;
   const pool = new Map();
 
   function loadSections() {
@@ -562,6 +563,15 @@ export function ServerScreen() {
     toggleClass(updateAllBtn, 'hidden', !canBulk);
     rows = rowsFor(next);
     paintList();
+    if (!landed) {
+      landed = true;
+      const problemAt = focusables.findIndex(r => r.kind === 'problem');
+      if (problemAt >= 0 && zone === 'head') {
+        zone = 'list';
+        index = problemAt;
+        render();
+      }
+    }
   }
 
   function pollNow() {

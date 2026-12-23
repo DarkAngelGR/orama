@@ -7,7 +7,7 @@ import * as router from '../router.js';
 const IME_DONE = 65376;
 const IME_CANCEL = 65385;
 
-export function PromptScreen({ title, hint = '', value = '', placeholder = '', secret = false, numeric = false, onDone, onCancel }) {
+export function PromptScreen({ title, hint = '', value = '', placeholder = '', secret = false, numeric = false, confirmHint, onDone, onCancel }) {
   const el = h('div', 'screen prompt');
   const ambience = useAmbience();
   const wrap = h('div', 'modal-wrap', el);
@@ -55,7 +55,7 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
   const paintHint = typing => {
     setText(
       hintEl,
-      (hint ? hint + ' · ' : '') + (typing ? 'OK to save · Back to stop typing' : 'Up to type · Back to cancel'),
+      (hint ? hint + ' · ' : '') + (typing ? (confirmHint || 'OK to save') + ' · Back to stop typing' : 'Up to type · Back to cancel'),
     );
   };
 
@@ -138,7 +138,7 @@ export function PromptScreen({ title, hint = '', value = '', placeholder = '', s
     name: 'prompt',
     onShow() {
       hiding = false;
-      ambience.restore();
+      /* keep the screen underneath visible */
       clearTimeout(focusTimer);
       focusInput();
       focusTimer = setTimeout(focusInput, 50);

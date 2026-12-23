@@ -174,6 +174,10 @@ export function Rail(parent, { current, onActivate }) {
 
     navItems.forEach(n => {
       n.el = h('div', 'topbar-tab', tabsEl);
+      if (n.el.setAttribute) {
+        n.el.setAttribute('role', 'button');
+        n.el.setAttribute('aria-label', n.label);
+      }
       const lab = h('span', 'topbar-tab-label', n.el);
       setText(lab, n.label);
       if (n.hasCaret) {

@@ -84,6 +84,7 @@
   background: var(--glass); border-color: var(--glass-border);
 }
 .detail-buttons .btn.focus {
+  background: var(--focus); color: var(--on-focus); border-color: var(--focus);
   box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
 }
 .detail-buttons .btn.primary svg { color: inherit; }
@@ -108,16 +109,17 @@
 .play-card-rows { margin-top: 16px; }
 .play-card-row {
   display: flex; align-items: center; height: 72px; padding: 0 16px;
-  border-radius: 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); white-space: nowrap;
+  border-radius: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); white-space: nowrap;
 }
 .play-card-row:last-child { border-bottom-color: transparent; }
+.play-card-row.plain .play-card-name, .play-card-row.plain .play-card-value { color: var(--text-2); font-weight: 500; }
 .play-card-name, .play-card-chev { flex: none; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
 .play-card-value {
   flex: 1; margin-left: 20px; font: 600 var(--fs-body)/36px var(--font);
   text-align: right; overflow: hidden; text-overflow: ellipsis;
 }
 .play-card-chev { width: 12px; text-align: right; margin-left: 12px; }
-.detail:not(.picker-open) .play-card-row.focus { background: var(--focus); color: var(--on-focus); }
+.detail:not(.picker-open) .play-card-row.focus { background: var(--focus); color: var(--on-focus); border-radius: 16px; }
 .detail:not(.picker-open) .play-card-row.focus > span { color: var(--on-focus); }
 .play-card-foot {
   margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--title-line, var(--line));
