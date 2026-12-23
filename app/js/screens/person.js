@@ -4,6 +4,8 @@ import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
 import { session, isJellyfin } from '../session.js';
+import { homeUsers } from '../plex/auth.js';
+import * as store from '../util/store.js';
 import { enabled as kidsOn, filterItems, listingFilter, ratingAge } from '../util/kids.js';
 import { openItem, playItem, openCatalog, openCatalogLookup } from '../nav.js';
 import { load as loadImage } from '../ui/images.js';
@@ -181,9 +183,27 @@ export function paginateBio(text, fits) {
   return pages;
 }
 
-function restrictedHome() {
+function knownRestricted() {
   const u = session.user;
   return !!(u && (u.restricted || u.managed));
+}
+
+// Logins saved before the flags were stored ask plex.tv once. Unknown counts as restricted.
+async function restrictedHome() {
+  const u = session.user;
+  if (!u) return false;
+  if (u.restricted === undefined) {
+    try {
+      const me = (await homeUsers(session.accountToken)).find(x => x.uuid === u.uuid);
+      if (!me) return true;
+      u.restricted = !!me.restricted;
+      u.managed = !!me.managed;
+      store.set('user', u);
+    } catch (e) {
+      return true;
+    }
+  }
+  return knownRestricted();
 }
 
 export function PersonScreen(person) {
@@ -223,7 +243,6 @@ export function PersonScreen(person) {
   let factPlace = '';
   let extrasPending = false;
   let rowsPlaced = false;
-  let userNav = false;
   let rowsTop = ROWS_MIN;
 
   setText(initials, String(person.title || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
@@ -245,7 +264,7 @@ export function PersonScreen(person) {
     bioText = textValue;
     bioPages = [];
     setText(bio, bioText);
-    fullBody.textContent = bioText;
+    if (bioOpen) paintFullBio(); else fullBody.textContent = bioText;
     layout();
   }
 
@@ -287,7 +306,8 @@ export function PersonScreen(person) {
 
   function layout() {
     const want = headerTall() ? ROWS_BIO : ROWS_MIN;
-    if (!rowsPlaced || !userNav) rowsTop = want;
+    // Once rows are up only grow, so they never shift for nothing or get covered.
+    if (!rowsPlaced || want > rowsTop) rowsTop = want;
     clip.style.top = rowsTop + 'px';
     toggleClass(bioHint, 'hidden', !bioOverflows());
     setText(bioHint, bioOverflows() ? 'Press OK for the full biography' : '');
@@ -436,7 +456,11 @@ export function PersonScreen(person) {
 
   async function loadAlso(owned) {
     try {
-      if (!isJellyfin() && restrictedHome()) return;
+      if (!isJellyfin() && await restrictedHome()) {
+        extrasPending = false;
+        return;
+      }
+      if (!alive) return;
       let credits = [];
       if (isJellyfin()) {
         const id = personId();
@@ -527,7 +551,7 @@ export function PersonScreen(person) {
       withItems.forEach(f => { ownedItems = ownedItems.concat(f.items); });
       const total = withItems.reduce((n, f) => n + f.items.length, 0);
       setText(sub, total ? total + (total === 1 ? ' title' : ' titles') + ' on your server' : 'Nothing else on your server with ' + person.title);
-      extrasPending = isJellyfin() ? !!watchlist.baseUrl() : !restrictedHome();
+      extrasPending = isJellyfin() ? !!watchlist.baseUrl() : !knownRestricted();
       layout();
       rows = withItems.map(f => {
         const row = new Row({ title: f.section.title, kind: 'poster', caption: true, items: f.items, onSelect: item => openItem(item) });
@@ -552,7 +576,6 @@ export function PersonScreen(person) {
     crumb: person.title,
     onShow(screen) { ambience.restore(); crumb.set(screen.from); },
     onKey(action) {
-      userNav = true;
       if (bioOpen) {
         if (action === 'back' || action === 'enter') { showFullBio(false); return true; }
         if (action === 'down' || action === 'right') {

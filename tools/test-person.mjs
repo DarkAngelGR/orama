@@ -387,6 +387,34 @@ test('restricted Home profiles skip Discover extras', async t => {
   assert.match(screen.el.textContent, /1 title on your server/);
 });
 
+test('a login saved without flags asks plex.tv and skips Discover for a restricted profile', async t => {
+  const server = new Server({ id: 'pms', uri: 'http://plex', token: 't' });
+  session.server = server;
+  session.token = 'tok';
+  session.accountToken = 'acct';
+  session.user = { uuid: 'kid' };
+  server.sections = async () => [{ key: '1', title: 'Movies', type: 'movie' }];
+  server.get = async (path) => {
+    if (String(path).indexOf('/library/people/') === 0) return { Directory: [{ tagKey: 'eeeeeeeeeeeeeeeeeeeeeeee' }] };
+    return { Metadata: [movie('Local Film', { year: 2018 })] };
+  };
+  let discoverHit = false;
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('discover.provider.plex.tv') >= 0) discoverHit = true;
+    if (String(url).indexOf('/home/users') >= 0) return Response.json({ users: [{ uuid: 'kid', restricted: true }] });
+    return Response.json({ MediaContainer: { Metadata: [{ summary: 'Should not load' }] } });
+  };
+  const screen = PersonScreen({
+    title: 'Ada', filter: 'actor=9', id: 9, tagKey: 'eeeeeeeeeeeeeeeeeeeeeeee',
+  });
+  t.after(() => screen.destroy());
+  await settle(); await settle(); await settle();
+  assert.equal(discoverHit, false);
+  assert.equal(session.user.restricted, true);
+  assert.doesNotMatch(screen.el.textContent, /Should not load/);
+  assert.match(screen.el.textContent, /1 title on your server/);
+});
+
 test('full bio reader paginates and shows the page count', async t => {
   const long = Array.from({ length: 80 }, (_, i) => 'Word' + i).join(' ');
   const server = new JellyfinServer({ id: 'media', userId: 'viewer', uri: 'http://jf', token: 't' });
