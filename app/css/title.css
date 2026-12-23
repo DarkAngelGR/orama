@@ -103,6 +103,7 @@
   padding: 30px; border-radius: 28px; background: var(--glass); contain: strict;
   border: 1px solid rgba(255, 255, 255, 0.18);
 }
+.play-card.short { height: 196px; }
 .play-card, .catalog-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16); }
 .play-card-rows { margin-top: 16px; }
 .play-card-row {

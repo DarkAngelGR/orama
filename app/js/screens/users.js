@@ -5,7 +5,7 @@ import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { MARK_SVG, mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
-import { session, useProfile, useServer, useJellyfin, isJellyfin } from '../session.js';
+import { session, useProfile, useServer, useJellyfin, isJellyfin, signOut } from '../session.js';
 import { homeUsers, switchHomeUser, getServers, connect } from '../plex/auth.js';
 import {
   publicUsers, savedJellyfinUser, userMe, quickConnectEnabled, quickConnectStart, quickConnectDone,
@@ -39,6 +39,11 @@ export function UsersScreen({ onDone } = {}) {
   const ring = h('div', 'ring round users-ring', list);
   const codeEl = h('div', 'login-code users-code hidden', el);
   const note = h('div', 'users-note', el);
+  const emptyActions = h('div', 'users-empty hidden', el);
+  const signName = h('div', 'btn primary', emptyActions);
+  signName.textContent = 'Sign in with a name';
+  const backBtn = h('div', 'btn', emptyActions);
+  backBtn.textContent = 'Back';
   const foot = h('div', 'users-foot', el);
   const footAccount = isJellyfin() ? 'Jellyfin' : ((session.user && session.user.title) || 'Plex');
   const footServer = session.server && session.server.name;
@@ -53,6 +58,11 @@ export function UsersScreen({ onDone } = {}) {
   let codeTimer = 0;
   let unlocked = false;  // kids PIN already accepted on this screen
   let leaveKids = false; // a different profile was chosen after that PIN
+  let emptyIndex = 0;
+  function paintEmpty() {
+    toggleClass(signName, 'focus', emptyIndex === 0);
+    toggleClass(backBtn, 'focus', emptyIndex === 1);
+  }
 
   let cards = [];
   function build() {
@@ -82,7 +92,7 @@ export function UsersScreen({ onDone } = {}) {
       } else if (u.protected) {
         const lock = h('span', 'user-lock', sub);
         lock.innerHTML = LOCK;
-        h('span', '', sub).textContent = 'PIN';
+        h('span', '', sub).textContent = isJellyfin() ? 'Password' : 'PIN';
       } else if (u.restricted) {
         const kc = h('span', 'user-kids', sub);
         setText(kc, 'Kids');
@@ -123,7 +133,12 @@ export function UsersScreen({ onDone } = {}) {
     if (!alive) return;
     if (users.length < 2 && onDone) { onDone(); return; }
     index = Math.max(0, users.findIndex(u => session.user && u.uuid === session.user.uuid));
-    if (!users.length) setText(note, isJellyfin() ? 'No public users on this server.' : 'No Plex Home profiles on this account.');
+    if (!users.length) {
+      setText(note, isJellyfin() ? 'No public users on this server.' : 'No Plex Home profiles on this account.');
+      toggleClass(emptyActions, 'hidden', false);
+      emptyIndex = 0;
+      paintEmpty();
+    } else toggleClass(emptyActions, 'hidden', true);
     build();
   }
 
@@ -313,6 +328,18 @@ export function UsersScreen({ onDone } = {}) {
       if (mode === 'code') {
         if (action === 'enter' && users[index]) { askPassword(users[index]); return true; }
         if (action === 'back') { showList(); setText(note, ''); return true; }
+        return true;
+      }
+      if (!users.length) {
+        if (action === 'left' || action === 'right') { emptyIndex = action === 'left' ? 0 : 1; paintEmpty(); return true; }
+        if (action === 'enter') {
+          if (emptyIndex === 0) {
+            if (isJellyfin()) router.open(() => import('./jellyfin-login.js').then(m => () => m.JellyfinLoginScreen({ onDone })));
+            else { signOut(); window.dispatchEvent(new Event('flexplex:restart')); }
+          } else router.back();
+          return true;
+        }
+        if (action === 'back') { router.back(); return true; }
         return true;
       }
       if (action === 'left') { index = Math.max(0, index - 1); render(); return true; }

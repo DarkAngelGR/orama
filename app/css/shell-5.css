@@ -5,7 +5,7 @@
 }
 .snow i {
   position: absolute; top: 0; border-radius: 50%; background: #fff;
-  will-change: transform; animation: snow-fall linear infinite;
+  animation: snow-fall linear infinite;
 }
 @keyframes snow-fall {
   from { transform: translate3d(0, -20px, 0); }
@@ -14,17 +14,11 @@
 html.playing .snow, html.no-motion .snow { display: none; }
 html.fast .snow i { animation-play-state: paused; }
 .xmas-lights {
-  position: absolute; z-index: 12; left: 0; top: 0; width: 1920px; height: 18px;
+  position: absolute; z-index: 12; left: 80px; top: 8px; width: 1760px; height: 18px;
   pointer-events: none;
 }
 .xmas-lights i {
   position: absolute; top: 4px; width: 10px; height: 10px; border-radius: 5px;
-  will-change: opacity; animation: xmas-twinkle 1.6s ease-in-out infinite;
 }
-@keyframes xmas-twinkle {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.28; }
-}
-html.no-motion .xmas-lights i { animation: none; }
+html.no-motion .xmas-lights { display: none; }
 html.playing .xmas-lights { display: none; }
-html.fast .xmas-lights i { animation-play-state: paused; }

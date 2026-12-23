@@ -52,11 +52,6 @@ export class Picker {
     this.el.classList.remove('hidden');
     if (this.parent) {
       toggleClass(this.parent, 'picker-open', true);
-      // List rows behind the picker go fully idle (their details are styled
-      // for the focused fill), and get their focus back when it closes.
-      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus, .srow.focus, .scat.focus'));
-      found.forEach(e => e.classList.remove('focus'));
-      this.suspended = (this.suspended || []).concat(found);   // reopened while open: keep the first set
     }
     this.render();
   }
@@ -64,10 +59,6 @@ export class Picker {
   close() {
     this.el.classList.add('hidden');
     if (this.parent) toggleClass(this.parent, 'picker-open', false);
-    if (this.suspended) {
-      this.suspended.forEach(e => { if (e.isConnected) e.classList.add('focus'); });
-      this.suspended = null;
-    }
   }
 
   render() {
@@ -130,7 +121,6 @@ export class LetterPicker {
     this.index = 0;
     this.onPick = null;
     this.onClose = null;
-    this.suspended = null;
   }
 
   get isOpen() {
@@ -181,22 +171,13 @@ export class LetterPicker {
     const curIdx = this.cells.findIndex(c => c.on);
     this.index = curIdx >= 0 ? curIdx : 0;
     this.el.classList.remove('hidden');
-    if (this.parent) {
-      toggleClass(this.parent, 'picker-open', true);
-      const found = Array.prototype.slice.call(this.parent.querySelectorAll('.setting.focus, .srow.focus, .scat.focus'));
-      found.forEach(e => e.classList.remove('focus'));
-      this.suspended = (this.suspended || []).concat(found);
-    }
+    if (this.parent) toggleClass(this.parent, 'picker-open', true);
     this.render();
   }
 
   close() {
     this.el.classList.add('hidden');
     if (this.parent) toggleClass(this.parent, 'picker-open', false);
-    if (this.suspended) {
-      this.suspended.forEach(e => { if (e.isConnected) e.classList.add('focus'); });
-      this.suspended = null;
-    }
   }
 
   render() {

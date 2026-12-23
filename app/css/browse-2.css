@@ -89,12 +89,13 @@ html.no-motion .row-track > .ring, html.no-motion .grid-track > .ring { transiti
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .lib-letters {
-  position: absolute; left: 1856px; top: 244px; width: 40px;
-  font: 700 var(--fs-label)/28px var(--font); color: var(--text-3); text-align: center;
+  position: absolute; right: var(--safe-x); left: auto; top: 244px; width: 40px;
+  font: 700 var(--fs-label)/28px var(--font); color: var(--text-2); text-align: center;
 }
 .lib-letters span { display: block; }
 .lib-letters .on { color: var(--gold); }
 .library .grid-retry { position: absolute; left: 80px; top: 244px; z-index: 1; }
+.watch-find { position: absolute; left: 80px; top: 280px; }
 .grid { position: absolute; left: 70px; width: 1770px; overflow: hidden; }
 .grid-track { top: 10px; left: 10px; }
 .grid-row { position: absolute; top: 0; left: 0; }

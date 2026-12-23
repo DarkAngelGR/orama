@@ -9,15 +9,20 @@ import * as router from '../router.js';
 import * as nav from '../nav.js';
 import { Rail } from '../ui/rail.js';
 import { ServerPicker } from './login.js';
+import { Picker } from '../ui/picker.js';
 import { error } from '../util/log.js';
 import { notice } from '../ui/notice.js';
 import { useAmbience, setLegacyGradients, legacyGradients } from '../ui/backdrop.js';
 import * as motion from '../ui/motion.js';
-import { pref as seasonPref, label as seasonLabel, cycle as cycleSeason, dress } from '../ui/season.js';
+import { pref as seasonPref, label as seasonLabel, setPref as setSeason, dress } from '../ui/season.js';
 import {
-  QUALITIES, qualityById, defaultQuality, setDefaultQuality, forceDirect, setForceDirect, audioExtras, cycleAudioExtras, cwOpens, cycleCwOpens,
+  QUALITIES, qualityById, defaultQuality, setDefaultQuality, forceDirect, setForceDirect,
+  AUDIO_EXTRAS, audioExtras, setAudioExtras, cwOpens, cycleCwOpens,
 } from '../player/options.js';
-import { subSize, subBackground, cycleSubSize, toggleSubBackground, subLang, cycleSubLang, audioLang, cycleAudioLang, subColor, cycleSubColor } from '../player/subprefs.js';
+import {
+  SUB_SIZES, SUB_COLORS, subSize, setSubSize, subBackground, toggleSubBackground,
+  subLang, setSubLang, subChoices, audioLang, setAudioLang, audioChoices, subColor, setSubColor,
+} from '../player/subprefs.js';
 import * as watchlist from '../plex/watchlist.js';
 import { DownloadsScreen } from './downloads.js';
 import { UpdatesScreen } from './updates.js';
@@ -60,6 +65,7 @@ export function SettingsScreen() {
   const catsEl = h('div', 'settings-cats', el);
   const pane = h('div', 'settings-pane', el);
   const list = h('div', 'settings-track', pane);
+  const picker = new Picker(el);
   const helpCard = h('div', 'settings-help', el);
   const helpText = h('div', 'settings-help-text', helpCard);
   const meta = h('div', 'settings-meta', el);
@@ -89,74 +95,93 @@ export function SettingsScreen() {
       label: 'Kids mode',
       value: kidsOn() ? 'On · ' + levelById(kidsState().level).label : 'Off',
       help: 'Limit what can be played and mark libraries suitable for kids, protected by a 4-digit PIN.',
+      kind: 'page',
       run: () => router.push(KidsScreen()),
     };
     if (kidsOn()) {
       return [
         kidsRow,
         isJellyfin()
-          ? { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => nav.openUsers(), action: 'Switch' }
-          : { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => nav.openUsers(), action: 'Switch' },
-        { label: 'Sign out', value: isJellyfin() ? 'To switch server' : '', help: 'Sign out of your account on this TV (asks for the Kids PIN first).', run: doSignOut },
+          ? { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => nav.openUsers(), action: 'Switch', kind: 'page' }
+          : { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => nav.openUsers(), action: 'Switch', kind: 'page' },
+        { label: 'Sign out', value: isJellyfin() ? 'To switch server' : '', help: 'Sign out of your account on this TV (asks for the Kids PIN first).', run: doSignOut, kind: 'danger' },
       ];
     }
     return [kidsRow].concat(isJellyfin() ? [
       // Shown for information only: focus steps over it (Sign out switches server).
-      { label: 'Server', value: session.server.name + ' (Jellyfin)', inert: true, help: 'The Jellyfin server you are signed in to. Sign out to connect to another server.', run: () => {} },
-      { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => nav.openUsers(), action: 'Switch' },
-      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last user', help: 'Ask which user is watching when Orama opens, or resume with the last one.', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
-      { label: 'Sign out', value: 'To switch server', help: 'Sign out of this Jellyfin server and return to the sign-in screen.', run: doSignOut },
+      { label: 'Media server', value: session.server.name + ' (Jellyfin)', inert: true, help: 'The Jellyfin server you are signed in to. Sign out to connect to another server.', run: () => {} },
+      { label: 'User', value: session.user ? session.user.title : '—', help: 'Switch to another user on this Jellyfin server.', run: () => nav.openUsers(), action: 'Switch', kind: 'page' },
+      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last user', help: 'Ask which user is watching when Orama opens, or resume with the last one.', kind: 'toggle', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
+      { label: 'Sign out', value: 'To switch server', help: 'Sign out of this Jellyfin server and return to the sign-in screen.', run: doSignOut, kind: 'danger' },
     ] : [
-      { label: 'Server', value: session.server ? session.server.name : '—', help: 'Switch between Plex Media Servers available on your account.', run: switchServer },
-      { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => nav.openUsers(), action: 'Switch' },
-      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last profile', help: 'Ask which profile is watching when Orama opens, or resume with the last one.', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
-      { label: 'Sign out', value: '', help: 'Sign out of your Plex account on this TV and return to the sign-in screen.', run: doSignOut },
+      { label: 'Media server', value: session.server ? session.server.name : '—', help: 'Switch between Plex Media Servers available on your account.', run: switchServer, kind: 'page' },
+      { label: 'Profile', value: session.user ? session.user.title : '—', help: 'Switch to another Plex Home profile on this account.', run: () => nav.openUsers(), action: 'Switch', kind: 'page' },
+      { label: 'Who\'s watching at start', value: store.get('askProfile') ? 'Ask' : 'Last profile', help: 'Ask which profile is watching when Orama opens, or resume with the last one.', kind: 'toggle', run: () => { store.set('askProfile', store.get('askProfile') ? undefined : true); build(); } },
+      { label: 'Sign out', value: '', help: 'Sign out of your Plex account on this TV and return to the sign-in screen.', run: doSignOut, kind: 'danger' },
     ]).concat([
-      { label: 'Default quality', value: qualityById(defaultQuality()).label, help: 'The quality Orama asks for first. Original plays the file as it is when the TV can decode it; lower settings ask the server to convert.', run: () => { nextDefaultQuality(); build(); } },
-      { label: 'Audio formats', value: audioExtras().label, help: 'Which audio codecs this TV passes through. Auto asks the TV; set it by hand only when a soundbar handles more than the TV reports.', run: () => { cycleAudioExtras(); build(); } },
-      { label: 'Force direct play', value: forceDirect() ? 'On' : 'Off', help: 'Prefer the original file even if this TV may struggle to play it. Quality limits and some Dolby Vision files can still require conversion.', run: () => { setForceDirect(!forceDirect()); build(); } },
-      { label: 'Theme music', value: themeMusic.enabled() ? 'On' : 'Off', help: 'Play a show\'s theme music quietly in the background while browsing its page.', run: () => { themeMusic.setEnabled(!themeMusic.enabled()); build(); } },
-      { label: 'Audio language', value: audioLang().label, help: 'Picked first when a title has several audio tracks. A choice you make on a show is remembered for that show.', run: () => { cycleAudioLang(); build(); } },
-      { label: 'Subtitle language', value: subLang().label, help: 'Preferred subtitle language picked automatically when a matching track is available.', run: () => { cycleSubLang(); build(); } },
-      { label: 'Subtitle size', value: subSize().label, help: 'Text size used for subtitles rendered by Orama during playback.', run: () => { cycleSubSize(); build(); } },
-      { label: 'Subtitle colour', value: subColor().label, help: 'Text colour used for subtitles rendered by Orama during playback.', run: () => { cycleSubColor(); build(); } },
-      { label: 'Subtitle background', value: subBackground() ? 'On' : 'Off', help: 'Add a dark backing box behind subtitles so they stay readable over bright scenes.', run: () => { toggleSubBackground(); build(); } },
-      { label: 'OK on Continue Watching', value: cwOpens() === 'play' ? 'Resume' : 'Open the page', help: 'What OK does on a Continue Watching tile: resume playback, or open the title page first.', run: () => { cycleCwOpens(); build(); } },
+      { label: 'Default quality', value: qualityById(defaultQuality()).label, help: 'The quality Orama asks for first. Original plays the file as it is when the TV can decode it; lower settings ask the server to convert.',
+        kind: 'choice', choices: QUALITIES.map(q => ({ label: q.label, value: q.id, on: q.id === defaultQuality() })),
+        pick: id => { setDefaultQuality(id); build(); } },
+      { label: 'Audio formats', value: audioExtras().label, help: 'Which audio codecs this TV passes through. Auto asks the TV; set it by hand only when a soundbar handles more than the TV reports.',
+        kind: 'choice', choices: AUDIO_EXTRAS.map(a => ({ label: a.label, value: a.id, on: a.id === audioExtras().id })),
+        pick: id => { setAudioExtras(id); build(); } },
+      { label: 'Force direct play', value: forceDirect() ? 'On' : 'Off', help: 'Prefer the original file even if this TV may struggle to play it. Quality limits and some Dolby Vision files can still require conversion.', kind: 'toggle', run: () => { setForceDirect(!forceDirect()); build(); } },
+      { label: 'Theme music', value: themeMusic.enabled() ? 'On' : 'Off', help: 'Play a show\'s theme music quietly in the background while browsing its page.', kind: 'toggle', run: () => { themeMusic.setEnabled(!themeMusic.enabled()); build(); } },
+      { label: 'Audio language', value: audioLang().label, help: 'Picked first when a title has several audio tracks. A choice you make on a show is remembered for that show.',
+        kind: 'choice', choices: audioChoices().map(l => ({ label: l.label, value: l.id, on: l.id === audioLang().id })),
+        pick: id => { setAudioLang(id); build(); } },
+      { label: 'Subtitle language', value: subLang().label, help: 'Preferred subtitle language picked automatically when a matching track is available.',
+        kind: 'choice', choices: subChoices().map(l => ({ label: l.label, value: l.id, on: l.id === subLang().id })),
+        pick: id => { setSubLang(id); build(); } },
+      { label: 'Subtitle size', value: subSize().label, help: 'Text size used for subtitles rendered by Orama during playback.',
+        kind: 'choice', choices: SUB_SIZES.map(s => ({ label: s.label, value: s.id, on: s.id === subSize().id })),
+        pick: id => { setSubSize(id); build(); } },
+      { label: 'Subtitle colour', value: subColor().label, help: 'Text colour used for subtitles rendered by Orama during playback.',
+        kind: 'choice', choices: SUB_COLORS.map(c => ({ label: c.label, value: c.id, on: c.id === subColor().id })),
+        pick: id => { setSubColor(id); build(); } },
+      { label: 'Subtitle background', value: subBackground() ? 'On' : 'Off', help: 'Add a dark backing box behind subtitles so they stay readable over bright scenes.', kind: 'toggle', run: () => { toggleSubBackground(); build(); } },
+      { label: 'OK on Continue Watching', value: cwOpens() === 'play' ? 'Resume' : 'Open the page', help: 'What OK does on a Continue Watching tile: resume playback, or open the title page first.', kind: 'toggle', run: () => { cycleCwOpens(); build(); } },
       { label: 'Updates', value: !BETA && updates.newer(store.get('upLatest'), VERSION) ? store.get('upLatest') + ' available' : APP_NAME + ' ' + VERSION,
         help: BETA ? 'Install a newer Orama Beta package manually to update.'
           : 'Check for new releases of Orama and install updates through Orama Server.',
-        run: () => router.push(UpdatesScreen()) },
-      { label: 'Downloads', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
+        kind: 'page', run: () => router.push(UpdatesScreen()) },
+      { label: 'Download service', value: watchlist.mode() === 'off' ? 'Off' : watchlist.baseUrl() ? watchlist.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
         help: 'Configure Orama Server (watchlist-sync) to send Watchlist requests to Sonarr and Radarr.',
-        run: () => router.push(DownloadsScreen()) },
+        kind: 'page', run: () => router.push(DownloadsScreen()) },
       ...(serverRow ? [{
-        label: 'Server',
+        label: 'Server monitor',
         value: mediadash.mode() === 'off' ? 'Off' : mediadash.baseUrl() ? mediadash.baseUrl().replace(/^https?:\/\//, '') : 'Not set',
         help: 'Configure MediaDash for server health, active downloads and service updates.',
-        run: () => router.push(ServerSettingsScreen()),
+        kind: 'page', run: () => router.push(ServerSettingsScreen()),
       }] : []),
-      { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', help: 'Show live frame rate, worst frame time and input latency in the top-right corner.', run: () => { setHud(!hudEnabled()); build(); } },
-      { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On' : 'Off', help: 'Show trending and recommended titles to request on Home.', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
+      { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', help: 'Show live frame rate, worst frame time and input latency in the top-right corner.', kind: 'toggle', run: () => { setHud(!hudEnabled()); build(); } },
+      { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On' : 'Off', help: 'Show trending and recommended titles to request on Home.', kind: 'toggle', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
       ...(tasteKey ? [
         { label: 'AI recommendations', value: aiTasteEnabled(tasteKey) ? 'On' : 'Off',
           help: 'Rank personalised recommendations using your viewing history. Enabling shares titles and genres with your model provider.',
-          run: () => { setAiTaste(tasteKey, !aiTasteEnabled(tasteKey)); build(); } },
+          kind: 'toggle', run: () => { setAiTaste(tasteKey, !aiTasteEnabled(tasteKey)); build(); } },
         { label: 'Auto-fetch movies', value: autoFetchEnabled(tasteKey) ? 'On' : 'Off',
           help: 'Automatically request a similar movie after playback finishes, using the Orama Server household limit.',
-          run: () => { setAutoFetch(tasteKey, !autoFetchEnabled(tasteKey)); build(); } },
+          kind: 'toggle', run: () => { setAutoFetch(tasteKey, !autoFetchEnabled(tasteKey)); build(); } },
         { label: 'Reset taste profile', value: 'Clear viewer signals',
           help: 'Clear the viewing signals and feedback Orama saved for this viewer.',
-          run: () => router.push(ConfirmScreen({
+          kind: 'page', run: () => router.push(ConfirmScreen({
             title: 'Reset taste profile?',
             message: 'This clears the viewing signals and feedback Orama saved for this viewer.',
             confirmLabel: 'Reset',
             run: () => { resetTaste(tasteKey); router.back(); },
           })) },
       ] : []),
-      { label: 'Animations', value: motion.enabled() ? 'On' : 'Off', help: 'Screen transitions, sliding menus and row motion. Turn off so everything appears at once.', run: () => { motion.setEnabled(!motion.enabled()); build(); } },
-      { label: 'Seasonal theme', value: seasonLabel(seasonPref()), help: 'Festive lights, snow and accent colour from 1 December through 6 January, or always on/off.', run: () => { cycleSeason(); build(); } },
+      { label: 'Animations', value: motion.enabled() ? 'On' : 'Off', help: 'Screen transitions, sliding menus and row motion. Turn off so everything appears at once.', kind: 'toggle', run: () => { motion.setEnabled(!motion.enabled()); build(); } },
+      { label: 'Seasonal theme', value: seasonLabel(seasonPref()), help: 'Festive lights, snow and accent colour from 1 December through 6 January, or always on/off.',
+        kind: 'choice', choices: [
+          { label: 'Auto · 1 Dec – 6 Jan', value: 'auto', on: seasonPref() === 'auto' },
+          { label: 'Christmas · always', value: 'on', on: seasonPref() === 'on' },
+          { label: 'Off', value: 'off', on: seasonPref() === 'off' },
+        ],
+        pick: id => { setSeason(id); build(); } },
       // For before/after recordings: brings back the full-screen gradients that took ~2s per repaint.
-      { label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', help: 'Bring back full-screen software gradients for before-and-after performance comparisons.', run: () => { setLegacyGradients(!legacyGradients()); build(); } },
+      { label: 'Demo: original slow renderer', value: legacyGradients() ? 'On' : 'Off', help: 'Bring back full-screen software gradients for before-and-after performance comparisons.', kind: 'toggle', run: () => { setLegacyGradients(!legacyGradients()); build(); } },
     ]);
   }
 
@@ -188,9 +213,10 @@ export function SettingsScreen() {
     if (!keepRow) row = firstSelectable(current);
     list.innerHTML = '';
     current.forEach(it => {
-      it.el = h('div', 'srow' + (it.inert ? ' inert' : ''), list);
+      it.el = h('div', 'srow' + (it.inert ? ' inert' : '') + (it.kind ? ' kind-' + it.kind : ''), list);
       h('span', 'srow-label', it.el).textContent = it.label;
-      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
+      const value = it.value + (it.action ? ' · ' + it.action : '') + (it.kind === 'choice' || it.kind === 'page' ? ' ›' : '');
+      h('span', 'srow-value', it.el).textContent = value;
     });
     render();
   }
@@ -278,6 +304,7 @@ export function SettingsScreen() {
     },
     destroy() { alive = false; secGen++; rail.destroy(); },
     onKey(action) {
+      if (picker.isOpen) return picker.onKey(action);
       if (rail.isOpen()) {
         const r = rail.onKey(action);
         if (r === 'closed') render();
@@ -307,7 +334,16 @@ export function SettingsScreen() {
         render();
         return true;
       }
-      if (action === 'enter') { if (current[row]) current[row].run(); return true; }
+      if (action === 'enter') {
+        const it = current[row];
+        if (!it) return true;
+        if (it.choices && it.choices.length >= 3 && it.pick) {
+          picker.open(it.label, it.choices, it.pick);
+          return true;
+        }
+        if (it.run) it.run();
+        return true;
+      }
       if (action === 'left') { focus = 'cats'; render(); return true; }
       return false;
     },

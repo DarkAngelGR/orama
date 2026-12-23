@@ -34,8 +34,11 @@ export function subColor() {
 
 export function cycleSubColor() {
   const i = SUB_COLORS.indexOf(subColor());
-  const next = SUB_COLORS[(i + 1) % SUB_COLORS.length].id;
-  store.set('subColor', next === 'white' ? undefined : next);
+  setSubColor(SUB_COLORS[(i + 1) % SUB_COLORS.length].id);
+}
+
+export function setSubColor(id) {
+  store.set('subColor', !id || id === 'white' ? undefined : id);
   applySubtitleStyle();
 }
 
@@ -59,7 +62,11 @@ export function applySubtitleStyle() {
 
 export function cycleSubSize() {
   const i = SUB_SIZES.indexOf(subSize());
-  store.set('subSize', SUB_SIZES[(i + 1) % SUB_SIZES.length].id);
+  setSubSize(SUB_SIZES[(i + 1) % SUB_SIZES.length].id);
+}
+
+export function setSubSize(id) {
+  store.set('subSize', id || 'm');
   applySubtitleStyle();
 }
 
@@ -95,7 +102,7 @@ export function offsetLabel(ms) {
 // Preferred subtitle language: 'auto' (whatever Plex selects, from your Plex
 // account's language settings), 'off', or a language code like 'el'.
 export const SUB_LANGS = [
-  { id: 'auto', label: 'Plex\'s choice' },
+  { id: 'auto', label: 'Automatic' },
   { id: 'el', label: 'Greek' },
   { id: 'en', label: 'English' },
   { id: 'off', label: 'Off' },
@@ -199,14 +206,22 @@ function writeLang(partial) {
 export function cycleSubLang() {
   const list = subChoices();
   const i = Math.max(0, list.findIndex(l => l.id === subLangId()));
-  writeLang({ sub: list[(i + 1) % list.length].id });
-  publishAccountLanguages();
+  setSubLang(list[(i + 1) % list.length].id);
 }
 
 export function cycleAudioLang() {
   const list = audioChoices();
   const i = Math.max(0, list.findIndex(l => l.id === audioLangId()));
-  writeLang({ audio: list[(i + 1) % list.length].id });
+  setAudioLang(list[(i + 1) % list.length].id);
+}
+
+export function setSubLang(id) {
+  writeLang({ sub: id || 'auto' });
+  publishAccountLanguages();
+}
+
+export function setAudioLang(id) {
+  writeLang({ audio: id || 'auto' });
   publishAccountLanguages();
 }
 

@@ -28,7 +28,7 @@ import { readTaste, setFeedback } from '../util/taste.js';
 import { currentRequests, describeRequest, subscribeRequests, tracked } from '../plex/requests.js';
 import { arm, homeEnter, homeReady } from '../util/perf.js';
 import { enabled as kidsOn, filterHubs, playbackBlocked } from '../util/kids.js';
-import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
+import { libraryItem, openTitleMenu, holdHint as holdHintText } from '../ui/tilemenu.js';
 import { Rail } from '../ui/rail.js';
 import { dress, seasonOn } from '../ui/season.js';
 import { isTizen } from '../platform/tizen.js';
@@ -372,10 +372,7 @@ export function HomeScreen() {
         if (!still()) return;
         mediadash.notePolled(origin);
         if (hit && hit.data) mediadash.acceptLevel(hit.data, started, now());
-        if (hit && hit.text) {
-          notice(hit.text);
-          mediadash.rememberProblem(hit.problem);
-        }
+        if (hit && hit.problem) mediadash.rememberProblem(hit.problem);
       }
     } catch (e) { /* stay quiet */ }
     if (started.gen !== serverGen || !visible) return;
@@ -740,7 +737,7 @@ export function HomeScreen() {
       : item.download ? 'Open download'
       : item.request && !item.request.state.playable ? 'Open request'
       : quickPlay(item) ? (item.viewOffset ? 'Resume' : 'Play') : 'Open page';
-    setText(holdHint, 'OK ' + label + (libraryItem(item) ? ' · Hold OK More' : ''));
+    setText(holdHint, holdHintText(item, label));
   }
 
   function openTileMenu() {

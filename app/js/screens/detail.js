@@ -35,7 +35,7 @@ import { pickRandom, shufflePool } from '../util/pick.js';
 import { subLang } from '../player/subprefs.js';
 import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
 import { newSubtitleStream, externalSubtitleKeys, subtitleDownloadUnconfirmed } from '../plex/subtitles.js';
-import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
+import { libraryItem, openTitleMenu, holdHint } from '../ui/tilemenu.js';
 import * as lang from '../util/lang.js';
 
 const PAGE_X = 80;       // --safe-x: the header column and every body row start here
@@ -99,6 +99,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let moreRows = [];        // header actions that didn't fit, offered first in ⋯
   let cardRows = [];        // { el, name, open } for every row; open only when actionable
   let cardIndex = 0;
+  let cardOpen = false;
+  const holdHintEl = h('div', 'detail-hold key-hint hidden', el);
   let seasons = [];
   let seasonIndex = 0;
   let seasonTimer = 0;      // the season focus rests before its episodes load
@@ -540,12 +542,12 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     renderCard();
   }
 
-  // The card always lists the four rows for the Play target; a row is
-  // focusable when it has a choice (Subtitles always: it can search).
+  // Collapsed: one plain line about how it will play. OK opens the details.
   function renderCard() {
     const t = target();
     const pending = resolvingFirstEpisode || !loadedOnce || (isShowLike() && epDone !== epGen);
     show(card, !!t || pending);
+    toggleClass(card, 'short', !cardOpen);
     const keep = cardRows[cardIndex] && cardRows[cardIndex].name;
     cardRowsEl.innerHTML = '';
     cardRows = [];
@@ -558,8 +560,27 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       cardRows.push({ el: row, name, open });
     };
     if (!choice) {
-      ['Version', 'Quality', 'Audio', 'Subtitles'].forEach(n => add(n, '…', null));
-      setText(cardState, 'Checking…');
+      add('How it plays', 'Checking…', null);
+      setText(cardState, '');
+      cardState.className = 'play-card-state';
+      setText(cardReason, '');
+    } else if (!cardOpen) {
+      const media = currentMedia();
+      const part = currentPart();
+      const q = effectiveQuality(quality, media);
+      const audios = streamsOf(part, 2);
+      const a = audios.find(s => s.id === choice.audioId);
+      const sub = chosenSub(part);
+      const ctx = {
+        quality: q, media, audio: a || null, sub,
+        forced: forceDirect(), refused: !!(part && directRefused(part.id)),
+      };
+      const expected = expectedPlaybackMode(ctx);
+      const line = !expected ? 'Checking…'
+        : expected === 'direct' ? 'This TV can play the file as it is'
+        : 'The server will convert this so the TV can play it';
+      add('How it plays', line, () => { cardOpen = true; renderCard(); });
+      setText(cardState, '');
       cardState.className = 'play-card-state';
       setText(cardReason, '');
     } else {
@@ -574,13 +595,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       add('Audio', a ? audioLabel(a) : audios.length ? '—' : 'None', audios.length > 1 ? pickAudio : null);
       const sub = chosenSub(part);
       add('Subtitles', sub ? subtitleLabel(sub) : 'Off', pickSubtitles);
-      // Only what the known inputs say: Direct Stream and the server's own
-      // decision belong to the player.
       const ctx = {
         quality: q, media, audio: a || null, sub,
         forced: forceDirect(), refused: !!(part && directRefused(part.id)),
       };
-      const forced = ctx.forced ? 'Force direct play favors the original despite compatibility checks.' : '';
+      const forced = ctx.forced ? 'Force direct play prefers the original file even if this TV may struggle.' : '';
       const expected = expectedPlaybackMode(ctx);
       if (!expected) {
         setText(cardState, 'Checking…');
@@ -588,7 +607,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         setText(cardReason, '');
       } else {
         const direct = expected === 'direct';
-        setText(cardState, direct ? 'Expected: Direct play' : 'Expected: Conversion needed');
+        setText(cardState, direct ? 'Plays as it is' : 'Needs conversion');
         cardState.className = 'play-card-state ' + (direct ? 'ok' : 'warn');
         setText(cardReason, [direct ? '' : conversionReason(ctx), forced].filter(Boolean).join(' '));
       }
@@ -1060,6 +1079,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (zone === 'card' && !(cardRows[cardIndex] && cardRows[cardIndex].open)) zone = 'buttons';
     buttons.forEach((b, i) => toggleClass(b.el, 'focus', zone === 'buttons' && i === buttonIndex));
     cardRows.forEach((r, i) => toggleClass(r.el, 'focus', zone === 'card' && i === cardIndex));
+    const ep = zone === 'episodes' && episodes && episodes.current();
+    const showHold = !!(ep && libraryItem(ep));
+    toggleClass(holdHintEl, 'hidden', !showHold);
+    setText(holdHintEl, showHold ? holdHint(ep, 'Play') : '');
     if (episodes) episodes.setZone(zone === 'seasons' || zone === 'episodes' ? zone : '');
     if (cast) cast.row.setActive(zone === 'cast');
     if (coll) coll.row.setActive(zone === 'collection');
@@ -1428,7 +1451,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         if (action === 'enter' && buttons[buttonIndex]) { buttons[buttonIndex].run(); return true; }
         if (action === 'info') { openInfo(); return true; }
       } else if (zone === 'card') {
-        if (action === 'left') { zone = 'buttons'; buttonIndex = buttons.length - 1; renderFocus(); return true; }
+        if (action === 'left' || (action === 'back' && cardOpen)) {
+          if (action === 'back' && cardOpen) { cardOpen = false; renderCard(); return true; }
+          zone = 'buttons'; buttonIndex = buttons.length - 1; renderFocus(); return true;
+        }
         if (action === 'up' || action === 'down') {
           const next = stepCard(action === 'down' ? 1 : -1);
           if (next >= 0) { cardIndex = next; renderFocus(); }

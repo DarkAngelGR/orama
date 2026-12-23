@@ -17,6 +17,7 @@ export function setEnabled(on) {
 
 export function apply() {
   root.classList.toggle('no-motion', !enabled());
+  import('./season.js').then(m => m.apply()).catch(() => {});
 }
 
 // Play a one-shot CSS animation again. Two classes with identical keyframes

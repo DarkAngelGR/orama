@@ -15,7 +15,7 @@ import * as icons from '../ui/icons.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { enabled as kidsOn, filterHubs, filterItems } from '../util/kids.js';
 import { Picker } from '../ui/picker.js';
-import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
+import { libraryItem, openTitleMenu, holdHint } from '../ui/tilemenu.js';
 import { notice } from '../ui/notice.js';
 import * as store from '../util/store.js';
 import { toPlex } from '../plex/jellyfin.js';
@@ -43,6 +43,8 @@ export function SearchScreen() {
   const status = h('div', 'search-status', el);
   const choices = h('div', 'search-choices', el);
   const clip = h('div', 'search-rows', el);
+  const retryBtn = h('div', 'btn search-retry-btn hidden', el);
+  retryBtn.textContent = 'Retry';
   const picker = new Picker(el);
   const track = h('div', 'rows-track', clip);
 
@@ -70,7 +72,7 @@ export function SearchScreen() {
       });
       suggestions.push(items);
     };
-    if (retry) {
+    if (retry && !rows.length) {
       add('', [{ label: 'Retry', run: () => run(query) }]);
     } else if (!query) {
       const entry = label => ({ label, run: () => { input.value = label; run(label, true); } });
@@ -323,12 +325,17 @@ export function SearchScreen() {
 
   function render() {
     rows.forEach((r, i) => r.setActive(i === rowIndex));
+    const focusedItem = rows[rowIndex] && rows[rowIndex].current();
+    if (rowIndex >= 0 && focusedItem && !retry) setText(status, holdHint(focusedItem, 'Open'));
     suggestions.forEach((cells, r) => cells.forEach((choice, c) => {
       toggleClass(choice.el, 'focus', r === choiceRow && c === choiceCol);
     }));
     toggleClass(ring, 'on', rowIndex < 0 && choiceRow < 0);
-    toggleClass(choices, 'search-retry', retry);
-    toggleClass(clip, 'search-with-retry', retry);
+    const retryBelow = retry && rows.length > 0;
+    toggleClass(retryBtn, 'hidden', !retryBelow);
+    toggleClass(retryBtn, 'focus', retryBelow && choiceRow === 0 && rowIndex < 0);
+    toggleClass(choices, 'search-retry', retry && !rows.length);
+    toggleClass(clip, 'search-with-retry', false);
     const y = rowIndex > 0 ? rows[rowIndex].y : 0;
     setTransform(track, 'translateY(' + (-y) + 'px)');
   }
@@ -411,6 +418,12 @@ export function SearchScreen() {
       }
       if (choiceRow >= 0) {
         if (action === 'back') return false;
+        if (retry && rows.length) {
+          if (action === 'up') { choiceRow = -1; rowIndex = rows.length - 1; }
+          else if (action === 'enter') run(query);
+          render();
+          return true;
+        }
         if (action === 'up') choiceRow--;
         else if (action === 'left') choiceCol = Math.max(0, choiceCol - 1);
         else if (action === 'right') choiceCol = Math.min(suggestions[choiceRow].length - 1, choiceCol + 1);
@@ -427,6 +440,7 @@ export function SearchScreen() {
         else if (action === 'down' || action === 'right') {
           if (suggestions.length && (action === 'down' || !rows.length)) { choiceRow = 0; choiceCol = 0; }
           else if (rows.length) rowIndex = 0;
+          else if (retry) { choiceRow = 0; choiceCol = 0; }
           render();
         } else if (action === 'enter') input.focus();
         else if (action === 'back') return false;
@@ -438,10 +452,12 @@ export function SearchScreen() {
         case 'right': row.move(1); return true;
         case 'up':
           rowIndex--;
-          if (rowIndex < 0 && retry) { choiceRow = 0; choiceCol = 0; }
           render();
           return true;
-        case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
+        case 'down':
+          if (rowIndex < rows.length - 1) { rowIndex++; render(); }
+          else if (retry) { rowIndex = -1; choiceRow = 0; choiceCol = 0; render(); }
+          return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': {
           const it = row.current();

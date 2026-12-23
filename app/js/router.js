@@ -6,7 +6,7 @@ import { setHandler, setHoldCheck } from './input.js';
 import { exitApp } from './platform/tizen.js';
 import * as icons from './ui/icons.js';
 import { enter, replay } from './ui/motion.js';
-import { notice } from './ui/notice.js';
+import { notice, hideNotice } from './ui/notice.js';
 import { markInteractive } from './util/perf.js';
 
 const stack = [];
@@ -39,6 +39,7 @@ export function init(container, onGlobalKey) {
 }
 
 function hide(screen) {
+  hideNotice();
   screen.el.classList.add('hidden');
   if (screen.onHide) screen.onHide();
 }

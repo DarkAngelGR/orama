@@ -468,7 +468,7 @@ export function rememberProblem(p) {
 export function problemNotice(p) {
   if (!p) return '';
   const name = p.name || 'Something';
-  return name + (p.status === 'error' ? ' has an error' : ' is down') + ' · Server';
+  return name + (p.status === 'error' ? ' has an error' : ' is down') + '. Open Server to see what is affected.';
 }
 
 // The caller shows the notice, then rememberProblem. Nothing is marked seen here.

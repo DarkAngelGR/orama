@@ -107,7 +107,7 @@ export function createSubtitleRuntime({ time, showText, showSigns, notify, onRef
   async function load(run, server, item, mediaIndex) {
     // Even an empty URL list must finish after the playback open hands off.
     await Promise.resolve();
-    if (active !== run) return;
+    if (active !== run) return false;
     const { stream, kind } = run;
     const external = kind === 'sidecar';
     let error = new Error('empty');
@@ -122,11 +122,11 @@ export function createSubtitleRuntime({ time, showText, showSigns, notify, onRef
       let cues;
       try {
         const { text, type } = await fetchSubtitle(url, run);
-        if (active !== run) return;
+        if (active !== run) return false;
         if (!subBodyOk(text)) throw new Error('unreadable');
         cues = parseSubtitles(text, stream.codec, type);
       } catch (e) {
-        if (active !== run) return;
+        if (active !== run) return false;
         error = asTimeout(e);
         continue;
       }
@@ -138,14 +138,17 @@ export function createSubtitleRuntime({ time, showText, showSigns, notify, onRef
       loaded = { stream, kind, track };
       startPolling(run, track);
       log('subtitles loaded', stream.displayTitle, cues.length + ' cues');
-      if (!cues.length) notify('These subtitles are empty or unreadable');
-      return;
+      if (!cues.length) {
+        notify('These subtitles are empty or unreadable');
+        return false;
+      }
+      return true;
     }
     if (!external) {
       warn('embedded subtitle fetch failed', error.message);
       notify('Couldn\'t read the subtitles, so they\'re being burned in');
       onEmbeddedFailure(stream);
-      return;
+      return false;
     }
     warn('subtitle fetch failed', error.message);
     const attempt = refreshes.get(String(stream.id));
@@ -154,6 +157,7 @@ export function createSubtitleRuntime({ time, showText, showSigns, notify, onRef
     } else {
       notify('Couldn\'t load the subtitles (' + error.message + ')');
     }
+    return false;
   }
 
   function select({ server, item, mediaIndex, stream, mode, burned }) {
@@ -168,10 +172,15 @@ export function createSubtitleRuntime({ time, showText, showSigns, notify, onRef
     const reuse = loaded && loaded.stream === stream && loaded.kind === kind;
     reset({ keepTrack: reuse });
     if (!kind) return;
-    const run = { stream, kind, offset: kind === 'native' ? 0 : subOffset(stream.id), cancel: null };
+    const run = { stream, kind, offset: kind === 'native' ? 0 : subOffset(stream.id), cancel: null, ready: Promise.resolve(true) };
     active = run;
     if (reuse) startPolling(run, loaded.track);
-    else if (kind !== 'native' && server) load(run, server, item, mediaIndex);
+    else if (kind !== 'native' && server) run.ready = load(run, server, item, mediaIndex);
+  }
+
+  function ready() {
+    if (!active) return Promise.resolve(true);
+    return active.ready || Promise.resolve(true);
   }
 
   function onNativeCue(text, duration) {
@@ -194,5 +203,5 @@ export function createSubtitleRuntime({ time, showText, showSigns, notify, onRef
     if (active && active.stream.id === streamId) active.offset = ms;
   }
 
-  return { select, reset, onNativeCue, setOffset };
+  return { select, reset, onNativeCue, setOffset, ready };
 }

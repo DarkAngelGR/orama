@@ -5,8 +5,8 @@ import { h } from '../util/dom.js';
 import * as store from '../util/store.js';
 
 const KEY = 'season';
-const FLAKES = 36;
-const BULBS = 28;
+const FLAKES = 18;
+const BULBS = 22;
 const BULB = ['#E5484D', '#2F9E6B', '#F5C451', '#ffffff'];
 const HAT = '<svg viewBox="0 0 44 28" aria-hidden="true"><path fill="#E5484D" d="M8 24 20 4l14 20z"/><rect x="2" y="21" width="36" height="6" rx="3" fill="#fff"/><circle cx="34" cy="7" r="4" fill="#fff"/><rect x="14" y="14" width="12" height="3" fill="#2F9E6B"/></svg>';
 
@@ -38,7 +38,11 @@ export function seasonOn() {
 
 export function cycle() {
   const next = { auto: 'on', on: 'off', off: 'auto' }[pref()];
-  store.set(KEY, next === 'auto' ? undefined : next);
+  setPref(next);
+}
+
+export function setPref(p) {
+  store.set(KEY, p === 'auto' || !p ? undefined : p);
   apply();
 }
 
@@ -54,8 +58,9 @@ export function dress(el, on) {
   if (!el) return;
   const active = on != null ? on : seasonOn();
   const scenic = el.classList.contains('home') || el.classList.contains('library');
-  syncSnow(el, active && scenic);
-  syncLights(el, active && scenic);
+  const motion = store.get('animations') !== false;
+  syncSnow(el, active && scenic && motion);
+  syncLights(el, active && scenic && motion);
   syncHat(el, active);
 }
 
@@ -96,9 +101,8 @@ function syncLights(el, on) {
   const lights = h('div', 'xmas-lights', el);
   for (let i = 0; i < BULBS; i++) {
     const b = h('i', '', lights);
-    b.style.left = (24 + i * 68) + 'px';
+    b.style.left = (i * 80) + 'px';
     b.style.background = BULB[i % BULB.length];
-    b.style.animationDelay = ((i % 8) * 0.18) + 's';
   }
 }
 

@@ -49,6 +49,7 @@
   height: 60px; margin-top: 4px; display: -webkit-box; -webkit-box-orient: vertical;
   -webkit-line-clamp: 2; overflow: hidden;
 }
+.detail-hold { position: absolute; left: 80px; bottom: 36px; z-index: 2; }
 .ep-list > .ep-ring {
   left: 2px; top: 2px; width: 1328px; height: 192px;
   border-radius: calc(var(--r-card) + var(--ring-out)); transition: transform var(--t-ring) var(--ease-even);

@@ -27,7 +27,7 @@ export function LoginScreen({ onDone }) {
   const other = h('div', 'btn', actionsRow);
   h('span', '', other).textContent = 'Use a Jellyfin server instead';
 
-  const card = h('div', 'login-card', el);
+  const card = h('div', 'login-card hidden', el);
   const code = h('div', 'login-code', card);
   const qrBox = h('div', 'login-qr-box', card);
 
@@ -47,6 +47,8 @@ export function LoginScreen({ onDone }) {
       setText(status, '');
       const pin = await createPin();
       if (!pinCurrent(gen)) return;
+      card.classList.remove('hidden');
+      setText(fresh.querySelector('span') || fresh, 'Get a new code');
       setText(code, pin.code);
       const qrcode = (await import('../vendor/qrcode.js')).default;   // only needed here
       if (!pinCurrent(gen)) return;
@@ -72,8 +74,9 @@ export function LoginScreen({ onDone }) {
     } catch (e) {
       error('createPin failed', e);
       if (!pinCurrent(gen)) return;
-      setText(status, 'Can\'t reach plex.tv. Retrying…');
-      timer = setTimeout(start, 4000);
+      card.classList.add('hidden');
+      setText(status, 'Can\'t reach plex.tv. Check the TV\'s connection.');
+      setText(fresh.querySelector('span') || fresh, 'Try again');
     }
   }
 

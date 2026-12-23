@@ -22,7 +22,7 @@
   height: 62px; padding: 0 28px; border-radius: 31px;
   background: var(--glass); color: var(--text);
   border: 1px solid var(--glass-border);
-  font: 700 var(--fs-label)/1 var(--font); white-space: nowrap; margin-right: 16px;
+  font: 700 26px/1 var(--font); white-space: nowrap; margin-right: 16px;
 }
 .btn svg { width: 28px; height: 28px; margin-right: 12px; flex: none; }
 .btn .ic { display: inline-flex; align-items: center; margin-right: 12px; flex: none; }
@@ -38,7 +38,7 @@
 .btn.primary.focus { background: var(--focus); color: var(--on-focus); }
 .btn.primary.focus .ic, .btn.primary.focus svg { color: var(--gold-deep); }
 .btn.danger { background: var(--glass); color: var(--text); }
-.btn.danger.focus, .btn-danger.focus { background: var(--danger); color: #fff; }
+.btn.danger.focus, .btn-danger.focus { background: #C81E3A; color: #fff; }
 
 .opt {
   display: inline-flex; align-items: center; vertical-align: top;
@@ -80,8 +80,8 @@
 }
 .toast.on { opacity: 1; }
 
-/* App-wide notice (e.g. "Orama 0.9.0 is available") */
-.notice { left: 460px; width: 1000px; z-index: 50; }
+/* App-wide notice sits in a reserved strip at the bottom, clear of controls. */
+.notice { top: auto; bottom: 36px; left: 460px; width: 1000px; z-index: 50; }
 
 .badge {
   display: inline-block; height: 34px; padding: 0 12px; border-radius: var(--r-chip);
@@ -120,8 +120,7 @@
 
 .crumb {
   position: absolute; left: var(--safe-x); top: 34px; z-index: 10; pointer-events: none;
-  height: 56px; padding: 0 22px; border-radius: 28px;
-  background: var(--glass); border: 1px solid var(--glass-border);
-  font: 600 var(--fs-label)/54px var(--font); color: var(--text);
+  height: 56px;
+  font: 600 var(--fs-label)/54px var(--font); color: var(--text-2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 1200px;
 }

@@ -65,14 +65,16 @@ export function mapJellyfinSubtitleSearch(data) {
   }));
 }
 
-export function subtitleHitRow(hit) {
-  const label = hit.title || hit.displayTitle || 'Subtitle';
-  const flags = hit.providerTitle ? [hit.providerTitle] : [];
-  if (hit.score != null) flags.push(String(hit.score));
-  if (hit.hearingImpaired) flags.push('HI');
-  if (hit.forced) flags.push('forced');
-  if (hit.hashMatch) flags.push('match');
-  return { label, detail: flags.join(' · ') };
+export function subtitleHitRow(hit, index) {
+  const file = hit.title || hit.displayTitle || 'Subtitle';
+  const flags = [];
+  if (index === 0) flags.push('Best match');
+  if (hit.providerTitle) flags.push(hit.providerTitle);
+  if (hit.score != null) flags.push(hit.score + ' downloads');
+  if (hit.hearingImpaired) flags.push('Hearing impaired');
+  if (hit.forced) flags.push('Forced');
+  if (hit.hashMatch) flags.push('Matches this file');
+  return { label: index === 0 ? 'Best match' : file, detail: (index === 0 ? file + (flags.length > 1 ? ' · ' : '') : '') + flags.filter(f => f !== 'Best match').join(' · ') };
 }
 
 export function subtitleSearchError(e) {

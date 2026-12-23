@@ -175,7 +175,7 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
     if (!still()) return;
     hideNotice();
     const rows = [{ label: 'Change language', value: 'change' }].concat(hits.map((hit, i) => ({
-      ...subtitleHitRow(hit), value: i, focus: i === hitIndex,
+      ...subtitleHitRow(hit, i), value: i, focus: i === hitIndex,
     })));
     picker.open(languageLabel(langCode) + ' subtitles', rows, value => {
       if (value === 'change') { showLanguages(); return; }

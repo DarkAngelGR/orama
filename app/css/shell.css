@@ -5,10 +5,11 @@
   display: flex; align-items: flex-start; padding: 0 80px;
 }
 .topbar-shade {
-  position: absolute; left: 0; top: 0; width: 1920px; height: 160px;
+  position: absolute; z-index: 0; left: 0; top: 0; width: 1920px; height: 110px;
   background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
   pointer-events: none;
 }
+.rail-brand, .topbar-tabs, .topbar-cluster { z-index: 1; }
 .rail-brand {
   position: relative; flex: none; margin: 32px 16px 0 0; height: 64px;
   display: flex; align-items: center;
@@ -39,7 +40,7 @@
   display: inline-flex; align-items: center; vertical-align: top; position: relative;
   height: 54px; padding: 0 26px; margin-right: 6px;
   border-radius: 27px;
-  font: 600 var(--fs-label)/54px var(--font); color: var(--text-2);
+  font: 600 26px/54px var(--font); color: var(--text-2);
   white-space: nowrap;
 }
 .topbar-tab:last-child { margin-right: 0; }

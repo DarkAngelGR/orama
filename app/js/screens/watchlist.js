@@ -5,6 +5,7 @@ import { h, setText, toggleClass } from '../util/dom.js';
 import { Rail } from '../ui/rail.js';
 import { dress } from '../ui/season.js';
 import { activateRail, openItem, openCatalog } from '../nav.js';
+import * as router from '../router.js';
 import { Grid, GRID_LAYOUT } from '../ui/grid.js';
 import { Picker } from '../ui/picker.js';
 import { useAmbience } from '../ui/backdrop.js';
@@ -44,10 +45,16 @@ export function WatchlistScreen() {
   const controls = h('div', 'lib-controls', head);
   const refresh = h('div', 'btn focus', controls);
   refresh.textContent = 'Refresh';
+  const findBtn = h('div', 'btn watch-find hidden', el);
+  findBtn.textContent = 'Find something to watch';
   let onHeader = true;
+  let onFind = false;
   function paintFocus(on) {
     onHeader = on;
-    toggleClass(refresh, 'focus', on);
+    if (!items.length) onFind = !on;
+    else onFind = false;
+    toggleClass(refresh, 'focus', on && !onFind);
+    toggleClass(findBtn, 'focus', onFind);
     grid.setActive(!on && !!items.length);
   }
 
@@ -91,8 +98,10 @@ export function WatchlistScreen() {
     grid.setTotal(items.length);
     paintFocus(onHeader || !items.length);
     setText(count, String(items.length));
-    setText(statusEl, items.length ? focusLine(grid.current(), kidsOn()) : 'Nothing queued yet');
+    setText(statusEl, items.length ? focusLine(grid.current(), kidsOn()) : 'Your Watchlist is empty. Search for a title to add it.');
     setText(refresh, 'Refresh');
+    toggleClass(findBtn, 'hidden', !!items.length);
+    if (!items.length) paintFocus(false);
   }
 
   function requestRecord(row) {
@@ -257,9 +266,15 @@ export function WatchlistScreen() {
         toggleClass(el, 'rail-open', rail.isOpen());
         return handled !== false;
       }
+      if (onFind) {
+        if (action === 'up') paintFocus(true);
+        else if (action === 'enter') router.open(() => import('./search.js').then(m => m.SearchScreen), { mode: 'destination' });
+        return action !== 'back';
+      }
       if (onHeader) {
         if (action === 'up') openRail();
         else if (action === 'down' && items.length) paintFocus(false);
+        else if (action === 'down' && !items.length) paintFocus(false);
         else if (action === 'enter') load();
         return action !== 'back';
       }

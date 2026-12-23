@@ -9,7 +9,7 @@ import { dress } from '../ui/season.js';
 import * as store from '../util/store.js';
 import { Grid, GRID_LAYOUT } from '../ui/grid.js';
 import { Picker, LetterPicker } from '../ui/picker.js';
-import { libraryItem, openTitleMenu } from '../ui/tilemenu.js';
+import { libraryItem, openTitleMenu, holdHint } from '../ui/tilemenu.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
 import { enabled as kidsOn, filterItems, listingFilter } from '../util/kids.js';
@@ -70,9 +70,11 @@ export function LibraryScreen(section) {
   const showEl = h('div', 'btn lib-show', controls);
   const viewEl = h('div', 'btn lib-view', controls);
   const filterEl = h('div', 'btn lib-filter', controls);
+  const browseEl = h('div', 'btn lib-browse', controls);
+  browseEl.textContent = 'Browse';
   const jumpEl = h('div', 'btn lib-jump hidden', controls);
   jumpEl.textContent = 'Jump';
-  const header = [sortEl, showEl, viewEl, filterEl, jumpEl];
+  const header = [sortEl, showEl, viewEl, filterEl, browseEl, jumpEl];
   const picker = new Picker(el);
   const letterPicker = new LetterPicker(el);
   const focusInfo = h('div', 'lib-focus', el);
@@ -108,7 +110,7 @@ export function LibraryScreen(section) {
       ...GRID_LAYOUT,
       cols: layout === 'landscape' ? 4 : 7,
       kind: layout === 'landscape' ? 'grid-land' : 'grid',
-      gapX: layout === 'landscape' ? 40 : GRID_LAYOUT.gapX,
+      gapX: 28,
       getItem: i => items[i],
       onFocus: item => {
         markLetter();
@@ -135,7 +137,7 @@ export function LibraryScreen(section) {
 
   function paintItem(item = grid.current()) {
     if (!item) return;
-    status(focusLine(item, kidsOn()));
+    status(holdHint(item, 'Open') + (focusLine(item, kidsOn()) ? ' · ' + focusLine(item, kidsOn()) : ''));
   }
 
   // Static poster boxes in the grid's slots until the first page arrives.
@@ -420,7 +422,7 @@ export function LibraryScreen(section) {
     });
     toggleClass(jumpEl, 'hidden', !valid);
     if (!valid && letterPicker.isOpen) letterPicker.close();
-    if (!valid && headIndex === 4) { headIndex = 3; setSortFocus(onSort); }
+    if (!valid && headIndex === 5) { headIndex = 4; setSortFocus(onSort); }
     markLetter();
   }
 
@@ -573,6 +575,19 @@ export function LibraryScreen(section) {
     return decades.concat(years);
   }
 
+  function openBrowseMenu() {
+    const opts = [
+      { label: 'Collections', value: 'collections' },
+      { label: 'Playlists', value: 'playlists' },
+    ];
+    if (section.type !== 'show') opts.push({ label: 'Surprise me', value: 'surprise' });
+    picker.open('Browse', opts, value => {
+      if (value === 'collections') openCollections();
+      else if (value === 'playlists') openPlaylists();
+      else if (value === 'surprise') surprise();
+    });
+  }
+
   function openBrowse(opts) {
     router.open(() => import('./browse.js').then(m => () => m.BrowseScreen(Object.assign({ section }, opts))));
   }
@@ -652,11 +667,7 @@ export function LibraryScreen(section) {
     }
     const lists = filterLists || {};
     const mark = title => title ? ' · ' + title : '';
-    const opts = [
-      { label: 'Collections', value: 'collections' },
-      { label: 'Playlists', value: 'playlists' },
-    ];
-    if (section.type !== 'show') opts.push({ label: 'Surprise me', value: 'surprise' });
+    const opts = [];
     if (lists.genre && lists.genre.length) opts.push({ label: 'Genre' + mark(filters.genreTitle), value: 'genre' });
     if ((lists.year && lists.year.length) || (lists.decade && lists.decade.length)) {
       opts.push({ label: 'Year' + mark(filters.yearTitle || filters.decadeTitle), value: 'year' });
@@ -667,10 +678,9 @@ export function LibraryScreen(section) {
     }
     if (hasActiveFilters(filters)) opts.push({ label: 'Clear filters', value: 'clear' });
     if (items.length) paintItem();
+    if (!opts.length) opts.push({ label: 'No filters for this library', value: 'none' });
     picker.open('Filter', opts, value => {
-      if (value === 'collections') { openCollections(); return; }
-      if (value === 'playlists') { openPlaylists(); return; }
-      if (value === 'surprise') { surprise(); return; }
+      if (value === 'none') return;
       if (value === 'clear') {
         FILTER_KEYS.forEach(k => { filters[k] = undefined; });
         rememberFilters();
@@ -727,12 +737,12 @@ export function LibraryScreen(section) {
       if (onSort) {
         switch (action) {
           case 'enter':
-            [openSort, openShow, openView, openFilters, openJump][headIndex]();
+            [openSort, openShow, openView, openFilters, openBrowseMenu, openJump][headIndex]();
             return true;
           case 'left':
             headIndex = Math.max(0, headIndex - 1); setSortFocus(true); return true;
           case 'right':
-            headIndex = Math.min(hasLetterIndex() ? 4 : 3, headIndex + 1); setSortFocus(true); return true;
+            headIndex = Math.min(hasLetterIndex() ? 5 : 4, headIndex + 1); setSortFocus(true); return true;
           case 'yellow': cycleSort(1); return true;
           // An empty grid has nothing to focus: stay on the header.
           case 'down': if (items.length || retryMsg) setSortFocus(false); return true;

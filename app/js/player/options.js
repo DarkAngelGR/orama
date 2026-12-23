@@ -308,5 +308,9 @@ export function audioExtras() {
 export function cycleAudioExtras() {
   const i = AUDIO_EXTRAS.indexOf(audioExtras());
   const next = AUDIO_EXTRAS[(i + 1) % AUDIO_EXTRAS.length].id;
-  store.set('audioExtras', next === 'std' ? undefined : next);
+  setAudioExtras(next);
+}
+
+export function setAudioExtras(id) {
+  store.set('audioExtras', !id || id === 'std' ? undefined : id);
 }

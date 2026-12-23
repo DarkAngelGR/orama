@@ -8,6 +8,7 @@ import * as updates from '../plex/updates.js';
 import { APP_NAME, BETA, VERSION } from '../config.js';
 import { PromptScreen } from './prompt.js';
 import { isWebOS } from '../platform/tizen.js';
+import { friendlyNetError } from '../util/format.js';
 
 export function UpdatesScreen() {
   const el = h('div', 'screen settings');
@@ -41,7 +42,7 @@ export function UpdatesScreen() {
       } catch (e) {
         if (gen !== generation) return;
         latest = null;
-        status = e.message;
+        status = friendlyNetError(e, 'Can\'t reach GitHub. Check the TV\'s connection.');
       }
       build();
       return;
@@ -52,12 +53,12 @@ export function UpdatesScreen() {
       installer = ask ? await updates.installerCheck() : await updates.installerStatus();
       if (ask) installer = await updates.installerStatus(); // also reports this TV's version
     } catch (e) {
-      installerError = e.message;
+      installerError = friendlyNetError(e, 'Can\'t reach Orama Server. Check the TV\'s connection.');
     }
     if (gen !== generation) return;
     if (installer && installer.latest) latest = { version: installer.latest.version, notes: installer.latest.notes || '' };
     else {
-      try { latest = await updates.githubLatest(); } catch (e) { latest = null; status = e.message; }
+      try { latest = await updates.githubLatest(); } catch (e) { latest = null; status = friendlyNetError(e, 'Can\'t reach GitHub. Check the TV\'s connection.'); }
       if (gen !== generation) return;
     }
     if (installer && installer.busy) { status = 'Installing… Orama will close and reopen'; watch(); }
@@ -93,7 +94,7 @@ export function UpdatesScreen() {
       build();
       watch();
     } catch (e) {
-      status = e.message;
+      status = friendlyNetError(e, 'Can\'t start the update. Check Orama Server.');
       build();
     }
   }

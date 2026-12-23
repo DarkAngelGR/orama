@@ -62,9 +62,8 @@ export function createOptionsPanel(el, { onOpen, onClose, onChoose, onStop, subt
     panelCats = categories.filter(entry => entry.rows.length).map(({ id, label, rows, detail }) => {
       const onAt = rows.findIndex(row => row.on);
       const focusAt = rows.findIndex(row => row.focus);
-      const searchAt = rows.findIndex(row => row.search);
-      // Focus Search even when the playing track sits deep in the list.
-      const index = focusAt >= 0 ? focusAt : searchAt >= 0 ? searchAt : Math.max(0, onAt);
+      // Search stays the first row. Focus the current track, or Off.
+      const index = focusAt >= 0 ? focusAt : Math.max(0, onAt);
       return { id, label, rows, index, detail: detail == null && onAt >= 0 ? rows[onAt].label : detail };
     });
     const direct = panelCats.findIndex(row => row.id === category);

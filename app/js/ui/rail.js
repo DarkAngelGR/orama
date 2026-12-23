@@ -8,6 +8,7 @@ import * as router from '../router.js';
 import { session, onOwned } from '../session.js';
 import * as mediadash from '../plex/mediadash.js';
 import { enabled as kidsOn, onChange as onKids } from '../util/kids.js';
+import { clock24 } from '../util/format.js';
 
 // Library rows share an id, so focus is kept by section key. Everything else by id.
 export function railItemKey(n) {
@@ -32,8 +33,7 @@ const DEST_IDS = { home: 1, search: 1, watchlist: 1, settings: 1, server: 1, pro
 const IDLE_CLOCK_MS = 120000;
 
 function formatClock() {
-  const d = new Date();
-  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return clock24(new Date());
 }
 
 function initialsOf(name) {

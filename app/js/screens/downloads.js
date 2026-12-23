@@ -1,6 +1,7 @@
 // Settings › Downloads: the watchlist-sync connection. Adding a title to your
 // Watchlist from search asks it to sync right away.
 import { h, toggleClass } from '../util/dom.js';
+import { friendlyNetError } from '../util/format.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
@@ -49,7 +50,7 @@ export function DownloadsScreen() {
       status = 'Connected' + (i.dry_run ? ' (dry run)' : '') + arrStatus(i);
     } catch (e) {
       if (gen !== generation) return;
-      status = e.message;
+      status = friendlyNetError(e, 'Can\'t reach Orama Server. Check the address and the TV\'s connection.');
     }
     build();
   }
@@ -66,9 +67,15 @@ export function DownloadsScreen() {
       { label: 'Password', value: watchlist.password() ? 'Set' : 'None', run: editPassword },
     ];
     items.forEach(it => {
-      it.el = h('div', 'srow', list);
+      const long = it.label === 'Orama Server' && String(it.value).length > 42;
+      it.el = h('div', 'srow' + (long ? ' two-line' : ''), list);
       h('span', 'srow-label', it.el).textContent = it.label;
-      h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
+      if (long) {
+        h('span', 'srow-value', it.el).textContent = it.action || '';
+        h('div', 'srow-sub', it.el).textContent = it.value;
+      } else {
+        h('span', 'srow-value', it.el).textContent = it.value + (it.action ? ' · ' + it.action : '');
+      }
     });
     render();
   }

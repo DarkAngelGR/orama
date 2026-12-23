@@ -309,8 +309,9 @@ export function PersonScreen(person) {
     // Once rows are up only grow, so they never shift for nothing or get covered.
     if (!rowsPlaced || want > rowsTop) rowsTop = want;
     clip.style.top = rowsTop + 'px';
-    toggleClass(bioHint, 'hidden', !bioOverflows());
-    setText(bioHint, bioOverflows() ? 'Press OK for the full biography' : '');
+    const showHint = bioOverflows() && zone === 'bio' && !bioOpen;
+    toggleClass(bioHint, 'hidden', !showHint);
+    setText(bioHint, showHint ? 'Press OK for the full biography' : '');
     toggleClass(bio, 'more', bioOverflows());
   }
 
@@ -324,6 +325,7 @@ export function PersonScreen(person) {
     });
     setTransform(track, 'translateY(' + (-(rows[rowIndex] ? rows[rowIndex].top : 0)) + 'px)');
     toggleClass(bio, 'focus', zone === 'bio' && !bioOpen);
+    layout();
   }
 
   function showFullBio(on) {

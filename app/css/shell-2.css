@@ -1,13 +1,18 @@
 .choice-picker {
   position: absolute; z-index: 20; right: 0; top: 0; width: 720px; height: 1080px;
   padding: 96px 56px 64px;
-  background: rgba(16, 18, 24, 0.96);
+  background: #101218;
   border-left: 1px solid rgba(255, 255, 255, 0.18);
   will-change: transform;
 }
-/* Behind an open picker, the control that opened it goes back to its idle
-   look, so only the picker row looks focused. */
-.picker-open .btn.focus, .picker-open .osd-pill.focus { background: var(--control); color: var(--text); box-shadow: none; }
+/* Dim the page behind the sheet. The opener keeps a quiet selected look. */
+.picker-open::after {
+  content: ''; position: absolute; left: 0; top: 0; width: 1200px; height: 1080px;
+  background: rgba(0, 0, 0, 0.45); pointer-events: none; z-index: 15;
+}
+.picker-open .btn.focus, .picker-open .osd-pill.focus {
+  background: rgba(255, 255, 255, 0.22); color: var(--text); box-shadow: none;
+}
 .picker-open .opt.focus { background: var(--control); color: var(--text-2); box-shadow: none; }
 .picker-open .opt.focus .opt-value, .picker-open .osd-pill.focus b { color: var(--text); }
 .picker-open .pill.focus { background: none; color: var(--text-3); box-shadow: none; }
@@ -17,9 +22,11 @@
 .picker-open .topbar-profile.focus { background: transparent; color: var(--text); box-shadow: none; }
 .picker-open .topbar-profile.focus .topbar-av { background: linear-gradient(135deg, #F5C451, #D99B26); color: var(--gold-ink); }
 .picker-open .topbar-profile.focus .topbar-kids { background: var(--surface-2); color: var(--text); }
-.picker-open .srow.focus, .picker-open .setting.focus { background: var(--surface); color: var(--text); }
-.picker-open .srow.focus .v, .picker-open .srow.focus .srow-sub,
-.picker-open .setting.focus .setting-value, .picker-open .setting.focus .server-sub { color: var(--text-2); }
+.picker-open .srow.focus, .picker-open .setting.focus {
+  background: rgba(255, 255, 255, 0.22); color: var(--text); box-shadow: none;
+}
+.picker-open .srow.focus .v, .picker-open .srow.focus .srow-sub, .picker-open .srow.focus .srow-value,
+.picker-open .setting.focus .setting-value, .picker-open .setting.focus .server-sub { color: var(--text); }
 .picker-open .ring.on, .picker-open .row.active .ring { opacity: 0; }
 .picker-open .tile.hot .tile-frame { transform: none; }
 

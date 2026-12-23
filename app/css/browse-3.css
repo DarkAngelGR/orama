@@ -28,3 +28,4 @@
 .search .search-choice { max-width: 380px; margin-right: 12px; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
 .search-rows { position: absolute; top: 280px; left: 0; right: 0; bottom: 0; overflow: hidden; }
 .search-rows.search-with-retry { top: 400px; }
+.search-retry-btn { position: absolute; left: 80px; bottom: 48px; z-index: 2; }

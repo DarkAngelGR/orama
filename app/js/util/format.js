@@ -126,3 +126,22 @@ export function uuid() {
     return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
   });
 }
+
+// 24-hour clock used on the top bar, Server page and player.
+export function clock24(d) {
+  const date = d instanceof Date ? d : new Date();
+  return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+}
+
+export function shownFailure(text) {
+  return /couldn'?t|could not|failed|can'?t|cannot|didn'?t|did not/i.test(String(text || ''));
+}
+
+// Browser fetch errors are not useful on a TV. Keep a known message when we have one.
+export function friendlyNetError(e, fallback) {
+  const msg = String((e && e.message) || e || '');
+  if (!msg || /failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+    return fallback || 'Can\'t reach the network. Check the TV\'s connection.';
+  }
+  return msg;
+}

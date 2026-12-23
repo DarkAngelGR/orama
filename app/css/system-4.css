@@ -48,6 +48,7 @@ html.fast .users-ring { transition-duration: var(--t-track-fast); }
   position: absolute; left: 200px; right: 200px; top: 760px; text-align: center;
   font: 500 var(--fs-body)/1.4 var(--font); color: var(--text-2);
 }
+.users-empty { position: absolute; left: 0; right: 0; top: 840px; text-align: center; }
 .users-foot {
   position: absolute; left: 160px; right: 160px; top: 960px; text-align: center;
   font: 500 var(--fs-label)/30px var(--font); color: var(--text-2);

@@ -9,7 +9,8 @@ import { setScreenSaver, supports4K } from '../platform/tizen.js';
 import { session } from '../session.js';
 import { playbackBlocked, filterItems } from '../util/kids.js';
 import { pickRandom, shufflePool } from '../util/pick.js';
-import { clock, episodeLabel, uuid } from '../util/format.js';
+import { clock, clock24, episodeLabel, uuid, shownFailure } from '../util/format.js';
+import { notice } from '../ui/notice.js';
 import * as icons from '../ui/icons.js';
 import { showLogo } from '../ui/logo.js';
 import * as router from '../router.js';
@@ -47,6 +48,7 @@ import {
 } from '../player/sleep.js';
 
 const OSD_HIDE_MS = 4000;
+const OSD_PAUSE_HIDE_MS = 8000;
 const TIMELINE_MS = 10000;
 const TOAST_MS = 1800;
 const THUMBS_AFTER_MS = 3000;   // fetch seek previews once playback has settled
@@ -250,7 +252,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     time: () => started ? base + player.time() : null,
     showText: text => setText(subsText, text),
     showSigns: text => setText(signsText, text),
-    notify: toast,
+    notify: text => { if (shownFailure(text)) notice(text, 8000); else toast(text); },
     onRefresh: applyRefreshedSubtitles,
     onEmbeddedFailure: burnEmbeddedSubtitles,
   });
@@ -307,11 +309,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   // Paused: dim the picture's controls in, and show the time of day (kept current).
   let clockTimer = 0;
   function timeOfDay(d) {
-    let hh = d.getHours();
-    const ampm = hh >= 12 ? 'PM' : 'AM';
-    hh = hh % 12 || 12;
-    const mm = d.getMinutes();
-    return hh + ':' + (mm < 10 ? '0' : '') + mm + ' ' + ampm;
+    return clock24(d);
   }
   function markPaused(on) {
     toggleClass(el, 'paused', on);
@@ -330,12 +328,30 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     clearTimeout(osdTimer);
     // A focused pill must not vanish while it is being used.
     if (osdCol >= 0) sticky = true;
-    if (!sticky && !paused && seekTarget == null) osdTimer = setTimeout(hideOsd, OSD_HIDE_MS);
+    if (!sticky && seekTarget == null) osdTimer = setTimeout(hideOsd, paused ? OSD_PAUSE_HIDE_MS : OSD_HIDE_MS);
   }
 
   function playbackFailed() { return !errorEl.classList.contains('hidden'); }
 
-  // The error message replaces the controls: nothing left to focus.
+  let failIndex = 0;
+  let failBtns = [];
+
+  function hideFailure() {
+    errorEl.classList.add('hidden');
+    errorEl.innerHTML = '';
+    failBtns = [];
+    failIndex = 0;
+  }
+
+  function paintFailFocus() {
+    failBtns.forEach((b, i) => toggleClass(b, 'focus', i === failIndex));
+  }
+
+  function canConvert() {
+    return !!(media && !quality.kbps && (mode === 'direct' || forceDirect()));
+  }
+
+  // The error card sits in the middle, with a way forward.
   function showFailure(text) {
     seekTarget = null;
     toggleClass(el, 'seeking', false);
@@ -346,8 +362,34 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     toggleClass(skipBtn, 'hidden', true);
     toggleClass(el, 'has-skip', false);
     hideOsd();
+    errorEl.innerHTML = '';
+    h('div', 'player-error-text', errorEl).textContent = text;
+    const row = h('div', 'player-error-actions', errorEl);
+    failBtns = [];
+    const add = (label, run, primary) => {
+      const b = h('div', 'btn' + (primary ? ' primary' : ''), row);
+      b.textContent = label;
+      b._run = run;
+      failBtns.push(b);
+    };
+    add('Try again', () => {
+      hideFailure();
+      triedFallback = false;
+      open(position).catch(e => failed(e.message));
+    }, !canConvert());
+    if (canConvert()) {
+      add('Play converted', () => {
+        hideFailure();
+        mode = 'hls';
+        triedFallback = true;
+        open(position).catch(e => failed(e.message));
+      }, true);
+    }
+    add('Back', () => exit(), false);
+    failIndex = failBtns.findIndex(b => b.classList.contains('primary'));
+    if (failIndex < 0) failIndex = 0;
+    paintFailFocus();
     errorEl.classList.remove('hidden');
-    setText(errorEl, text);
   }
 
   function hideOsd() {
@@ -1187,14 +1229,17 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
     const cur = chapterIndex(chapters, position);
     const curSleep = sleepMode();
-    options.open([
+    const all = [
       { id: 'audio', label: 'Audio', rows: audios },
       { id: 'subtitles', label: 'Subtitles', rows: texts },
       { id: 'quality', label: versions.length ? 'Quality / Version' : 'Quality', detail: qualityDetail, rows: qualities },
       { id: 'chapters', label: 'Chapters', rows: chapters.map((c, i) => ({ label: c.title, chapter: c.start, on: i === cur })) },
       { id: 'episodes', label: 'Episodes', detail: episodeLabel(item), rows: eps },
       { id: 'sleep', label: 'Sleep', rows: sleepChoices(item.type === 'movie').map(c => ({ label: c.label, sleep: c.id, on: c.id === curSleep })) },
-    ], category, osdCol);
+    ];
+    // More lists only what the bar does not already offer.
+    const cats = category ? all : all.filter(c => c.id !== 'audio' && c.id !== 'subtitles' && c.id !== 'quality');
+    options.open(cats, category, osdCol);
   }
 
   function openOsdCol(col) {
@@ -1315,7 +1360,8 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     }
     subtitles.reset();
     await choose('subtitles', { stream: found.stream });
-    return true;
+    const loaded = await subtitles.ready();
+    return loaded === true;
   }
 
   // --- Ending -----------------------------------------------------------
@@ -1707,6 +1753,9 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     },
     onKey(action) {
       if (playbackFailed()) {
+        if (action === 'left') { failIndex = Math.max(0, failIndex - 1); paintFailFocus(); return true; }
+        if (action === 'right') { failIndex = Math.min(failBtns.length - 1, failIndex + 1); paintFailFocus(); return true; }
+        if (action === 'enter' && failBtns[failIndex] && failBtns[failIndex]._run) { failBtns[failIndex]._run(); return true; }
         if (action === 'back' || action === 'stop') exit();
         return true;
       }
@@ -1771,7 +1820,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
             return true;
           }
           if (osdCol >= 0) { osdCol = -1; paintOsdFocus(); showOsd(); return true; }
-          if (el.classList.contains('osd-on') && !paused) { hideOsd(); return true; }
+          if (el.classList.contains('osd-on')) { hideOsd(); return true; }
           exit();
           return true;
       }

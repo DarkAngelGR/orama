@@ -39,10 +39,10 @@ function dotTone(status) {
 
 function serviceChip(svc, status) {
   const actions = asList(svc && svc.actions);
-  if ((svc && svc.version_to) || actions.indexOf('update') >= 0) return { text: 'UPDATE', tone: 'warn' };
   const s = String(status || '').toLowerCase();
   if (s === 'down' || s === 'error' || s === 'bad') return { text: 'DOWN', tone: 'bad' };
   if (s === 'updating') return { text: 'UPDATING', tone: 'warn' };
+  if ((svc && svc.version_to) || actions.indexOf('update') >= 0) return { text: 'UPDATE', tone: 'warn' };
   if (s === 'warn') return { text: 'WARN', tone: 'warn' };
   if (s === 'ok' || s === 'idle' || s === 'active') return { text: 'OK', tone: 'ok' };
   return s ? { text: s.toUpperCase(), tone: '' } : null;

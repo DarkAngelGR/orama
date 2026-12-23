@@ -1,6 +1,10 @@
 // Hold OK on a poster or episode. The same actions everywhere; a screen passes
 // the ones that need its own navigation (Open on Home may resume).
 
+export function holdHint(item, action) {
+  return 'OK ' + action + (libraryItem(item) ? ' · Hold OK More' : '');
+}
+
 export function libraryItem(it) {
   return !!(it && it.ratingKey && !it.download && !it.catalog && !it.arr && !it.request && !it.upcoming && !it.together && !it.syncplay && it.type !== 'person' &&
     (it.jellyfin === true || /^\d+$/.test(String(it.ratingKey))));
