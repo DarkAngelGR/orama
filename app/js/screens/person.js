@@ -13,7 +13,10 @@ import * as discover from '../plex/discover.js';
 import * as watchlist from '../plex/watchlist.js';
 
 const ROWS_MIN = 384;
+const ROWS_BIO = 520;
 const ALSO_MAX = 24;
+const FILL_CONCURRENCY = 3;
+const HEX24 = /^[0-9a-f]{24}$/;
 
 function ymd(raw) {
   const s = String(raw || '');
@@ -45,20 +48,42 @@ function todayYmd() {
   return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
 }
 
-function guidIds(item) {
-  const ids = [];
-  (item.Guid || []).forEach(g => { if (g && g.id) ids.push(String(g.id).toLowerCase()); });
-  if (item.guid) ids.push(String(item.guid).toLowerCase());
-  if (item.tmdb) ids.push('tmdb://' + item.tmdb);
-  if (item.imdb) ids.push('imdb://' + String(item.imdb).toLowerCase());
-  if (item.tvdb) ids.push('tvdb://' + item.tvdb);
-  return ids;
+function stripQuery(id) {
+  const s = String(id || '');
+  const q = s.indexOf('?');
+  return q >= 0 ? s.slice(0, q) : s;
 }
 
-function guidTail(id) {
-  const s = String(id || '');
-  const at = s.lastIndexOf('/');
-  return (at >= 0 ? s.slice(at + 1) : s).toLowerCase();
+function namespacedId(raw) {
+  const s = stripQuery(raw).toLowerCase();
+  if (!s) return '';
+  if (HEX24.test(s)) return 'plex:' + s;
+  const plex = /(?:^|\/)([0-9a-f]{24})$/.exec(s);
+  if (plex && s.indexOf('plex:') === 0) return 'plex:' + plex[1];
+  const ext = /(?:^|[\./])(tmdb|themoviedb|tvdb|thetvdb|imdb)(?::\/\/|\/)([^\/]+)$/.exec(s);
+  if (!ext) return '';
+  let kind = ext[1];
+  if (kind === 'themoviedb') kind = 'tmdb';
+  if (kind === 'thetvdb') kind = 'tvdb';
+  const value = ext[2];
+  if (!value || value === '0') return '';
+  return kind + ':' + value;
+}
+
+function creditIds(item) {
+  const ids = [];
+  const seen = {};
+  function add(raw) {
+    const id = namespacedId(raw);
+    if (id && !seen[id]) { seen[id] = true; ids.push(id); }
+  }
+  (item.Guid || []).forEach(g => { if (g && g.id) add(g.id); });
+  if (item.guid) add(item.guid);
+  if (item.tmdb) add('tmdb://' + item.tmdb);
+  if (item.imdb) add('imdb://' + item.imdb);
+  if (item.tvdb) add('tvdb://' + item.tvdb);
+  if (item.ratingKey && HEX24.test(String(item.ratingKey))) add(item.ratingKey);
+  return ids;
 }
 
 function titleYearKey(item) {
@@ -68,24 +93,18 @@ function titleYearKey(item) {
 export function ownedIndex(items) {
   const ids = {};
   const titles = {};
-  const tails = {};
   (items || []).forEach(it => {
-    guidIds(it).forEach(id => { ids[id] = true; tails[guidTail(id)] = true; });
-    if (it.ratingKey) tails[String(it.ratingKey).toLowerCase()] = true;
+    creditIds(it).forEach(id => { ids[id] = true; });
     titles[titleYearKey(it)] = true;
   });
-  return { ids, titles, tails };
+  return { ids, titles };
 }
 
 export function isOwned(item, owned) {
   if (!owned) return false;
-  const ids = guidIds(item);
-  if (item.ratingKey) ids.push(String(item.ratingKey).toLowerCase());
-  if (ids.length) {
-    for (let i = 0; i < ids.length; i++) {
-      if (owned.ids[ids[i]] || owned.tails[guidTail(ids[i])]) return true;
-    }
-    return false;
+  const ids = creditIds(item);
+  for (let i = 0; i < ids.length; i++) {
+    if (owned.ids[ids[i]]) return true;
   }
   return !!owned.titles[titleYearKey(item)];
 }
@@ -96,7 +115,8 @@ export function pickAlsoAppears(credits, owned, limit) {
   (credits || []).forEach(it => {
     if (!it || (it.type !== 'movie' && it.type !== 'show')) return;
     if (isOwned(it, owned)) return;
-    const key = (it.ratingKey || '') + '|' + titleYearKey(it) + '|' + (it.tmdb || '');
+    const ids = creditIds(it);
+    const key = (ids[0] || '') + '|' + titleYearKey(it);
     if (seen[key]) return;
     seen[key] = true;
     out.push(it);
@@ -111,6 +131,59 @@ export function pickAlsoAppears(credits, owned, limit) {
 
 export function ratingsVerified(items) {
   return (items || []).length > 0 && (items || []).every(it => ratingAge(it.contentRating) != null);
+}
+
+export function arrIdReady(item) {
+  if (!item) return false;
+  if (item.type === 'show') return !!Number(item.tvdb);
+  return !!Number(item.tmdb);
+}
+
+function snapCut(text, limit) {
+  if (limit >= text.length) return text.length;
+  const chunk = text.slice(0, Math.max(1, limit));
+  const floor = Math.floor(chunk.length * 0.4);
+  const para = chunk.lastIndexOf('\n\n');
+  if (para >= floor) return para + 2;
+  const nl = chunk.lastIndexOf('\n');
+  if (nl >= floor) return nl + 1;
+  const sp = Math.max(chunk.lastIndexOf(' '), chunk.lastIndexOf('\t'));
+  if (sp >= 1) return sp + 1;
+  return chunk.length;
+}
+
+// Split biography text into pages that `fits(chunk)` accepts, preferring
+// paragraph then word boundaries so a page never ends mid-word.
+export function paginateBio(text, fits) {
+  const src = String(text || '');
+  if (!src) return [''];
+  const ok = typeof fits === 'function' ? fits : function (chunk) { return chunk.length <= 900; };
+  if (ok(src)) return [src];
+  const pages = [];
+  let rest = src;
+  while (rest) {
+    if (ok(rest)) { pages.push(rest); break; }
+    let lo = 1;
+    let hi = rest.length;
+    let best = 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (ok(rest.slice(0, mid))) { best = mid; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    let cut = snapCut(rest, best);
+    if (cut < 1) cut = best;
+    const page = rest.slice(0, cut).replace(/\s+$/, '');
+    pages.push(page || rest.slice(0, best));
+    rest = rest.slice(page ? cut : best).replace(/^\s+/, '');
+    if (pages.length > 200) { pages.push(rest); break; }
+  }
+  return pages;
+}
+
+function restrictedHome() {
+  const u = session.user;
+  return !!(u && (u.restricted || u.managed));
 }
 
 export function PersonScreen(person) {
@@ -134,6 +207,7 @@ export function PersonScreen(person) {
   const full = h('div', 'person-bio-full hidden', el);
   const fullTitle = h('h2', '', full);
   const fullBody = h('p', '', full);
+  const fullFoot = h('div', 'person-bio-foot', full);
 
   let rows = [];
   let rowIndex = 0;
@@ -142,7 +216,15 @@ export function PersonScreen(person) {
   let bioOpen = false;
   let bioPage = 0;
   let bioText = '';
+  let bioPages = [];
   let ownedItems = [];
+  let factBirth = '';
+  let factDeath = '';
+  let factPlace = '';
+  let extrasPending = false;
+  let rowsPlaced = false;
+  let userNav = false;
+  let rowsTop = ROWS_MIN;
 
   setText(initials, String(person.title || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
   if (person.thumb && session.server) {
@@ -159,7 +241,9 @@ export function PersonScreen(person) {
   setText(sub, 'Looking on your server…');
 
   function applyBio(textValue) {
-    bioText = textValue || '';
+    if (!textValue) return;
+    bioText = textValue;
+    bioPages = [];
     setText(bio, bioText);
     fullBody.textContent = bioText;
     layout();
@@ -171,28 +255,40 @@ export function PersonScreen(person) {
     const death = ymd(info.death || info.diedAt || info.deathday || info.EndDate);
     const place = info.place || info.birthPlace || info.birthplace ||
       (info.ProductionLocations && info.ProductionLocations[0]) || '';
+    if (birth) factBirth = birth;
+    if (death) factDeath = death;
+    if (place) factPlace = place;
     const bits = [];
-    if (birth) {
-      const age = ageOn(birth, death, todayYmd());
-      bits.push('Born ' + formatDay(birth) + (age != null && !death ? ' · ' + age : ''));
+    if (factBirth) {
+      const age = ageOn(factBirth, factDeath, todayYmd());
+      bits.push('Born ' + formatDay(factBirth) + (age != null && !factDeath ? ' · ' + age : ''));
     }
-    if (place) bits.push(place);
-    if (death) {
-      const age = ageOn(birth, death, todayYmd());
-      bits.push('Died ' + formatDay(death) + (age != null ? ' · ' + age : ''));
+    if (factPlace) bits.push(factPlace);
+    if (factDeath) {
+      const age = ageOn(factBirth, factDeath, todayYmd());
+      bits.push('Died ' + formatDay(factDeath) + (age != null ? ' · ' + age : ''));
     }
+    if (!bits.length) return;
     setText(facts, bits.join('  ·  '));
     layout();
   }
 
   function bioOverflows() {
-    return bioText && bioText.length > 220;
+    if (!bioText) return false;
+    const sh = bio.scrollHeight;
+    const ch = bio.clientHeight;
+    if (typeof sh === 'number' && typeof ch === 'number' && ch > 0) return sh > ch + 1;
+    return false;
+  }
+
+  function headerTall() {
+    return String(person.title || '').length > 28 || !!facts.textContent || !!bioText || extrasPending;
   }
 
   function layout() {
-    const nameLong = String(person.title || '').length > 28;
-    const top = (nameLong || facts.textContent || bioText) ? 520 : ROWS_MIN;
-    clip.style.top = top + 'px';
+    const want = headerTall() ? ROWS_BIO : ROWS_MIN;
+    if (!rowsPlaced || !userNav) rowsTop = want;
+    clip.style.top = rowsTop + 'px';
     toggleClass(bioHint, 'hidden', !bioOverflows());
     setText(bioHint, bioOverflows() ? 'Press OK for the full biography' : '');
     toggleClass(bio, 'more', bioOverflows());
@@ -215,15 +311,25 @@ export function PersonScreen(person) {
     toggleClass(full, 'hidden', !bioOpen);
     if (bioOpen) {
       bioPage = 0;
+      bioPages = [];
       paintFullBio();
     }
     render();
   }
 
+  function pageFits(chunk) {
+    fullBody.textContent = chunk;
+    const ch = fullBody.clientHeight;
+    if (typeof ch === 'number' && ch > 0) return fullBody.scrollHeight <= ch + 1;
+    return chunk.length <= 900;
+  }
+
   function paintFullBio() {
-    const pageSize = 900;
-    const start = bioPage * pageSize;
-    fullBody.textContent = bioText.slice(start, start + pageSize);
+    if (!bioPages.length) bioPages = paginateBio(bioText, pageFits);
+    if (bioPage >= bioPages.length) bioPage = Math.max(0, bioPages.length - 1);
+    fullBody.textContent = bioPages[bioPage] || '';
+    const n = bioPages.length || 1;
+    setText(fullFoot, 'Page ' + (bioPage + 1) + ' / ' + n + '   ·   Left / Right for pages   ·   OK to close');
   }
 
   // Plex gives each role a filter like "actor=12345" that works in any library.
@@ -268,6 +374,11 @@ export function PersonScreen(person) {
     });
   }
 
+  function catalogReady(item, catalog) {
+    if (!catalog || !catalog.arr) return false;
+    return arrIdReady({ type: item.type || catalog.type, tmdb: catalog.tmdb, tvdb: catalog.tvdb });
+  }
+
   function openAlso(item) {
     if (!item) return;
     if (!isJellyfin() && item.catalog && item.ratingKey && String(item.ratingKey).length === 24) {
@@ -275,37 +386,57 @@ export function PersonScreen(person) {
       return;
     }
     const catalog = item.arr ? item : catalogFromCredit(item);
-    if (catalog.arr && (catalog.tmdb || catalog.tvdb)) {
+    if (catalogReady(item, catalog)) {
       openCatalog(catalog);
       return;
     }
     openCatalogLookup({
       title: item.title, year: item.year, kind: item.type === 'show' ? 'show' : 'movie',
-      id: item.type === 'show' ? (item.tvdb || item.tmdb) : (item.tmdb || item.tvdb),
+      id: item.type === 'show' ? (Number(item.tvdb) || 0) : (item.tmdb || item.tvdb),
     });
+  }
+
+  async function mapPool(items, limit, fn) {
+    const out = new Array(items.length);
+    let next = 0;
+    async function worker() {
+      while (alive && next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i], i);
+      }
+    }
+    const n = Math.min(limit, items.length);
+    const workers = [];
+    for (let w = 0; w < n; w++) workers.push(worker());
+    await Promise.all(workers);
+    return out;
   }
 
   async function fillRatings(items) {
     if (!kidsOn()) return items;
-    const out = [];
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (ratingAge(it.contentRating) != null) { out.push(it); continue; }
+    const filled = await mapPool(items, FILL_CONCURRENCY, async it => {
+      if (!alive) return null;
+      if (ratingAge(it.contentRating) != null) return it;
       if (!isJellyfin() && it.ratingKey && String(it.ratingKey).length === 24) {
         try {
           const fullItem = await discover.item(it.ratingKey);
-          if (fullItem) out.push(Object.assign({}, it, fullItem, { catalog: true }));
-          else out.push(it);
-        } catch (e) {
-          out.push(it);
-        }
-      } else out.push(it);
-    }
-    return out;
+          if (!alive) return null;
+          if (fullItem) return Object.assign({}, it, fullItem, { catalog: true });
+        } catch (e) { /* keep the credit; unrated extras are dropped below */ }
+      }
+      return it;
+    });
+    return filled.filter(it => it && ratingAge(it.contentRating) != null);
+  }
+
+  function ownedHint() {
+    const it = ownedItems[0];
+    return it ? { title: it.title || '', year: it.year || 0 } : { title: '', year: 0 };
   }
 
   async function loadAlso(owned) {
     try {
+      if (!isJellyfin() && restrictedHome()) return;
       let credits = [];
       if (isJellyfin()) {
         const id = personId();
@@ -325,7 +456,11 @@ export function PersonScreen(person) {
           } catch (e) { /* Jellyfin person record is optional */ }
         }
         if (!watchlist.baseUrl()) return;
-        const info = await watchlist.person(tmdb ? { tmdb: tmdb } : { q: person.title }).catch(() => null);
+        if (!tmdb && kidsOn()) return;
+        const hint = ownedHint();
+        const query = { q: person.title, title: hint.title, year: hint.year };
+        if (tmdb) query.tmdb = tmdb;
+        const info = await watchlist.person(query).catch(() => null);
         if (!alive || !info) return;
         if (info.biography) applyBio(info.biography);
         applyFacts({ birthday: info.birthday, deathday: info.deathday, birthplace: info.birthplace });
@@ -353,7 +488,6 @@ export function PersonScreen(person) {
       if (kidsOn()) {
         also = await fillRatings(also);
         if (!alive) return;
-        if (!ratingsVerified(also)) return;
         also = filterItems(also);
         if (!also.length) return;
       }
@@ -361,11 +495,15 @@ export function PersonScreen(person) {
         title: 'Also appears in', kind: 'poster', caption: true, items: also,
         onSelect: item => openAlso(item),
       });
+      row.extras = true;
       track.appendChild(row.el);
       rows.push(row);
       render();
     } catch (e) {
       error('person extras failed', e);
+    } finally {
+      extrasPending = false;
+      if (alive) layout();
     }
   }
 
@@ -389,11 +527,14 @@ export function PersonScreen(person) {
       withItems.forEach(f => { ownedItems = ownedItems.concat(f.items); });
       const total = withItems.reduce((n, f) => n + f.items.length, 0);
       setText(sub, total ? total + (total === 1 ? ' title' : ' titles') + ' on your server' : 'Nothing else on your server with ' + person.title);
+      extrasPending = isJellyfin() ? !!watchlist.baseUrl() : !restrictedHome();
+      layout();
       rows = withItems.map(f => {
         const row = new Row({ title: f.section.title, kind: 'poster', caption: true, items: f.items, onSelect: item => openItem(item) });
         track.appendChild(row.el);
         return row;
       });
+      rowsPlaced = true;
       render();
       loadAlso(ownedIndex(ownedItems));
     } catch (e) {
@@ -411,10 +552,11 @@ export function PersonScreen(person) {
     crumb: person.title,
     onShow(screen) { ambience.restore(); crumb.set(screen.from); },
     onKey(action) {
+      userNav = true;
       if (bioOpen) {
         if (action === 'back' || action === 'enter') { showFullBio(false); return true; }
         if (action === 'down' || action === 'right') {
-          if ((bioPage + 1) * 900 < bioText.length) { bioPage++; paintFullBio(); }
+          if (bioPage < bioPages.length - 1) { bioPage++; paintFullBio(); }
           return true;
         }
         if (action === 'up' || action === 'left') {
@@ -443,7 +585,12 @@ export function PersonScreen(person) {
           return true;
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
         case 'enter': row.select(); return true;
-        case 'play': case 'playpause': if (row.current()) playItem(row.current()); return true;
+        case 'play': case 'playpause':
+          if (row.current()) {
+            if (row.extras) openAlso(row.current());
+            else playItem(row.current());
+          }
+          return true;
       }
       return false;
     },

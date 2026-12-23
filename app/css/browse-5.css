@@ -79,6 +79,9 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
   font: 500 var(--fs-body-l)/1.45 var(--font); color: var(--text-2);
   max-height: 720px; overflow: hidden;
 }
+.person-bio-foot {
+  margin-top: 24px; color: var(--text-3); font: 600 var(--fs-micro)/28px var(--font);
+}
 .person > .clock, .browse > .clock, .catalog > .clock {
   right: 80px; top: 44px; font: 600 var(--fs-body)/30px var(--font); color: var(--text-2);
 }

@@ -71,6 +71,8 @@ export function useProfile(token, user) {
   if (session.accountToken) store.set('accountToken', session.accountToken);
   session.token = token;
   session.user = { title: user.title || user.username, thumb: user.thumb, uuid: user.uuid };
+  if (user.restricted) session.user.restricted = true;
+  if (user.managed) session.user.managed = true;
   store.set('token', token);
   store.set('user', session.user);
   store.set('homeCache', undefined); // Continue Watching etc. are per profile

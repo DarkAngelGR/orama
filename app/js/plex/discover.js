@@ -32,6 +32,12 @@ function firstMap(value) {
   return typeof value === 'object' ? value : null;
 }
 
+function asArray(value) {
+  if (!value) return [];
+  if (Array.isArray(value)) return value;
+  return typeof value === 'object' ? [value] : [];
+}
+
 const mc = data => (data && data.MediaContainer) || {};
 
 // Movies and shows matching `query`, catalog-wide. Each item has the catalog
@@ -118,11 +124,11 @@ export async function personCredits(id) {
   const data = await request(DISCOVER + '/library/people/' + encodeURIComponent(id) + '/credits', {
     token: accountToken(), timeout: 12000,
   });
-  const groups = mc(data).CreditGroup || [];
+  const groups = asArray(mc(data).CreditGroup);
   const out = [];
   for (let g = 0; g < groups.length; g++) {
     const group = groups[g] || {};
-    const credits = group.Credit || [];
+    const credits = asArray(group.Credit);
     for (let i = 0; i < credits.length; i++) {
       const credit = credits[i] || {};
       const meta = firstMap(credit.Metadata);
