@@ -212,7 +212,7 @@ test('homeNotice does not mark an outage seen', async () => {
   const since = Math.floor(Date.now() / 1000) - 700;
   serve(200, Object.assign({}, GOOD, { problems: [{ id: 'radarr', name: 'Radarr', status: 'down', since }] }));
   const hit = await dash.homeNotice();
-  assert.equal(hit.text, 'Radarr is down · Server');
+  assert.equal(hit.text, 'Radarr is down. Open Server to see what is affected.');
   assert.equal(dash.pendingProblem({ problems: [{ id: 'radarr', name: 'Radarr', status: 'down', since }] }).id, 'radarr');
   dash.rememberProblem(hit.problem);
   assert.equal(dash.pendingProblem({ problems: [{ id: 'radarr', name: 'Radarr', status: 'down', since }] }), null);
@@ -325,9 +325,9 @@ test('the system line and a down service older than 10 minutes', () => {
     { id: 'fresh', name: 'Fresh', status: 'down', since: now - 30 },
   ] };
   const first = dash.pendingProblem(data, now);
-  assert.equal(dash.problemNotice(first), 'Radarr is down · Server');
+  assert.equal(dash.problemNotice(first), 'Radarr is down. Open Server to see what is affected.');
   dash.rememberProblem(first);
-  assert.equal(dash.problemNotice(dash.pendingProblem(data, now)), 'Bazarr has an error · Server');
+  assert.equal(dash.problemNotice(dash.pendingProblem(data, now)), 'Bazarr has an error. Open Server to see what is affected.');
 });
 
 test('a lockout lasts five minutes on that MediaDash origin only', async () => {

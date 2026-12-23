@@ -152,15 +152,12 @@ test('More and Down from Play show all available categories and restore their in
   keys(screen, 'down', 'down');
   assert.equal(heading(screen), 'Options');
   assert.deepEqual(screen.el.querySelectorAll('.opts-row').filter(row => !row.classList.has('hidden')).map(rowLabel),
-    ['Audio', 'Subtitles', 'Quality / Version', 'Chapters', 'Episodes', 'Sleep']);
-  assert.equal(focused(screen).querySelector('.opts-detail').textContent, 'English Stereo');
+    ['Chapters', 'Episodes', 'Sleep']);
   keys(screen, 'down', 'down', 'right');
-  assert.equal(heading(screen), 'Quality / Version');
-  assert.match(rowLabel(focused(screen)), /^Theatrical/);
-  assert.equal(screen.el.querySelectorAll('.opts-row.on').filter(row => !row.classList.has('hidden')).length, 2);
+  assert.equal(heading(screen), 'Sleep');
   keys(screen, 'back');
   assert.equal(heading(screen), 'Options');
-  assert.equal(rowLabel(focused(screen)), 'Quality / Version');
+  assert.equal(rowLabel(focused(screen)), 'Sleep');
   keys(screen, 'enter', 'left', 'back');
   assert.equal(optionsOpen(screen), false);
   assert.ok(byClass(screen, '.osd-pp.focus'));
@@ -197,9 +194,9 @@ test('subtitle timing and search return to their rows, and a playback error dism
   const { screen, listener } = await playback(t, { subtitles: true });
   keys(screen, 'down', 'right', 'right', 'enter');
   assert.equal(heading(screen), 'Subtitles');
-  assert.equal(rowLabel(focused(screen)), 'Search subtitles…');
+  assert.equal(rowLabel(focused(screen)), 'English · external');
   assert.equal(byClass(screen, '.opts-count').textContent, '');
-  keys(screen, 'down', 'down', 'down', 'enter', 'right', 'back');
+  keys(screen, 'down', 'enter', 'right', 'back');
   assert.equal(subOffset(2), 250);
   assert.match(rowLabel(focused(screen)), /^Timing/);
   assert.equal(focused(screen).classList.has('adjusting'), false);
@@ -277,23 +274,25 @@ function downloadedItem(item, title, codec = 'srt') {
   };
 }
 
-test('subtitle search opens on Search, keeps the current track marked, and works from More', async t => {
+test('subtitle search opens on the current track, keeps Search first, and More omits track picks', async t => {
   const { screen } = await playback(t, { subtitles: true, extraSubs: 10 });
   openSubtitles(screen, false);
   assert.equal(heading(screen), 'Subtitles');
-  assert.equal(rowLabel(focused(screen)), 'Search subtitles…');
-  assert.equal(byClass(screen, '.opts-count').textContent, '1 / 14');
-  keys(screen, 'down', 'down');
-  assert.match(rowLabel(focused(screen)), /^English/);
+  assert.equal(rowLabel(focused(screen)), 'English · external');
   assert.equal(focused(screen).classList.has('on'), true);
+  assert.equal(visibleLabels(screen)[0], 'Search subtitles…');
+  assert.equal(byClass(screen, '.opts-count').textContent, '3 / 14');
   keys(screen, 'pause');
   assert.equal(screen.el.classList.contains('paused'), true);
   assert.equal(optionsOpen(screen), true);
   keys(screen, 'play');
   assert.equal(screen.el.classList.contains('paused'), false);
-  keys(screen, 'back', 'right', 'right', 'enter', 'down', 'enter');
+  keys(screen, 'back', 'right', 'right', 'enter');
+  assert.equal(heading(screen), 'Options');
+  assert.deepEqual(visibleLabels(screen), ['Sleep']);
+  keys(screen, 'back', 'left', 'left', 'enter');
   assert.equal(heading(screen), 'Subtitles');
-  assert.equal(rowLabel(focused(screen)), 'Search subtitles…');
+  assert.equal(rowLabel(focused(screen)), 'English · external');
 });
 
 test('search results can change language, retry, and step back without dropping the pick', async t => {
@@ -308,7 +307,7 @@ test('search results can change language, retry, and step back without dropping 
     ];
   });
   openSubtitles(screen, false);
-  keys(screen, 'enter');
+  keys(screen, 'up', 'up', 'enter');
   assert.equal(heading(screen), 'Subtitle language');
   assert.equal(rowLabel(focused(screen)), 'English');
   keys(screen, 'enter');
@@ -351,7 +350,7 @@ test('canceled searches and downloads cannot replace a newer result or its subti
     }));
   });
   openSubtitles(screen, false);
-  keys(screen, 'enter', 'enter');
+  keys(screen, 'up', 'up', 'enter', 'enter');
   assert.match(heading(screen), /^Searching /);
   keys(screen, 'back');
   assert.equal(heading(screen), 'Subtitle language');
@@ -370,7 +369,7 @@ test('canceled searches and downloads cannot replace a newer result or its subti
   keys(screen, 'enter');
   assert.equal(downloadSignal.aborted, true);
   assert.equal(heading(screen), 'English subtitles');
-  assert.equal(rowLabel(focused(screen)), 'First hit');
+  assert.equal(rowLabel(focused(screen)), 'Best match');
 
   // The canceled request still wrote on the server. It is the only new track
   // when the second request polls for the first time.
@@ -427,11 +426,11 @@ test('a failed download returns to the same result, and success keeps one video 
     headers: { get: () => 'text/plain' },
   }));
   openSubtitles(screen, false);
-  keys(screen, 'enter', 'enter');
+  keys(screen, 'up', 'up', 'enter', 'enter');
   await waitFor(() => heading(screen) === 'English subtitles');
   keys(screen, 'down', 'enter');
   await waitFor(() => heading(screen) === 'English subtitles' && downloads === 1);
-  assert.equal(rowLabel(focused(screen)), 'Live hit');
+  assert.equal(rowLabel(focused(screen)), 'Best match');
   let downloaded = false;
   let failedPoll = false;
   t.mock.method(session.server, 'downloadSubtitle', async () => { downloaded = true; });
@@ -467,7 +466,7 @@ test('a metadata 404 keeps an accepted download separate from a later result', a
     return downloaded === 'second' ? downloadedItem(item, 'Second hit') : item;
   };
   openSubtitles(screen, false);
-  keys(screen, 'enter', 'enter');
+  keys(screen, 'up', 'up', 'enter', 'enter');
   await settle();
   assert.equal(heading(screen), 'English subtitles');
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -510,7 +509,7 @@ test('a late error from the outgoing stream cannot interrupt paused subtitle con
     return prepare(...args);
   };
   openSubtitles(screen, false);
-  keys(screen, 'enter', 'enter');
+  keys(screen, 'up', 'up', 'enter', 'enter');
   await waitFor(() => heading(screen) === 'English subtitles');
   keys(screen, 'pause', 'enter');
   await waitFor(() => release);
@@ -540,7 +539,7 @@ test('a failed subtitle conversion keeps pause through Dolby Vision fallback', a
     completeFallback = ready;
   };
   openSubtitles(screen, false);
-  keys(screen, 'enter', 'enter');
+  keys(screen, 'up', 'up', 'enter', 'enter');
   await waitFor(() => heading(screen) === 'English subtitles');
   keys(screen, 'pause', 'enter');
   await waitFor(() => completeFallback);

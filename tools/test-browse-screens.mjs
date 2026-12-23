@@ -137,11 +137,13 @@ test('Kids smart Search filters before displaying results and chips, and Retry i
   assert.ok(screen.el.querySelector('.search-chip'));
   assert.match(screen.el.textContent, /Some results couldn’t load/);
   keys(screen, 'down');
-  assert.equal(focusedChoice(screen), 'Retry');
-  keys(screen, 'down');
   assert.ok(screen.el.querySelector('.row.active'));
+  keys(screen, 'down');
+  assert.ok(screen.el.querySelector('.search-retry-btn.focus'));
   keys(screen, 'up');
-  assert.equal(focusedChoice(screen), 'Retry');
+  assert.ok(screen.el.querySelector('.row.active'));
+  keys(screen, 'down');
+  assert.ok(screen.el.querySelector('.search-retry-btn.focus'));
   includeAllowed = false;
   keys(screen, 'enter');
   await settle();
@@ -364,17 +366,17 @@ test('Library Jump keeps safe Jellyfin offsets for accents and disjoint # and le
   t.after(() => screen.destroy());
   await settle();
   assert.ok(!screen.el.querySelector('.lib-jump').classList.contains('hidden'));
-  keys(screen, 'up', 'right', 'right', 'right', 'right', 'enter');
+  keys(screen, 'up', 'right', 'right', 'right', 'right', 'right', 'enter');
   const picker = screen.el.querySelector('.letter-picker');
   assert.deepEqual(picker.querySelectorAll('.letter-cell').map(el => el.textContent), ['#', 'A', 'Z', 'E']);
   const focus = screen.el.querySelector('.lib-focus');
   keys(screen, 'right', 'right', 'right', 'enter');
-  assert.equal(focus.textContent, 'Éclair');
+  assert.match(focus.textContent, /Éclair$/);
   keys(screen, 'pagedown');
-  assert.equal(focus.textContent, '東京');
+  assert.match(focus.textContent, /東京$/);
   assert.equal(screen.el.querySelector('.lib-letters').querySelector('.on').textContent, '#');
   keys(screen, 'pagedown');
-  assert.equal(focus.textContent, 'Étoile');
+  assert.match(focus.textContent, /Étoile$/);
 });
 
 test('Catalog Check again retries a failed availability inspection', async t => {

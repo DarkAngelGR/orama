@@ -22,7 +22,8 @@ test('Plex subtitle search maps stream entries and the download query', () => {
     key: '/library/streams/ondemand-en', codec: 'srt', language: 'eng',
     hearingImpaired: 1, forced: 0, providerTitle: 'OpenSubtitles',
   });
-  assert.deepEqual(subtitleHitRow(hits[0]), { label: 'Movie.2020.1080p', detail: 'OpenSubtitles · 240 · HI' });
+  assert.deepEqual(subtitleHitRow(hits[0]), { label: 'Movie.2020.1080p', detail: 'OpenSubtitles · 240 downloads · Hearing impaired' });
+  assert.deepEqual(subtitleHitRow(hits[0], 0), { label: 'Best match', detail: 'Movie.2020.1080p · OpenSubtitles · 240 downloads · Hearing impaired' });
   assert.deepEqual(mapPlexSubtitleSearch({ Stream: { key: '/one', providerTitle: 'X', title: 'Release' } }).map(h => h.key), ['/one']);
   assert.deepEqual(mapPlexSubtitleSearch(null), []);
 });
@@ -38,7 +39,7 @@ test('Jellyfin subtitle search maps RemoteSubtitleInfo', () => {
   assert.equal(hits[0].codec, 'srt');
   assert.equal(hits[0].score, 40);
   assert.equal(hits[0].hashMatch, true);
-  assert.deepEqual(subtitleHitRow(hits[0]), { label: 'Movie.2020.WEBRip', detail: 'Open Subtitles · 40 · match' });
+  assert.deepEqual(subtitleHitRow(hits[0]), { label: 'Movie.2020.WEBRip', detail: 'Open Subtitles · 40 downloads · Matches this file' });
   assert.equal(mapJellyfinSubtitleSearch({ Items: [] }).length, 0);
 });
 
