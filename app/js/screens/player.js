@@ -659,6 +659,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     // Captured now: a later track change must compare against this URL, not the new pick.
     const burnId = mode === 'direct' ? null : burnSubtitleId(subStream, burnText);
     opening = true;
+    if (ownErrors) openingError = () => {}; // Ignore the outgoing stream while preparing its replacement.
     openingBurn = burnId;
     const t0 = Date.now();
     started = false;

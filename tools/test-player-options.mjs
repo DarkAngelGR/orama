@@ -496,16 +496,28 @@ test('a metadata 404 keeps an accepted download separate from a later result', a
   }
 });
 
-test('a downloaded subtitle that requires conversion keeps paused playback paused', async t => {
-  const { screen, item, opens, conversions, pauses } = await playback(t, { transcode: true });
+test('a late error from the outgoing stream cannot interrupt paused subtitle conversion', async t => {
+  const playbackState = await playback(t, { transcode: true });
+  const { screen, item, opens, conversions, pauses } = playbackState;
   let downloaded = false;
   session.server.searchSubtitles = async () => [{ key: 'picture', title: 'Picture track', language: 'eng' }];
   session.server.downloadSubtitle = async () => { downloaded = true; };
   session.server.metadata = async () => downloaded ? downloadedItem(item, 'Picture track', 'pgs') : item;
+  const prepare = session.server.prepareTranscode;
+  let release;
+  session.server.prepareTranscode = async (...args) => {
+    await new Promise(resolve => { release = resolve; });
+    return prepare(...args);
+  };
   openSubtitles(screen, false);
   keys(screen, 'enter', 'enter');
   await waitFor(() => heading(screen) === 'English subtitles');
   keys(screen, 'pause', 'enter');
+  await waitFor(() => release);
+  playbackState.listener.onerror('outgoing stream closed');
+  assert.equal(opens.length, 1);
+  assert.doesNotMatch(noticeText(), /subtitles added/);
+  release();
   await waitFor(() => opens.length === 2 && screen.el.classList.contains('paused'));
   assert.deepEqual(conversions, [9]);
   assert.deepEqual(pauses, ['play', 'pause', 'play', 'pause']);
