@@ -193,7 +193,7 @@ export function matchTextTrack(textTracks, embedded, sub, avText) {
 }
 
 // The same track after a metadata refresh. Plex ids survive a re-read.
-// Jellyfin renumbers, so language, codec, title, channels and external match.
+// Jellyfin renumbers, so prefer an external file's path when it is available.
 function streamAttrs(s) {
   return [
     s.streamType || '',
@@ -210,6 +210,10 @@ export function remapStream(streams, old, { jellyfin = false } = {}) {
   if (!old) return null;
   const list = streams || [];
   if (!jellyfin) return list.find(s => String(s.id) === String(old.id)) || null;
+  if (old.external && old.file) {
+    const file = list.find(s => s.external && s.file === old.file);
+    if (file) return file;
+  }
   const want = streamAttrs(old);
   const same = list.filter(s => streamAttrs(s) === want);
   // Two identical tracks: keep the one with the same index if it is still there.

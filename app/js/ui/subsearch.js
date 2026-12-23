@@ -106,7 +106,9 @@ async function waitForSubtitle(server, item, mediaId, itemId, before, { language
     if (e && e.name === 'AbortError') return null;
     throw e;
   }
-  return manual ? { item: latest, stream: null } : null;
+  if (!manual) return null;
+  const tracks = streamsOf(partOf(latest, mediaId), 3);
+  return { item: latest, stream: null, focus: newSubtitleStream(tracks, before, language) };
 }
 
 // Drop whatever search is in flight. 'back' is the user; anything else is the
@@ -254,11 +256,13 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
     const attempts = items && items.get(target);
     const manual = !!attempts && (attempts.size > 1 || !id || !attempts.has(id));
     let found;
+    let accepted = false;
     try {
       const snap = await snapshotExternals(server, item, mediaId, itemId, current);
       if (!current() || !snap) return;
       downloadStarted = { target, id };
       await server.downloadSubtitle(item, hit, { signal, itemId });
+      accepted = true;
       if (!current()) return;
       found = await waitForSubtitle(server, snap.item, mediaId, itemId, snap.keys, {
         language, hit, manual, still: current, signal,
@@ -267,7 +271,7 @@ export function openSubtitleSearch({ picker, server, item, mediaId, audioLang, a
       if (!current()) return;
       // An explicit client error rejected the request. A timeout or server
       // error can still leave the eventual outcome unknown.
-      if (e && e.status >= 400 && e.status < 500) downloadStarted = null;
+      if (!accepted && e && e.status >= 400 && e.status < 500) downloadStarted = null;
       else rememberUnconfirmed();
       showResults();
       notice(subtitleSearchError(e), 8000);

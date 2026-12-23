@@ -201,6 +201,7 @@ function videoBackend(container, listener) {
           if (!active || (e && e.name === 'AbortError')) return;
           listener.onError((e && e.message) || 'play failed');
         });
+        return p;
       } catch (e) {
         if (active) listener.onError(e.message || 'play failed');
       }

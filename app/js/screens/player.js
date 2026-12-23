@@ -198,6 +198,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
   let hlsBurnId = null; // subtitle id burned into the HLS session now playing
   let opening = false;  // an open() is in flight; openingBurn is what that URL burns
   let openingBurn = null;
+  let openingError = null;
   let streamsPut = Promise.resolve();
   let directSeek = null;
   let seekTarget = null;
@@ -265,7 +266,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     },
     onBuffering(on) { buffering = on; toggleClass(spinner, 'on', on); if (link && link.report) link.report(); },
     onEnd() { finished(); },
-    onError(msg) { failed(msg); },
+    onError(msg) {
+      if (openingError) openingError(msg);
+      else failed(msg);
+    },
     onSubtitle: subtitles.onNativeCue,
   });
 
@@ -645,6 +649,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
 
   async function open(atMs, stayPaused = false) {
     const gen = ++openGen;
+    openingError = null;
     const server = session.server;
     // The player is closed once playback ends; nothing may reopen it behind Up Next.
     if (!alive || ended || !server || !part) return;
@@ -705,16 +710,29 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (mode === 'direct') showPlayback(null);
     log('play', mode, quality.id, item.title, media.container + '/' + media.videoCodec + '/' + (audioStream && audioStream.codec), 'at', clock(atMs));
     const uhdOut = !quality.kbps || quality.height >= 2160;
-    player.open(url, { uhd: uhdOut && media.videoResolution === '4k' && supports4K() });
-    await player.prepare();
+    let rejected = false;
+    const backendFailure = new Promise((_, reject) => {
+      openingError = msg => {
+        rejected = true;
+        reject(new Error(msg));
+      };
+    });
+    const stillOpening = () => !rejected && !openIsStale(alive, gen, openGen);
+    await Promise.race([backendFailure, (async () => {
+      player.open(url, { uhd: uhdOut && media.videoResolution === '4k' && supports4K() });
+      if (!stillOpening()) return;
+      await player.prepare();
+      if (!stillOpening()) return;
+      if (mode === 'direct') {
+        applyTracks();
+        if (atMs > 0) await player.seek(atMs);
+      }
+      if (!stillOpening()) return;
+      syncSubtitles(true);
+      await player.play();
+    })()]);
     if (openIsStale(alive, gen, openGen)) return;
-    if (mode === 'direct') {
-      applyTracks();
-      if (atMs > 0) await player.seek(atMs);
-    }
-    if (openIsStale(alive, gen, openGen)) return;
-    syncSubtitles(true);
-    player.play();
+    openingError = null;
     // Some TVs switch to the file's default subtitle once playback starts:
     // select ours again a moment later.
     if (mode === 'direct' && isEmbeddedText(subStream)) {
@@ -748,7 +766,10 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
       if (openIsStale(alive, gen, openGen)) return;
       throw e;
     } finally {
-      if (gen === openGen) opening = false;
+      if (gen === openGen) {
+        opening = false;
+        openingError = null;
+      }
     }
   }
 
@@ -1132,7 +1153,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     return versionRows(medias).map((r, i) => ({ label: r.label, detail: r.detail, version: i, on: i === mediaIdx }));
   }
 
-  function openOptions(category) {
+  function openOptions(category, focusSubtitle) {
     const audios = streamsOf(part, 2).map(s => ({ label: audioLabel(s), stream: s, on: s === audioStream }));
     const texts = [{ label: 'Search subtitles…', search: true }].concat(
       [{ label: 'Off', stream: null, on: !subStream }],
@@ -1140,7 +1161,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
         label: subtitleLabel(s) + (subtitleForcesConversion(s, {
           quality, media, audio: audioStream, forced: forceDirect(), refused: directRefused(part.id),
         }) ? ' · converts' : ''),
-        stream: s, on: s === subStream,
+        stream: s, on: s === subStream, focus: s === focusSubtitle,
       })),
     );
     if (isSidecarText(subStream)) texts.push({ streamId: subStream.id, offset: subOffset(subStream.id) });
@@ -1281,7 +1302,7 @@ export function PlayerScreen(initial, { offset = null, quality: qualityId, media
     if (!found.stream) {
       subStream = remapStream(tracks, subStream, { jellyfin }) || subStream;
       syncSubtitles();
-      openOptions('subtitles');
+      openOptions('subtitles', found.focus);
       return true;
     }
     subtitles.reset();

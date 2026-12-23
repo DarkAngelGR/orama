@@ -31,7 +31,8 @@ export class Picker {
     this.options = options;
     this.onPick = onPick;
     this.onClose = onClose || null;
-    this.index = Math.max(0, options.findIndex(o => o.focus || o.on));
+    const focused = options.findIndex(o => o.focus);
+    this.index = focused >= 0 ? focused : Math.max(0, options.findIndex(o => o.on));
     this.list.innerHTML = '';
     let y = 0;
     options.forEach(o => {

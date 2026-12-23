@@ -671,11 +671,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     });
   }
 
-  function pickSubtitles() {
+  function pickSubtitles(focus) {
     const opts = [{ label: 'Off', on: choice.subId === SUBTITLE_OFF, value: SUBTITLE_OFF }]
       .concat(streamsOf(currentPart(), 3).map(s => ({
         label: subtitleLabel(s) + (subConverts(s) ? ' · converts' : ''),
-        on: s.id === choice.subId, value: s.id,
+        on: s.id === choice.subId, value: s.id, focus: s === focus,
       })));
     if (watchlist.baseUrl() && (choice.full.type === 'movie' || choice.full.type === 'episode')) {
       opts.push({ label: 'Find more subtitles (Bazarr)…', value: 'bazarr' });
@@ -720,7 +720,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           const current = remapStream(streamsOf(currentPart(), 3), subtitle, { jellyfin: !!found.item.jellyfin });
           if (current) choice.subId = current.id;
           renderCard();
-          pickSubtitles();
+          pickSubtitles(found.focus);
           return true;
         }
         choice.subId = found.stream.id;
