@@ -165,6 +165,13 @@ export class HeroArt {
       back.onerror = null;
       if (!ok || (this.mode === 'aperture' && isFast())) {
         back.removeAttribute('src');
+        if (!ok) {
+          // Never leave another title's art behind this one.
+          const shown = this.imgs[this.front];
+          shown.classList.remove('on');
+          shown.removeAttribute('src');
+          this.current = '';
+        }
         return;
       }
       const old = this.imgs[this.front];

@@ -161,7 +161,7 @@ export function HomeScreen() {
     heroMeta.textContent = '';
     parts.forEach(p => {
       if (!p || !p.text) return;
-      const s = h('span', p.chip ? 'chip' : 'meta-bit', heroMeta);
+      const s = h('span', p.chip ? 'chip' : p.title ? 'meta-bit meta-title' : 'meta-bit', heroMeta);
       s.textContent = p.text;
     });
   }
@@ -194,7 +194,7 @@ export function HomeScreen() {
     showLogo(heroLogo, heroTitle, item, p => server.image(p, 600, 104, { format: 'png' }));
     if (kidsOn()) {
       const parts = slateMeta({ ...item, contentRating: undefined, rating: undefined, audienceRating: undefined, Rating: [] });
-      if (item.type === 'episode' && item.title) parts.unshift({ text: item.title });
+      if (item.type === 'episode' && item.title) parts.unshift({ text: item.title, title: true });
       paintMeta(parts);
       setText(heroSummary, '');
     } else if (item.request) {
@@ -212,7 +212,7 @@ export function HomeScreen() {
       setText(heroSummary, item.summary || '');
     } else {
       const parts = slateMeta(item);
-      if (item.type === 'episode' && item.title) parts.unshift({ text: item.title });
+      if (item.type === 'episode' && item.title) parts.unshift({ text: item.title, title: true });
       paintMeta(parts);
       setText(heroSummary, item.summary || '');
     }

@@ -277,6 +277,21 @@ test('Home hero without crossfade clears previous art and drops superseded decod
   assert.deepEqual(visible(), ['/latest']);
 });
 
+test('Home hero drops the previous art when the next one fails', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const art = new HeroArt(new Element(), { mode: 'aperture' });
+  t.after(() => art.clear());
+  art.imgs.forEach(img => {
+    img.decode = () => img.src === '/missing' ? Promise.reject(new Error('404')) : Promise.resolve();
+  });
+  for (const url of ['/first', '/missing']) {
+    art.set(url);
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(art.imgs.filter(img => img.hasAttribute('src')), []);
+});
+
 function titleArtFixture(t) {
   const images = [];
   const originalImage = globalThis.Image;

@@ -30,7 +30,8 @@ html.no-motion .row-track > .ring, html.no-motion .grid-track > .ring { transiti
 .tile-img.fit { object-fit: contain; }
 .tile-img.in { visibility: visible; }
 .tile-img.in + .tile-ph { visibility: hidden; }
-.tile-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(255,255,255,.22); }
+/* Inset from the rounded corners and backed in black, so it reads over bright art. */
+.tile-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 5px; background: #4A4D55; box-shadow: 0 0 0 3px #000; }
 .tile-bar i { display: block; height: 100%; background: var(--gold); transform-origin: 0 0; }
 .tile-wide .tile-ph { align-items: flex-start; }
 .tile-wide .tile-cap { font-weight: 700; }
