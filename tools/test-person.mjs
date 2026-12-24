@@ -29,6 +29,9 @@ class Element {
   hasAttribute(name) { return this[name] !== undefined; }
   removeAttribute(name) { delete this[name]; }
   addEventListener = noop;
+  value = '';
+  placeholder = '';
+  get firstChild() { return this.children[0] || null; }
   getContext(kind) { return kind === '2d' ? { createImageData: () => ({ data: new Uint8Array(16) }), putImageData: noop } : null; }
   focus() { document.activeElement = this; }
   blur() { if (document.activeElement === this) document.activeElement = null; }
@@ -72,11 +75,14 @@ localStorage.removeItem = key => localStorage.delete(key);
 
 const { session } = await import('../app/js/session.js');
 const { set } = await import('../app/js/util/store.js');
-const { setManualUrl } = await import('../app/js/plex/watchlist.js');
+const { setManualUrl, setPassword } = await import('../app/js/plex/watchlist.js');
 const { JellyfinServer } = await import('../app/js/plex/jellyfin.js');
 const { Server } = await import('../app/js/plex/server.js');
 const discover = await import('../app/js/plex/discover.js');
 const { PersonScreen, pickAlsoAppears, ownedIndex, isOwned, ratingsVerified, paginateBio, arrIdReady } = await import('../app/js/screens/person.js');
+const { collectionTitle } = await import('../app/js/screens/detail.js');
+const { upcomingTile } = await import('../app/js/screens/home.js');
+const router = await import('../app/js/router.js');
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -453,4 +459,218 @@ test('a one-page biography hides the page count and paging help', async t => {
   assert.match(screen.el.textContent, /OK to close/);
   assert.doesNotMatch(screen.el.textContent, /Page 1 \//);
   assert.doesNotMatch(screen.el.textContent, /Left \/ Right for pages/);
+});
+
+const LONG_BIO = 'Ana Ferreira is a performer whose biography is long enough to overflow the three-line preview on the person page.';
+
+function trustDiscovery() {
+  setManualUrl('http://orama.test');
+  setPassword('pw');
+}
+
+function jellyfinPerson(t, extra) {
+  const server = new JellyfinServer({ id: 'media', userId: 'viewer', uri: 'http://jf', token: 't' });
+  session.server = server;
+  session.user = { uuid: 'viewer' };
+  server.sections = async () => [{ key: 'lib-m', title: 'Movies', type: 'movie' }];
+  server.get = extra && extra.get ? extra.get : async () => ({ Metadata: [movie('Local Film', { year: 2018 })] });
+  server.req = extra && extra.req ? extra.req : async (path) => {
+    if (String(path).indexOf('/Items/pa') >= 0) {
+      return { Overview: LONG_BIO, ProviderIds: { Tmdb: '55' } };
+    }
+    return {};
+  };
+  t.after(() => { setManualUrl(''); setPassword(''); });
+  return server;
+}
+
+async function settleN(n) {
+  for (let i = 0; i < n; i++) await settle();
+}
+
+function followFocused(screen) {
+  return screen.el.querySelectorAll('.btn').some(el => el.classList.contains('focus') && /Follow/.test(el.textContent));
+}
+
+function compareFocused(screen) {
+  return screen.el.querySelectorAll('.btn').some(el => el.classList.contains('focus') && /Compare/.test(el.textContent));
+}
+
+function bioFocused(screen) {
+  const bioEl = screen.el.querySelector('.person-bio');
+  return !!(bioEl && bioEl.classList.contains('focus'));
+}
+
+function rowsFocused(screen) {
+  return screen.el.querySelectorAll('.row').some(el => el.classList.contains('active'));
+}
+
+test('collectionTitle reports franchise progress', () => {
+  assert.equal(collectionTitle({ title: 'Dune', movies: [{ hasFile: true }, { hasFile: false }], total_count: 2, owned_count: 1 }),
+    'Dune · 1 of 2 on your server');
+  assert.equal(collectionTitle({ title: 'Dune', complete: true, movies: [] }), 'Dune · Complete');
+  assert.equal(collectionTitle({ title: 'Dune', movies: [{ hasFile: true }, { hasFile: true }] }), 'Dune · Complete');
+  assert.equal(collectionTitle({}), 'Collection');
+});
+
+test('upcomingTile joins movie labels and skips a missing air time', () => {
+  const movieTile = upcomingTile({ kind: 'movie', title: 'Dune', year: 2021, tmdb: 841, release_type: 'digital', air: '' });
+  assert.equal(movieTile.type, 'movie');
+  assert.equal(movieTile.title, 'Dune');
+  assert.equal(movieTile.note, 'Digital');
+  assert.doesNotMatch(movieTile.note, /·/);
+  const dated = upcomingTile({
+    kind: 'movie', title: 'Dune', year: 2021, tmdb: 841, release_type: 'cinemas',
+    air: '2026-12-25T20:00:00',
+  });
+  assert.match(dated.note, /^Cinemas  ·  /);
+  const episode = upcomingTile({ kind: 'episode', show: 'The Bear', season: 3, episode: 2, tvdb: 1, air: '' });
+  assert.equal(episode.note, 'S03E02');
+  assert.doesNotMatch(episode.note, /·/);
+});
+
+test('Person Discovery shows Follow and Compare and walks bio, actions, then rows', async t => {
+  jellyfinPerson(t);
+  trustDiscovery();
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/watchlist/follows') >= 0) return Response.json({ items: [] });
+    return Response.json({ tmdb: 55, biography: LONG_BIO, credits: [] });
+  };
+  const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: LONG_BIO });
+  t.after(() => screen.destroy());
+  await settleN(6);
+  const actions = screen.el.querySelector('.person-actions');
+  assert.equal(actions.classList.contains('hidden'), false);
+  assert.match(actions.textContent, /Follow/);
+  assert.match(actions.textContent, /Compare with/);
+  assert.equal(rowsFocused(screen), true);
+  screen.onKey('up');
+  assert.equal(followFocused(screen), true);
+  assert.equal(rowsFocused(screen), false);
+  screen.onKey('up');
+  assert.equal(bioFocused(screen), true);
+  assert.equal(followFocused(screen), false);
+  screen.onKey('up');
+  assert.equal(bioFocused(screen), true);
+  screen.onKey('down');
+  assert.equal(followFocused(screen), true);
+  screen.onKey('right');
+  assert.equal(compareFocused(screen), true);
+  screen.onKey('down');
+  assert.equal(rowsFocused(screen), true);
+  assert.equal(compareFocused(screen), false);
+});
+
+test('Person Discovery focuses Follow when the filmography has no rows', async t => {
+  jellyfinPerson(t, { get: async () => ({ Metadata: [] }) });
+  trustDiscovery();
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/watchlist/follows') >= 0) return Response.json({ items: [] });
+    return Response.json({ tmdb: 55, biography: '', credits: [] });
+  };
+  const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: '' });
+  t.after(() => screen.destroy());
+  await settleN(6);
+  assert.equal(followFocused(screen), true);
+  assert.equal(rowsFocused(screen), false);
+});
+
+test('Person Discovery rematches a localized follow once personTmdb resolves', async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  jellyfinPerson(t, {
+    req: async (path) => {
+      if (String(path).indexOf('/Items/pa') >= 0) {
+        await gate;
+        return { Overview: 'Bio', ProviderIds: { Tmdb: '55' } };
+      }
+      return {};
+    },
+  });
+  trustDiscovery();
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/watchlist/follows') >= 0) {
+      return Response.json({ items: [{ person_id: 55, name: 'Localized Name' }] });
+    }
+    return Response.json({ tmdb: 55, biography: '', credits: [] });
+  };
+  const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: 'Bio' });
+  t.after(() => screen.destroy());
+  await settleN(6);
+  assert.match(screen.el.querySelector('.person-actions').textContent, /Follow/);
+  assert.doesNotMatch(screen.el.querySelector('.person-actions').textContent, /Following/);
+  release();
+  await settleN(6);
+  assert.match(screen.el.querySelector('.person-actions').textContent, /Following/);
+});
+
+test('Follow waits for the Jellyfin person id before posting person_id', async t => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const posts = [];
+  jellyfinPerson(t, {
+    req: async (path) => {
+      if (String(path).indexOf('/Items/pa') >= 0) {
+        await gate;
+        return { Overview: 'Bio', ProviderIds: { Tmdb: '55' } };
+      }
+      return {};
+    },
+  });
+  trustDiscovery();
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).indexOf('/watchlist/follows') >= 0 && opts && opts.method === 'POST' && String(url).indexOf('/remove') < 0) {
+      posts.push(JSON.parse(opts.body));
+      return Response.json({ ok: true });
+    }
+    if (String(url).indexOf('/watchlist/follows') >= 0) return Response.json({ items: [] });
+    return Response.json({ tmdb: 55, biography: '', credits: [] });
+  };
+  const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: 'Bio' });
+  t.after(() => screen.destroy());
+  await settleN(4);
+  screen.onKey('up');
+  assert.equal(followFocused(screen), true);
+  screen.onKey('enter');
+  await settleN(2);
+  assert.equal(posts.length, 0);
+  release();
+  await settleN(6);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].person_id, 55);
+});
+
+test('Person Discovery keeps Follow on 404 and still opens Compare after 403', async t => {
+  jellyfinPerson(t);
+  trustDiscovery();
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/watchlist/follows') >= 0) {
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    }
+    return Response.json({ tmdb: 55, biography: LONG_BIO, credits: [] });
+  };
+  const missing = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: LONG_BIO });
+  t.after(() => missing.destroy());
+  await settleN(6);
+  assert.equal(missing.el.querySelector('.person-actions').classList.contains('hidden'), false);
+  assert.match(missing.el.querySelector('.person-actions').textContent, /Follow/);
+
+  const container = new Element();
+  router.init(container, () => false);
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/watchlist/follows') >= 0) {
+      return new Response(JSON.stringify({ error: 'This Jellyfin profile cannot follow people' }), { status: 403 });
+    }
+    return Response.json({ tmdb: 55, biography: LONG_BIO, credits: [] });
+  };
+  const forbidden = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: LONG_BIO });
+  t.after(() => forbidden.destroy());
+  await settleN(6);
+  forbidden.onKey('up');
+  forbidden.onKey('right');
+  assert.equal(compareFocused(forbidden), true);
+  forbidden.onKey('enter');
+  await settleN(4);
+  assert.equal(router.top() && router.top().name, 'prompt');
+  assert.match(router.top().el.textContent, /Compare with/);
 });

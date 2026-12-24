@@ -84,6 +84,34 @@ export function heroArtPath(item) {
   return item.art;
 }
 
+const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function airLabel(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  const days = Math.round((new Date(d.toDateString()) - new Date(new Date().toDateString())) / 86400000);
+  const day = days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : WEEKDAY[d.getDay()];
+  return day + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+export function upcomingTile(u) {
+  if (u && u.kind === 'movie') {
+    const kindLabel = u.release_type === 'digital' ? 'Digital'
+      : u.release_type === 'cinemas' ? 'Cinemas'
+      : u.release_type === 'followed' ? 'Followed' : 'Release';
+    return {
+      ratingKey: 'up-m-' + (u.tmdb || u.title) + '-' + (u.air || ''),
+      type: 'movie', title: u.title, year: u.year, thumb: u.poster || '', art: u.fanart || '',
+      note: [kindLabel, airLabel(u.air)].filter(Boolean).join('  ·  '), upcoming: u,
+    };
+  }
+  const se = 'S' + String(u.season).padStart(2, '0') + 'E' + String(u.episode).padStart(2, '0');
+  return {
+    ratingKey: 'up-' + (u.tvdb || u.show) + '-' + u.season + '-' + u.episode,
+    type: 'show', title: u.show, year: u.year, thumb: u.poster || '', art: u.fanart || '',
+    note: [se, airLabel(u.air)].filter(Boolean).join('  ·  '), upcoming: u,
+  };
+}
+
 export function HomeScreen() {
   homeEnter();
   const el = h('div', isTizen ? 'screen home home-tizen' : 'screen home');
@@ -205,7 +233,8 @@ export function HomeScreen() {
       setText(heroSummary, '');
     } else if (item.upcoming) {
       const u = item.upcoming;
-      paintMeta([{ text: item.note + (u.title ? '  ·  ' + u.title : '') }]);
+      if (u.kind === 'movie') paintMeta([{ text: item.note + (u.year ? '  ·  ' + u.year : '') }]);
+      else paintMeta([{ text: item.note + (u.title ? '  ·  ' + u.title : '') }]);
       setText(heroSummary, u.overview || '');
     } else if (item.tasteReason) {
       paintMeta([{ text: item.tasteReason }].concat(slateMeta(item)));
@@ -486,34 +515,6 @@ export function HomeScreen() {
       setHubs(composed());
       loadWorthRequesting();
     } catch (e) { discoverLoadedAt = 0; /* watchlist-sync not there right now */ }
-  }
-
-  const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  function airLabel(iso) {
-    const d = new Date(iso);
-    if (isNaN(d)) return '';
-    const days = Math.round((new Date(d.toDateString()) - new Date(new Date().toDateString())) / 86400000);
-    const day = days <= 0 ? 'Today' : days === 1 ? 'Tomorrow' : WEEKDAY[d.getDay()];
-    return day + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  }
-
-  function upcomingTile(u) {
-    if (u && u.kind === 'movie') {
-      const kindLabel = u.release_type === 'digital' ? 'Digital'
-        : u.release_type === 'cinemas' ? 'Cinemas'
-        : u.release_type === 'followed' ? 'Followed' : 'Release';
-      return {
-        ratingKey: 'up-m-' + (u.tmdb || u.title) + '-' + (u.air || ''),
-        type: 'movie', title: u.title, year: u.year, thumb: u.poster || '', art: u.fanart || '',
-        note: kindLabel + ' · ' + airLabel(u.air), upcoming: u,
-      };
-    }
-    const se = 'S' + String(u.season).padStart(2, '0') + 'E' + String(u.episode).padStart(2, '0');
-    return {
-      ratingKey: 'up-' + (u.tvdb || u.show) + '-' + u.season + '-' + u.episode,
-      type: 'show', title: u.show, year: u.year, thumb: u.poster || '', art: u.fanart || '',
-      note: se + '  ·  ' + airLabel(u.air), upcoming: u,
-    };
   }
 
   // Once at start and every 30 minutes; quietly nothing without watchlist-sync.

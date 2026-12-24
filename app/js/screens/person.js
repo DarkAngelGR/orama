@@ -263,6 +263,7 @@ export function PersonScreen(person) {
   let actionIndex = 0;
   let followedPeople = [];
   let sharedRow = null;
+  let personRecordWait = null;
   const actionButtons = [followBtn, compareBtn];
 
   setText(initials, String(person.title || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
@@ -329,15 +330,16 @@ export function PersonScreen(person) {
   }
 
   function layout() {
-    let want = headerTall() ? ROWS_BIO : ROWS_MIN;
-    if (discoveryOn()) want += 80;
-    // Once rows are up only grow, so they never shift for nothing or get covered.
-    if (!rowsPlaced || want > rowsTop) rowsTop = want;
-    clip.style.top = rowsTop + 'px';
     const showHint = bioOverflows() && zone === 'bio' && !bioOpen;
     toggleClass(bioHint, 'hidden', !showHint);
     setText(bioHint, showHint ? 'Press OK for the full biography' : '');
     toggleClass(bio, 'more', bioOverflows());
+    let want = headerTall() ? ROWS_BIO : ROWS_MIN;
+    if (discoveryOn()) want += 80;
+    want = Math.max(want, head.offsetHeight ? head.offsetTop + head.offsetHeight + 16 : want);
+    // Once rows are up only grow, so they never shift for nothing or get covered.
+    if (!rowsPlaced || want > rowsTop) rowsTop = want;
+    clip.style.top = rowsTop + 'px';
   }
 
   function paintActions() {
@@ -363,15 +365,22 @@ export function PersonScreen(person) {
     layout();
   }
 
-  function goDownFromHeader() {
-    if (bioOverflows()) { zone = 'bio'; render(); return; }
-    if (rows.length) { zone = 'rows'; render(); }
+  function goUpFromRows() {
+    if (discoveryOn()) { zone = 'actions'; render(); return true; }
+    if (bioOverflows()) { zone = 'bio'; render(); return true; }
+    return true;
   }
 
-  function goUpFromRows() {
-    if (bioOverflows()) { zone = 'bio'; render(); return true; }
-    if (discoveryOn()) { zone = 'actions'; render(); return true; }
-    return true;
+  function focusIfNoRows() {
+    if (rows.length || zone !== 'rows') return;
+    zone = discoveryOn() ? 'actions' : bioOverflows() ? 'bio' : 'rows';
+    render();
+  }
+
+  function syncFollowed() {
+    if (!discoveryOn()) return;
+    followed = followedPeople.some(sameFollow);
+    paintActions();
   }
 
   function showFullBio(on) {
@@ -503,6 +512,32 @@ export function PersonScreen(person) {
     return it ? { title: it.title || '', year: it.year || 0 } : { title: '', year: 0 };
   }
 
+  function loadPersonRecord() {
+    if (personRecordWait) return personRecordWait;
+    const id = personId();
+    if (!id || !isJellyfin() || !session.server || !session.server.req) {
+      personRecordWait = Promise.resolve(null);
+      return personRecordWait;
+    }
+    personRecordWait = session.server.req(session.server.u('/Items/' + id), {
+      params: { Fields: 'Overview,ProviderIds,PremiereDate,EndDate,ProductionLocations' },
+    }).then(rec => {
+      if (rec) {
+        if (alive) {
+          if (rec.Overview) applyBio(rec.Overview);
+          applyFacts(rec);
+        }
+        const tmdb = rec.ProviderIds && rec.ProviderIds.Tmdb ? Number(rec.ProviderIds.Tmdb) : 0;
+        if (tmdb) {
+          personTmdb = tmdb;
+          if (alive) syncFollowed();
+        }
+      }
+      return rec;
+    }, () => null);
+    return personRecordWait;
+  }
+
   async function loadAlso(owned) {
     try {
       if (!isJellyfin() && await restrictedHome()) {
@@ -512,23 +547,8 @@ export function PersonScreen(person) {
       if (!alive) return;
       let credits = [];
       if (isJellyfin()) {
-        const id = personId();
-        let tmdb = 0;
-        if (id && session.server && session.server.req) {
-          try {
-            const rec = await session.server.req(session.server.u('/Items/' + id), {
-              params: { Fields: 'Overview,ProviderIds,PremiereDate,EndDate,ProductionLocations' },
-            });
-            if (rec) {
-              if (alive) {
-                if (rec.Overview) applyBio(rec.Overview);
-                applyFacts(rec);
-              }
-              tmdb = rec.ProviderIds && rec.ProviderIds.Tmdb ? Number(rec.ProviderIds.Tmdb) : 0;
-              if (tmdb) personTmdb = tmdb;
-            }
-          } catch (e) { /* Jellyfin person record is optional */ }
-        }
+        const rec = await loadPersonRecord();
+        const tmdb = personTmdb || (rec && rec.ProviderIds && rec.ProviderIds.Tmdb ? Number(rec.ProviderIds.Tmdb) : 0);
         if (!watchlist.baseUrl()) return;
         if (!tmdb && kidsOn()) return;
         const hint = ownedHint();
@@ -539,6 +559,7 @@ export function PersonScreen(person) {
         if (info.biography) applyBio(info.biography);
         applyFacts({ birthday: info.birthday, deathday: info.deathday, birthplace: info.birthplace });
         if (info.tmdb) personTmdb = Number(info.tmdb) || personTmdb;
+        if (personTmdb) syncFollowed();
         credits = (info.credits || []).map(c => {
           const item = watchlist.toCatalog(c);
           item.popularity = c.popularity || 0;
@@ -578,7 +599,10 @@ export function PersonScreen(person) {
       error('person extras failed', e);
     } finally {
       extrasPending = false;
-      if (alive) layout();
+      if (alive) {
+        layout();
+        focusIfNoRows();
+      }
     }
   }
 
@@ -635,6 +659,8 @@ export function PersonScreen(person) {
     setText(actionNote, '');
     paintActions();
     try {
+      if (!personTmdb && isJellyfin() && personId()) await loadPersonRecord();
+      if (!stillHere(server, gen)) return;
       if (followed) await watchlist.nativeUnfollowPerson(followPayload());
       else await watchlist.nativeFollowPerson(followPayload());
       if (!stillHere(server, gen)) return;
@@ -770,9 +796,7 @@ export function PersonScreen(person) {
       if (!alive || gen !== compareGen || session.server !== server || kidsOn()) return;
       if (e && e.status === 403) {
         setText(actionNote, e.message || 'Jellyfin watchlist authorization failed');
-        return;
-      }
-      if (!(e && (e.status === 404 || e.status === 0))) {
+      } else if (!(e && (e.status === 404 || e.status === 0))) {
         error('person follows failed', e);
       }
       items = followedPeople;
@@ -792,7 +816,11 @@ export function PersonScreen(person) {
 
   async function load() {
     const params = filterParams();
-    if (!Object.keys(params).length) { setText(sub, 'No filmography for this person'); return; }
+    if (!Object.keys(params).length) {
+      setText(sub, 'No filmography for this person');
+      focusIfNoRows();
+      return;
+    }
     try {
       const sections = await session.server.sections();
       const extra = listingFilter(isJellyfin() ? 'jellyfin' : 'plex');
@@ -812,6 +840,7 @@ export function PersonScreen(person) {
       setText(sub, total ? total + (total === 1 ? ' title' : ' titles') + ' on your server' : 'Nothing else on your server with ' + person.title);
       extrasPending = isJellyfin() ? !!watchlist.baseUrl() : !knownRestricted();
       layout();
+      const keepShared = !!(sharedRow && zone === 'rows' && rows.length === 1 && rows[0] === sharedRow);
       rows = withItems.map(f => {
         const row = new Row({ title: f.section.title, kind: 'poster', caption: true, items: f.items, onSelect: item => openItem(item) });
         track.appendChild(row.el);
@@ -821,12 +850,20 @@ export function PersonScreen(person) {
         track.appendChild(sharedRow.el);
         rows.push(sharedRow);
       }
+      if (keepShared) {
+        rowIndex = rows.indexOf(sharedRow);
+        if (rowIndex < 0) rowIndex = 0;
+      }
       rowsPlaced = true;
       render();
+      if (!rows.length) focusIfNoRows();
       loadAlso(ownedIndex(ownedItems));
     } catch (e) {
       error('person load failed', e);
-      if (alive) setText(sub, 'Couldn\'t look this up (' + e.message + ')');
+      if (alive) {
+        setText(sub, 'Couldn\'t look this up (' + e.message + ')');
+        focusIfNoRows();
+      }
     }
   }
 
@@ -862,21 +899,29 @@ export function PersonScreen(person) {
           else openCompare();
           return true;
         }
-        if (action === 'down') { goDownFromHeader(); return true; }
-        if (action === 'up') return true;
+        if (action === 'down') {
+          if (rows.length) { zone = 'rows'; render(); }
+          return true;
+        }
+        if (action === 'up') {
+          if (bioOverflows()) { zone = 'bio'; render(); }
+          return true;
+        }
         return false;
       }
       if (zone === 'bio') {
         if (action === 'enter') { showFullBio(true); return true; }
-        if (action === 'down' && rows.length) { zone = 'rows'; render(); return true; }
-        if (action === 'up' && discoveryOn()) { zone = 'actions'; render(); return true; }
+        if (action === 'down') {
+          if (discoveryOn()) { zone = 'actions'; render(); return true; }
+          if (rows.length) { zone = 'rows'; render(); return true; }
+          return true;
+        }
         if (action === 'up' || action === 'left' || action === 'right') return true;
         return false;
       }
       const row = rows[rowIndex];
       if (!row) {
-        if (action === 'up' && bioOverflows()) { zone = 'bio'; render(); return true; }
-        if (action === 'up' && discoveryOn()) { zone = 'actions'; render(); return true; }
+        if (action === 'up') return goUpFromRows();
         return false;
       }
       switch (action) {

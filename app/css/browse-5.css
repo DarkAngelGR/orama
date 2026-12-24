@@ -88,6 +88,7 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 }
 .person-action-note {
   margin-top: 10px; color: var(--text-3); font: 600 var(--fs-micro)/28px var(--font);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .person-action-note:empty { display: none; }
 .person-rows { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }

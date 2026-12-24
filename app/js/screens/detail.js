@@ -39,6 +39,18 @@ import { libraryItem, openTitleMenu, holdHint } from '../ui/tilemenu.js';
 import * as lang from '../util/lang.js';
 import * as greek from '../plex/greek.js';
 
+export function collectionTitle(c) {
+  const title = (c && c.title) || 'Collection';
+  const movies = (c && c.movies) || [];
+  const total = c && c.total_count != null ? Number(c.total_count) : movies.length;
+  const owned = c && c.owned_count != null ? Number(c.owned_count)
+    : movies.filter(p => p && p.hasFile).length;
+  const complete = (c && c.complete === true) || (total > 0 && owned >= total);
+  if (complete) return title + ' · Complete';
+  if (total) return title + ' · ' + owned + ' of ' + total + ' on your server';
+  return title;
+}
+
 const PAGE_X = 80;       // --safe-x: the header column and every body row start here
 const BODY_TOP = 820;    // body zones start here (the episodes section peeks)
 const ZONE_TOP = 120;    // a focused body zone scrolls up to here
@@ -1199,18 +1211,6 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (d) return downloads.describe(d).split('  ·  ').slice(0, 2).join(' · ');
     if (p.inRadarr && p.monitored) return 'Wanted · on its way';
     return 'Not in your library';
-  }
-
-  function collectionTitle(c) {
-    const title = (c && c.title) || 'Collection';
-    const movies = (c && c.movies) || [];
-    const total = c && c.total_count != null ? Number(c.total_count) : movies.length;
-    const owned = c && c.owned_count != null ? Number(c.owned_count)
-      : movies.filter(p => p && p.hasFile).length;
-    const complete = (c && c.complete === true) || (total > 0 && owned >= total);
-    if (complete) return title + ' · Complete';
-    if (total) return title + ' · ' + owned + ' of ' + total + ' on your server';
-    return title;
   }
 
   async function renderCollection() {
