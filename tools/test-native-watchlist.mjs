@@ -365,6 +365,138 @@ test('nativeStatus 404 old-companion fallback does not send X-Emby-Token', async
   }
 });
 
+test('native follows stay trusted, send the Jellyfin token, and do not fall back after 403', async () => {
+  session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
+  watchlist.setManualUrl('127.0.0.1:8789');
+  watchlist.setPassword('');
+  watchlist.setShareJellyfin(false);
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), opts: opts || {} });
+    return new Response(JSON.stringify({ ok: true, items: [] }));
+  };
+  try {
+    await assert.rejects(() => watchlist.nativeFollows(), /Trust Orama Server/);
+    await assert.rejects(() => watchlist.nativeFollowPerson({ name: 'Ana Ferreira', person_id: 55 }), /Trust Orama Server/);
+    await assert.rejects(() => watchlist.nativeUnfollowPerson({ person_id: 55 }), /Trust Orama Server/);
+    assert.equal(calls.length, 0);
+    watchlist.setPassword('pw');
+    const listed = await watchlist.nativeFollows();
+    assert.deepEqual(listed, []);
+    assert.match(calls[0].url, /\/api\/tv\/watchlist\/follows$/);
+    assert.equal(calls[0].opts.headers['X-Emby-Token'], 'jf-secret');
+    await watchlist.nativeFollowPerson({ name: 'Ana Ferreira', person_id: 55, title: 'Local Film', year: 2018 });
+    assert.equal(calls[1].opts.method, 'POST');
+    assert.match(calls[1].url, /\/api\/tv\/watchlist\/follows$/);
+    assert.equal(calls[1].opts.headers['X-Emby-Token'], 'jf-secret');
+    const follow = JSON.parse(calls[1].opts.body);
+    assert.equal(follow.person_id, 55);
+    assert.equal(follow.name, 'Ana Ferreira');
+    assert.equal(follow.title, 'Local Film');
+    await watchlist.nativeUnfollowPerson({ person_id: 55 });
+    assert.equal(calls[2].opts.method, 'POST');
+    assert.match(calls[2].url, /\/api\/tv\/watchlist\/follows\/remove$/);
+    assert.equal(JSON.parse(calls[2].opts.body).person_id, 55);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/watchlist/follows')) {
+        return new Response(JSON.stringify({ error: 'This Jellyfin profile cannot follow people' }), { status: 403 });
+      }
+      return new Response(JSON.stringify({ items: [] }));
+    };
+    await assert.rejects(() => watchlist.nativeFollows(), e => e && e.status === 403);
+    await assert.rejects(() => watchlist.nativeFollowPerson({ name: 'Ana Ferreira' }), e => e && e.status === 403);
+    await assert.rejects(() => watchlist.nativeUnfollowPerson({ name: 'Ana Ferreira' }), e => e && e.status === 403);
+    assert.equal(calls.filter(c => c.url.includes('/watchlist/follows')).length, 6);
+    assert.equal(calls.some(c => /\/api\/tv\/person/.test(c.url) && !c.url.includes('/person/shared')), false);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/watchlist/follows')) {
+        return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ items: [] }));
+    };
+    await assert.rejects(() => watchlist.nativeFollows(), e => e && e.status === 404);
+    assert.equal(calls.filter(c => c.url.includes('/watchlist/follows')).length, 7);
+  } finally {
+    globalThis.fetch = saved;
+    watchlist.setManualUrl('');
+    watchlist.setPassword('');
+    watchlist.setShareJellyfin(false);
+    session.server = null;
+  }
+});
+
+test('sharedCredits formats the query and treats 404 as a missing companion route', async () => {
+  session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
+  watchlist.setManualUrl('127.0.0.1:8789');
+  watchlist.setPassword('pw');
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({
+      ok: true,
+      people: [{ name: 'Ana Ferreira', tmdb: 55 }, { name: 'Luis Ortega', tmdb: 66 }],
+      shared: [{ kind: 'movie', title: 'Together', tmdb: 90, year: 2020 }],
+    }));
+  };
+  try {
+    const data = await watchlist.sharedCredits(
+      { tmdb: 55, q: 'Ana Ferreira', title: 'Local Film', year: 2018 },
+      { name: 'Luis Ortega', title: 'Other Film', year: 2019 },
+    );
+    assert.equal(data.shared[0].title, 'Together');
+    assert.match(calls[0], /\/api\/tv\/person\/shared\?/);
+    assert.match(calls[0], /tmdb_a=55/);
+    assert.match(calls[0], /q_a=Ana%20Ferreira/);
+    assert.match(calls[0], /title_a=Local%20Film/);
+    assert.match(calls[0], /year_a=2018/);
+    assert.match(calls[0], /q_b=Luis%20Ortega/);
+    assert.match(calls[0], /title_b=Other%20Film/);
+    assert.match(calls[0], /year_b=2019/);
+    assert.equal(calls[0].includes('X-Emby-Token'), false);
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    };
+    assert.equal(await watchlist.sharedCredits({ q: 'Ana' }, { q: 'Luis' }), null);
+  } finally {
+    globalThis.fetch = saved;
+    watchlist.setManualUrl('');
+    watchlist.setPassword('');
+    session.server = null;
+  }
+});
+
+test('upcoming can ask for the expanded calendar and still loads the default episode list', async () => {
+  session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
+  watchlist.setManualUrl('127.0.0.1:8789');
+  watchlist.setPassword('pw');
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ items: [{ kind: 'movie', title: 'Dune', tmdb: 841, release_type: 'digital' }] }));
+  };
+  try {
+    const all = await watchlist.upcoming(14, { includeAll: true });
+    assert.equal(all.items[0].title, 'Dune');
+    assert.match(calls[0], /\/api\/tv\/upcoming\?days=14&include=all$/);
+    await watchlist.upcoming(7);
+    assert.match(calls[1], /\/api\/tv\/upcoming\?days=7$/);
+    assert.equal(calls[1].includes('include=all'), false);
+    globalThis.fetch = async () => new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    assert.equal(await watchlist.upcoming(14, { includeAll: true }), null);
+  } finally {
+    globalThis.fetch = saved;
+    watchlist.setManualUrl('');
+    watchlist.setPassword('');
+    session.server = null;
+  }
+});
+
 test('searchAgain is blocked when the Jellyfin profile is forbidden', async () => {
   session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada',
     findPlayable: async () => ({ status: 'missing' }) };

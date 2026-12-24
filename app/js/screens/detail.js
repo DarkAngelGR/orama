@@ -1201,6 +1201,18 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return 'Not in your library';
   }
 
+  function collectionTitle(c) {
+    const title = (c && c.title) || 'Collection';
+    const movies = (c && c.movies) || [];
+    const total = c && c.total_count != null ? Number(c.total_count) : movies.length;
+    const owned = c && c.owned_count != null ? Number(c.owned_count)
+      : movies.filter(p => p && p.hasFile).length;
+    const complete = (c && c.complete === true) || (total > 0 && owned >= total);
+    if (complete) return title + ' · Complete';
+    if (total) return title + ' · ' + owned + ' of ' + total + ' on your server';
+    return title;
+  }
+
   async function renderCollection() {
     if (item.type !== 'movie' || !watchlist.baseUrl()) return;
     const tmdb = tmdbOf(item);
@@ -1239,14 +1251,16 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (!it.lookup) { openItem(it); return; }
       openCatalogLookup(it.lookup);
     };
+    const rowTitle = collectionTitle(c);
     if (!coll) {
-      const row = new Row({ title: c.title || 'Collection', kind: 'poster', caption: true, inset: PAGE_X, items, onSelect });
+      const row = new Row({ title: rowTitle, kind: 'poster', caption: true, inset: PAGE_X, items, onSelect });
       collWrap.appendChild(row.el);
       collWrap.style.height = row.height + 'px';
       coll = { row, items };
       placeZones();
     } else {
       coll.items = items;
+      coll.row.setTitle(rowTitle);
       coll.row.setItems(items, coll.row.current() && coll.row.current().ratingKey);
     }
   }

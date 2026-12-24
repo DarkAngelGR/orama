@@ -80,6 +80,16 @@ html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 }
 .person-bio-hint:empty, .person-bio-hint.hidden { display: none; }
 .person-sub { margin-top: 12px; color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
+.person-actions { margin-top: 16px; }
+.person-actions.hidden, .person-action-note.hidden { display: none; }
+.person-actions .btn {
+  height: 56px; padding: 0 24px; border-radius: 28px; margin-right: 16px;
+  font: 700 24px/1 var(--font);
+}
+.person-action-note {
+  margin-top: 10px; color: var(--text-3); font: 600 var(--fs-micro)/28px var(--font);
+}
+.person-action-note:empty { display: none; }
 .person-rows { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; }
 .person-bio-full {
   position: absolute; left: 0; right: 0; top: 0; bottom: 0;

@@ -131,7 +131,7 @@ export function HomeScreen() {
   let waitingReady = [];   // left the queue, not in the library yet
   let readyItems = [];     // library items to pin at the front of Recently Added
   const readyTold = new Set();
-  let upItems = [];        // episodes airing soon (Sonarr's calendar), as tiles
+  let upItems = [];        // episodes and movies coming up, as tiles
   let upLoadedAt = 0;
   let upcomingGen = 0;
   let togetherItems = [];  // Watch Together sessions you're invited to, at the top
@@ -498,6 +498,16 @@ export function HomeScreen() {
   }
 
   function upcomingTile(u) {
+    if (u && u.kind === 'movie') {
+      const kindLabel = u.release_type === 'digital' ? 'Digital'
+        : u.release_type === 'cinemas' ? 'Cinemas'
+        : u.release_type === 'followed' ? 'Followed' : 'Release';
+      return {
+        ratingKey: 'up-m-' + (u.tmdb || u.title) + '-' + (u.air || ''),
+        type: 'movie', title: u.title, year: u.year, thumb: u.poster || '', art: u.fanart || '',
+        note: kindLabel + ' · ' + airLabel(u.air), upcoming: u,
+      };
+    }
     const se = 'S' + String(u.season).padStart(2, '0') + 'E' + String(u.episode).padStart(2, '0');
     return {
       ratingKey: 'up-' + (u.tvdb || u.show) + '-' + u.season + '-' + u.episode,
@@ -512,7 +522,7 @@ export function HomeScreen() {
     const gen = ++upcomingGen;
     upLoadedAt = Date.now();
     try {
-      const r = await watchlist.upcoming(7);
+      const r = await watchlist.upcoming(14, { includeAll: true });
       if (gen !== upcomingGen) return;
       upItems = r && r.items ? r.items.map(upcomingTile) : [];
       setHubs(composed());
@@ -533,7 +543,15 @@ export function HomeScreen() {
       else openCatalog(item.request.item);
       return;
     }
-    if (item.upcoming) { openCatalogLookup({ title: item.title, year: item.year, kind: 'show', id: item.upcoming.tvdb }); return; }
+    if (item.upcoming) {
+      const u = item.upcoming;
+      if (u.kind === 'movie') {
+        openCatalogLookup({ title: u.title, year: u.year, kind: 'movie', id: u.tmdb });
+        return;
+      }
+      openCatalogLookup({ title: item.title, year: item.year, kind: 'show', id: u.tvdb });
+      return;
+    }
     if (item.arr) { openCatalog(item); return; }
     if (item.syncplay) { joinSyncGroup(item.syncplay); return; }
     if (item.together) {
@@ -736,7 +754,7 @@ export function HomeScreen() {
     const item = row && row.current();
     if (!item) { setText(holdHint, ''); return; }
     const label = item.together || item.syncplay ? 'Join'
-      : item.upcoming ? 'Open show'
+      : item.upcoming ? (item.upcoming.kind === 'movie' ? 'Open movie' : 'Open show')
       : item.download ? 'Open download'
       : item.request && !item.request.state.playable ? 'Open request'
       : quickPlay(item) ? (item.viewOffset ? 'Resume' : 'Play') : 'Open page';

@@ -3,6 +3,7 @@
 import { h, setText, setTransform, toggleClass } from '../util/dom.js';
 import { useAmbience } from '../ui/backdrop.js';
 import { Row } from '../ui/row.js';
+import { Picker } from '../ui/picker.js';
 import { session, isJellyfin } from '../session.js';
 import { homeUsers } from '../plex/auth.js';
 import * as store from '../util/store.js';
@@ -11,8 +12,10 @@ import { openItem, playItem, openCatalog, openCatalogLookup } from '../nav.js';
 import { load as loadImage } from '../ui/images.js';
 import { mountCrumb, mountClock } from '../ui/rail.js';
 import { error } from '../util/log.js';
+import * as router from '../router.js';
 import * as discover from '../plex/discover.js';
 import * as watchlist from '../plex/watchlist.js';
+import { PromptScreen } from './prompt.js';
 
 const ROWS_MIN = 384;
 const ROWS_BIO = 520;
@@ -211,6 +214,7 @@ export function PersonScreen(person) {
   const ambience = useAmbience();
   const crumb = mountCrumb(el);
   const stopClock = mountClock(el);
+  const picker = new Picker(el);
   const head = h('div', 'person-head', el);
   const photo = h('div', 'person-photo', head);
   const img = h('img', 'tile-img', photo);
@@ -221,6 +225,12 @@ export function PersonScreen(person) {
   const bio = h('p', 'person-bio', text);
   const bioHint = h('div', 'person-bio-hint hidden', text);
   const sub = h('div', 'person-sub', text);
+  const actionsEl = h('div', 'person-actions hidden', text);
+  const followBtn = h('div', 'btn', actionsEl);
+  followBtn.textContent = 'Follow';
+  const compareBtn = h('div', 'btn', actionsEl);
+  compareBtn.textContent = 'Compare with…';
+  const actionNote = h('div', 'person-action-note hidden', text);
   const clip = h('div', 'person-rows', el);
   clip.style.top = ROWS_MIN + 'px';
   const track = h('div', 'rows-track', clip);
@@ -245,6 +255,15 @@ export function PersonScreen(person) {
   let extrasPending = false;
   let rowsPlaced = false;
   let rowsTop = ROWS_MIN;
+  let personTmdb = 0;
+  let followed = false;
+  let followBusy = false;
+  let followGen = 0;
+  let compareGen = 0;
+  let actionIndex = 0;
+  let followedPeople = [];
+  let sharedRow = null;
+  const actionButtons = [followBtn, compareBtn];
 
   setText(initials, String(person.title || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase());
   if (person.thumb && session.server) {
@@ -301,12 +320,17 @@ export function PersonScreen(person) {
     return false;
   }
 
+  function discoveryOn() {
+    return isJellyfin() && watchlist.jellyfinTrusted() && !kidsOn();
+  }
+
   function headerTall() {
-    return String(person.title || '').length > 28 || !!facts.textContent || !!bioText || extrasPending;
+    return String(person.title || '').length > 28 || !!facts.textContent || !!bioText || extrasPending || discoveryOn();
   }
 
   function layout() {
-    const want = headerTall() ? ROWS_BIO : ROWS_MIN;
+    let want = headerTall() ? ROWS_BIO : ROWS_MIN;
+    if (discoveryOn()) want += 80;
     // Once rows are up only grow, so they never shift for nothing or get covered.
     if (!rowsPlaced || want > rowsTop) rowsTop = want;
     clip.style.top = rowsTop + 'px';
@@ -314,6 +338,15 @@ export function PersonScreen(person) {
     toggleClass(bioHint, 'hidden', !showHint);
     setText(bioHint, showHint ? 'Press OK for the full biography' : '');
     toggleClass(bio, 'more', bioOverflows());
+  }
+
+  function paintActions() {
+    const on = discoveryOn();
+    toggleClass(actionsEl, 'hidden', !on);
+    toggleClass(actionNote, 'hidden', !on);
+    setText(followBtn, followed ? 'Following' : 'Follow');
+    actionButtons.forEach((btn, i) => toggleClass(btn, 'focus', on && zone === 'actions' && i === actionIndex));
+    if (!on && zone === 'actions') zone = rows.length ? 'rows' : (bioOverflows() ? 'bio' : 'rows');
   }
 
   function render() {
@@ -326,7 +359,19 @@ export function PersonScreen(person) {
     });
     setTransform(track, 'translateY(' + (-(rows[rowIndex] ? rows[rowIndex].top : 0)) + 'px)');
     toggleClass(bio, 'focus', zone === 'bio' && !bioOpen);
+    paintActions();
     layout();
+  }
+
+  function goDownFromHeader() {
+    if (bioOverflows()) { zone = 'bio'; render(); return; }
+    if (rows.length) { zone = 'rows'; render(); }
+  }
+
+  function goUpFromRows() {
+    if (bioOverflows()) { zone = 'bio'; render(); return true; }
+    if (discoveryOn()) { zone = 'actions'; render(); return true; }
+    return true;
   }
 
   function showFullBio(on) {
@@ -480,6 +525,7 @@ export function PersonScreen(person) {
                 applyFacts(rec);
               }
               tmdb = rec.ProviderIds && rec.ProviderIds.Tmdb ? Number(rec.ProviderIds.Tmdb) : 0;
+              if (tmdb) personTmdb = tmdb;
             }
           } catch (e) { /* Jellyfin person record is optional */ }
         }
@@ -492,6 +538,7 @@ export function PersonScreen(person) {
         if (!alive || !info) return;
         if (info.biography) applyBio(info.biography);
         applyFacts({ birthday: info.birthday, deathday: info.deathday, birthplace: info.birthplace });
+        if (info.tmdb) personTmdb = Number(info.tmdb) || personTmdb;
         credits = (info.credits || []).map(c => {
           const item = watchlist.toCatalog(c);
           item.popularity = c.popularity || 0;
@@ -535,6 +582,214 @@ export function PersonScreen(person) {
     }
   }
 
+  function sameFollow(entry) {
+    if (!entry) return false;
+    if (personTmdb && Number(entry.person_id) === Number(personTmdb)) return true;
+    return String(entry.name || '').toLowerCase() === String(person.title || '').toLowerCase();
+  }
+
+  function followPayload() {
+    const hint = ownedHint();
+    const body = { name: person.title, thumb: person.thumb || '' };
+    if (personTmdb) body.person_id = personTmdb;
+    if (hint.title) body.title = hint.title;
+    if (hint.year) body.year = hint.year;
+    return body;
+  }
+
+  function stillHere(server, gen) {
+    return alive && session.server === server && !kidsOn() && gen === followGen;
+  }
+
+  async function loadFollows() {
+    if (!discoveryOn()) { paintActions(); return; }
+    const server = session.server;
+    const gen = ++followGen;
+    try {
+      const items = await watchlist.nativeFollows();
+      if (!stillHere(server, gen)) return;
+      followedPeople = items || [];
+      followed = followedPeople.some(sameFollow);
+      setText(actionNote, '');
+      paintActions();
+    } catch (e) {
+      if (!stillHere(server, gen)) return;
+      // Older companions 404, and a down server is status 0: leave Follow available.
+      if (e && (e.status === 404 || e.status === 0)) {
+        followedPeople = [];
+        followed = false;
+        paintActions();
+        return;
+      }
+      error('person follows failed', e);
+      setText(actionNote, e.message || 'Couldn\'t load followed people');
+      paintActions();
+    }
+  }
+
+  async function toggleFollow() {
+    if (!discoveryOn() || followBusy || kidsOn()) return;
+    const server = session.server;
+    const gen = ++followGen;
+    followBusy = true;
+    setText(actionNote, '');
+    paintActions();
+    try {
+      if (followed) await watchlist.nativeUnfollowPerson(followPayload());
+      else await watchlist.nativeFollowPerson(followPayload());
+      if (!stillHere(server, gen)) return;
+      followed = !followed;
+      if (followed) {
+        if (!followedPeople.some(sameFollow)) followedPeople = followedPeople.concat([followPayload()]);
+      } else {
+        followedPeople = followedPeople.filter(p => !sameFollow(p));
+      }
+    } catch (e) {
+      error('person follow failed', e);
+      if (stillHere(server, gen)) setText(actionNote, e.message || 'Couldn\'t update follow');
+    } finally {
+      followBusy = false;
+      if (alive) paintActions();
+    }
+  }
+
+  function ownedMatch(item) {
+    for (let i = 0; i < ownedItems.length; i++) {
+      if (isOwned(item, ownedIndex([ownedItems[i]]))) return ownedItems[i];
+    }
+    return null;
+  }
+
+  function creditItem(c) {
+    if (!c) return null;
+    if (c.arr || (c.catalog && c.ratingKey)) return c;
+    const item = watchlist.toCatalog({
+      kind: c.kind || (c.type === 'show' ? 'show' : 'movie'),
+      title: c.title, year: c.year, overview: c.overview || c.summary || '',
+      poster: c.poster || c.thumb || '', fanart: c.fanart || c.art || '',
+      tmdb: c.tmdb || 0, tvdb: c.tvdb || 0, imdb: c.imdb || '',
+      genres: c.genres || [], rating: c.rating || c.audienceRating || 0,
+      certification: c.certification || c.contentRating || '',
+      status: c.status || 'none',
+    });
+    item.popularity = c.popularity || 0;
+    return item;
+  }
+
+  function openShared(item) {
+    if (!item) return;
+    const owned = ownedMatch(item);
+    if (owned) { openItem(owned); return; }
+    openAlso(item);
+  }
+
+  function placeSharedRow(row) {
+    if (sharedRow) {
+      sharedRow.el.remove();
+      rows = rows.filter(r => r !== sharedRow);
+    }
+    sharedRow = row;
+    const alsoAt = rows.findIndex(r => r.extras);
+    if (alsoAt >= 0) {
+      track.insertBefore(row.el, rows[alsoAt].el);
+      rows.splice(alsoAt, 0, row);
+    } else {
+      track.appendChild(row.el);
+      rows.push(row);
+    }
+    if (rowIndex >= rows.length) rowIndex = Math.max(0, rows.length - 1);
+    zone = 'rows';
+    rowIndex = rows.indexOf(row);
+    if (rowIndex < 0) rowIndex = 0;
+    render();
+  }
+
+  function renderShared(name, credits) {
+    const items = (credits || []).map(creditItem).filter(Boolean);
+    if (!items.length) {
+      setText(actionNote, 'No shared titles with ' + name);
+      return;
+    }
+    const row = new Row({
+      title: 'With ' + name, kind: 'poster', caption: true, items,
+      onSelect: item => openShared(item),
+    });
+    row.shared = true;
+    placeSharedRow(row);
+  }
+
+  async function compareWith(other) {
+    if (!discoveryOn() || kidsOn()) return;
+    const server = session.server;
+    const gen = ++compareGen;
+    const second = typeof other === 'string' ? { q: other, name: other } : (other || {});
+    const name = second.name || second.q || second.title || 'them';
+    setText(actionNote, 'Looking up shared titles…');
+    const hint = ownedHint();
+    try {
+      const data = await watchlist.sharedCredits(
+        { tmdb: personTmdb, q: person.title, title: hint.title, year: hint.year },
+        { tmdb: second.person_id || second.tmdb, q: second.name || second.q, title: second.title, year: second.year },
+      );
+      if (!alive || gen !== compareGen || session.server !== server || kidsOn()) return;
+      if (!data) {
+        setText(actionNote, 'Orama Server is out of date: update it on the server');
+        return;
+      }
+      const label = (data.people && data.people[1] && data.people[1].name) || name;
+      setText(actionNote, '');
+      renderShared(label, data.shared || data.items || []);
+    } catch (e) {
+      error('person shared credits failed', e);
+      if (alive && gen === compareGen && session.server === server && !kidsOn()) {
+        setText(actionNote, e.message || 'Couldn\'t compare filmographies');
+      }
+    }
+  }
+
+  function promptCompareName() {
+    router.push(PromptScreen({
+      title: 'Compare with…',
+      hint: 'Another actor or director',
+      placeholder: 'Name',
+      confirmHint: 'OK to compare',
+      onDone: value => { if (value) compareWith(value); },
+    }));
+  }
+
+  async function openCompare() {
+    if (!discoveryOn() || kidsOn()) return;
+    const server = session.server;
+    const gen = ++compareGen;
+    let items = followedPeople;
+    try {
+      items = await watchlist.nativeFollows();
+      if (!alive || gen !== compareGen || session.server !== server || kidsOn()) return;
+      followedPeople = items || [];
+    } catch (e) {
+      if (!alive || gen !== compareGen || session.server !== server || kidsOn()) return;
+      if (e && e.status === 403) {
+        setText(actionNote, e.message || 'Jellyfin watchlist authorization failed');
+        return;
+      }
+      if (!(e && (e.status === 404 || e.status === 0))) {
+        error('person follows failed', e);
+      }
+      items = followedPeople;
+    }
+    const others = (items || []).filter(p => p && !sameFollow(p) && (p.name || p.person_id));
+    if (others.length) {
+      const opts = others.map(p => ({ label: p.name || ('Person ' + p.person_id), value: p }));
+      opts.push({ label: 'Enter name…', value: 'enter-name' });
+      picker.open('Compare with…', opts, v => {
+        if (v === 'enter-name') promptCompareName();
+        else compareWith(v);
+      });
+      return;
+    }
+    promptCompareName();
+  }
+
   async function load() {
     const params = filterParams();
     if (!Object.keys(params).length) { setText(sub, 'No filmography for this person'); return; }
@@ -562,6 +817,10 @@ export function PersonScreen(person) {
         track.appendChild(row.el);
         return row;
       });
+      if (sharedRow) {
+        track.appendChild(sharedRow.el);
+        rows.push(sharedRow);
+      }
       rowsPlaced = true;
       render();
       loadAlso(ownedIndex(ownedItems));
@@ -572,7 +831,9 @@ export function PersonScreen(person) {
   }
 
   load();
+  loadFollows();
   layout();
+  paintActions();
 
   return {
     el,
@@ -580,6 +841,7 @@ export function PersonScreen(person) {
     crumb: person.title,
     onShow(screen) { ambience.restore(); crumbFrom = screen.from; crumb.set(bioOpen ? person.title : crumbFrom); },
     onKey(action) {
+      if (picker.isOpen) return picker.onKey(action);
       if (bioOpen) {
         if (action === 'back' || action === 'enter') { showFullBio(false); return true; }
         if (action === 'down' || action === 'right') {
@@ -592,15 +854,29 @@ export function PersonScreen(person) {
         }
         return true;
       }
+      if (zone === 'actions') {
+        if (action === 'left') { actionIndex = 0; render(); return true; }
+        if (action === 'right') { actionIndex = 1; render(); return true; }
+        if (action === 'enter') {
+          if (actionIndex === 0) toggleFollow();
+          else openCompare();
+          return true;
+        }
+        if (action === 'down') { goDownFromHeader(); return true; }
+        if (action === 'up') return true;
+        return false;
+      }
       if (zone === 'bio') {
         if (action === 'enter') { showFullBio(true); return true; }
         if (action === 'down' && rows.length) { zone = 'rows'; render(); return true; }
+        if (action === 'up' && discoveryOn()) { zone = 'actions'; render(); return true; }
         if (action === 'up' || action === 'left' || action === 'right') return true;
         return false;
       }
       const row = rows[rowIndex];
       if (!row) {
         if (action === 'up' && bioOverflows()) { zone = 'bio'; render(); return true; }
+        if (action === 'up' && discoveryOn()) { zone = 'actions'; render(); return true; }
         return false;
       }
       switch (action) {
@@ -608,13 +884,13 @@ export function PersonScreen(person) {
         case 'right': row.move(1); return true;
         case 'up':
           if (rowIndex > 0) { rowIndex--; render(); return true; }
-          if (bioOverflows()) { zone = 'bio'; render(); return true; }
-          return true;
+          return goUpFromRows();
         case 'down': if (rowIndex < rows.length - 1) { rowIndex++; render(); } return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause':
           if (row.current()) {
-            if (row.extras) openAlso(row.current());
+            if (row.shared) openShared(row.current());
+            else if (row.extras) openAlso(row.current());
             else playItem(row.current());
           }
           return true;

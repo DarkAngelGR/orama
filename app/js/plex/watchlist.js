@@ -192,9 +192,11 @@ export async function downloadSubtitle(token, index) {
 // Episodes airing in the next `days` days that aren't downloaded yet:
 // { items: [{ show, year, tvdb, imdb, season, episode, title, overview, air, poster, fanart }] },
 // or null when this watchlist-sync is too old to say.
-export async function upcoming(days = 7) {
+// `{ includeAll: true }` asks a 3.2 companion for movies and followed releases too;
+// older servers ignore the extra query and still return episodes.
+export async function upcoming(days = 7, { includeAll = false } = {}) {
   try {
-    return await call('/api/tv/upcoming?days=' + days, { timeout: 15000 });
+    return await call('/api/tv/upcoming?days=' + days + (includeAll ? '&include=all' : ''), { timeout: 15000 });
   } catch (e) {
     if (e.status === 404) return null;
     throw e;
@@ -252,6 +254,31 @@ export async function person({ tmdb, q, title, year } = {}) {
     return await call('/api/tv/person?' + parts.join('&'), { timeout: 15000 });
   } catch (e) {
     if (e.status === 404 || e.status === 409) return null;
+    throw e;
+  }
+}
+
+// Shared filmography for two people. `a`/`b`: { tmdb, q, name, title, year }.
+// null when this Orama Server is too old to compare credits.
+export async function sharedCredits(a, b) {
+  const left = a || {};
+  const right = b || {};
+  const parts = [];
+  function add(key, value) {
+    if (value !== undefined && value !== null && value !== '') parts.push(key + '=' + encodeURIComponent(value));
+  }
+  add('tmdb_a', left.tmdb);
+  add('q_a', left.q || left.name);
+  add('title_a', left.title);
+  add('year_a', left.year);
+  add('tmdb_b', right.tmdb);
+  add('q_b', right.q || right.name);
+  add('title_b', right.title);
+  add('year_b', right.year);
+  try {
+    return await call('/api/tv/person/shared?' + parts.join('&'), { timeout: 15000 });
+  } catch (e) {
+    if (e.status === 404) return null;
     throw e;
   }
 }
@@ -363,6 +390,39 @@ export async function nativeRequest(item) {
   const body = { kind: item.type === 'show' ? 'show' : 'movie' };
   if (body.kind === 'movie') body.tmdb = item.tmdb; else body.tvdb = item.tvdb;
   return nativeCall('/api/tv/watchlist/request', { method: 'POST', body, timeout: 60000 });
+}
+
+function followBody(person) {
+  const src = person || {};
+  const body = {};
+  const id = src.person_id || src.tmdb;
+  if (id) body.person_id = Number(id);
+  if (src.name) body.name = src.name;
+  else if (src.q) body.name = src.q;
+  if (src.thumb) body.thumb = src.thumb;
+  if (src.title && src.title !== body.name) body.title = src.title;
+  if (src.year != null && src.year !== '') body.year = src.year;
+  return body;
+}
+
+// Followed actors/directors for this Jellyfin profile. Native only:
+// 401/403/404 stay on this route and never fall back.
+export async function nativeFollows() {
+  const data = await nativeCall('/api/tv/watchlist/follows');
+  return data.items || [];
+}
+
+export async function nativeFollowPerson(person) {
+  return nativeCall('/api/tv/watchlist/follows', { method: 'POST', body: followBody(person) });
+}
+
+export async function nativeUnfollowPerson(person) {
+  const src = person || {};
+  const body = {};
+  const id = src.person_id || src.tmdb;
+  if (id) body.person_id = Number(id);
+  else if (src.name || src.q || src.title) body.name = src.name || src.q || src.title;
+  return nativeCall('/api/tv/watchlist/follows/remove', { method: 'POST', body });
 }
 
 // Companion capability probe: uses call() so a pre-3.0 server can 404 without
