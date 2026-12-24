@@ -167,8 +167,8 @@ export function fillTile(tile, item) {
   let p = progress(item);
   // Watched episode stills carry a full bar; the check moves into the subtitle.
   if (kind === 'episode' && item.type === 'episode' && item.viewCount && !item.viewOffset) p = 1;
-  show(tile.bar, p > 0.01);
-  if (p > 0.01) setTransform(tile.fill, 'scaleX(' + p.toFixed(3) + ')');
+  show(tile.bar, p >= 0.01);
+  if (p >= 0.01) setTransform(tile.fill, 'scaleX(' + p.toFixed(3) + ')');
 
   // Unwatched episode count on shows/seasons, check on watched items.
   let badge = '';
