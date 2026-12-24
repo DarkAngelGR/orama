@@ -5,18 +5,17 @@
   display: flex; align-items: flex-start; padding: 0 80px;
 }
 .topbar-shade {
-  position: absolute; z-index: 0; left: 0; top: 0; width: 1920px; height: 110px;
-  background: linear-gradient(rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  position: absolute; z-index: 0; left: 0; top: 0; width: 1920px; height: 140px;
+  background: linear-gradient(rgba(0, 0, 0, 0.82), rgba(0, 0, 0, 0.42) 62%, rgba(0, 0, 0, 0));
   pointer-events: none;
 }
 .rail-brand, .topbar-tabs, .topbar-cluster { z-index: 1; }
 .rail-brand {
-  position: relative; flex: none; margin: 32px 16px 0 0; height: 64px;
+  position: relative; flex: none; margin: 32px 28px 0 0; height: 56px;
   display: flex; align-items: center;
-  padding: 0 24px 0 18px;
-  border-radius: 32px;
-  background: var(--glass);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0;
+  background: none;
+  border: 0;
 }
 .rail-mark {
   position: relative; left: auto; top: auto; width: 36px; height: 36px; flex: none;
@@ -30,16 +29,15 @@
 }
 
 .topbar-tabs {
-  position: relative; flex: none; margin: 28px auto 0; height: 72px;
-  padding: 8px; white-space: nowrap;
-  border-radius: 36px;
-  background: var(--glass);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  position: relative; flex: none; margin: 28px auto 0; height: 64px;
+  padding: 0; white-space: nowrap;
+  background: none;
+  border: 0;
 }
 .topbar-tab {
   display: inline-flex; align-items: center; vertical-align: top; position: relative;
-  height: 54px; padding: 0 26px; margin-right: 6px;
-  border-radius: 27px;
+  height: 54px; padding: 0 18px; margin-right: 10px;
+  border-radius: 8px;
   font: 600 26px/54px var(--font); color: var(--text-2);
   white-space: nowrap;
 }
@@ -49,23 +47,27 @@
 }
 .topbar-tab-caret { margin-left: 6px; flex: none; }
 .topbar-tab .status-dot { margin-left: 10px; }
-.topbar-tab.cur { color: var(--text); background: rgba(255, 255, 255, 0.14); }
+.topbar-tab.cur { color: var(--text); background: none; }
+.topbar-tab.cur::after {
+  content: ''; position: absolute; left: 18px; right: 18px; bottom: 6px; height: 3px;
+  background: var(--gold);
+}
 .topbar-tab.focus {
   background: var(--focus); color: var(--on-focus);
   box-shadow: 0 0 0 4px var(--moat), 0 0 0 8px var(--focus);
 }
+.topbar-tab.cur.focus::after { background: var(--gold-deep); }
 
 .topbar-cluster {
-  position: relative; flex: 0 1 auto; min-width: 0; margin: 32px 0 0 16px; height: 64px;
+  position: relative; flex: 0 1 auto; min-width: 0; margin: 32px 0 0 28px; height: 56px;
   display: flex; align-items: center; white-space: nowrap;
-  padding: 0 20px 0 10px;
-  border-radius: 32px;
-  background: var(--glass);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 0;
+  background: none;
+  border: 0;
 }
 .topbar-status {
-  display: inline-flex; align-items: center; height: 44px; padding: 0 16px; margin-right: 12px;
-  border-radius: 22px; background: rgba(255, 255, 255, 0.08);
+  display: inline-flex; align-items: center; height: 44px; padding: 0; margin-right: 20px;
+  background: none;
   font: 600 var(--fs-label)/44px var(--font); color: var(--text-2);
   max-width: 260px; flex: 0 6 auto; min-width: 0; overflow: hidden;
 }
@@ -77,8 +79,8 @@
 }
 
 .topbar-profile {
-  display: inline-flex; flex: 0 1 auto; align-items: center; height: 48px; padding: 4px 16px 4px 4px;
-  margin-right: 16px; border-radius: 24px; background: transparent;
+  display: inline-flex; flex: 0 1 auto; align-items: center; height: 48px; padding: 4px 12px 4px 4px;
+  margin-right: 20px; border-radius: 8px; background: transparent;
   font: 600 var(--fs-label)/40px var(--font); color: var(--text);
 }
 .topbar-av {

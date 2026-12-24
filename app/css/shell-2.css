@@ -18,7 +18,8 @@
 .picker-open .pill.focus { background: none; color: var(--text-3); box-shadow: none; }
 .picker-open .pill.current.focus { color: var(--text); box-shadow: inset 0 -4px 0 var(--gold); }
 .picker-open .topbar-tab.focus { background: none; color: var(--text-2); box-shadow: none; }
-.picker-open .topbar-tab.cur.focus { color: var(--text); background: rgba(255, 255, 255, 0.14); }
+.picker-open .topbar-tab.cur.focus { color: var(--text); background: none; }
+.picker-open .topbar-tab.cur.focus::after { background: var(--gold); }
 .picker-open .topbar-profile.focus { background: transparent; color: var(--text); box-shadow: none; }
 .picker-open .topbar-profile.focus .topbar-av { background: linear-gradient(135deg, #F5C451, #D99B26); color: var(--gold-ink); }
 .picker-open .topbar-profile.focus .topbar-kids { background: var(--surface-2); color: var(--text); }

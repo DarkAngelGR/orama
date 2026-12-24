@@ -32,6 +32,17 @@
   bottom: 0; width: 1280px; height: 280px;
   background: linear-gradient(transparent, var(--bg));
 }
+/* Home: full-bleed art. Bounded scrims keep type at 4.5:1 over white artwork. */
+.home .hero-art.aperture {
+  left: 0; top: 0; width: 1920px; height: 1080px; contain: strict;
+}
+.home .aperture .hero-fade {
+  background:
+    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.90) 26%, rgba(0, 0, 0, 0.78) 48%, rgba(0, 0, 0, 0.28) 70%, rgba(0, 0, 0, 0.06) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.28) 14%, rgba(0, 0, 0, 0.10) 36%, rgba(0, 0, 0, 0.72) 62%, #000000 82%);
+}
+.home .aperture .hero-fade::before,
+.home .aperture .hero-fade::after { content: none; }
 html.no-motion .hero-img, html.no-motion .amb-layer { transition: none; }
 
 .tile-person .tile-frame { border-radius: 50%; }
