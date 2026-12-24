@@ -250,10 +250,11 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         return;
       }
       if (watchlist.jellyfinTrusted() && subject) {
-        let showTvdb = guidOf(item, 'tvdb') || item.tvdb || subject.grandparentTvdb;
-        let showGuid = item.Guid;
-        // A standalone episode page has no parent show on `item`, so TVDB/Guid
-        // must come from the grandparent when the episode itself has neither.
+        // Only a show page's `item` carries the series TVDB/Guid. A standalone
+        // episode has its own episode tvdb:// in Guid, so skip those and fall
+        // through to grandparentTvdb or the parent series metadata.
+        let showTvdb = (item.type === 'show' ? (guidOf(item, 'tvdb') || item.tvdb) : 0) || subject.grandparentTvdb;
+        let showGuid = item.type === 'show' ? item.Guid : undefined;
         if (subject.type === 'episode' && !showTvdb && subject.grandparentRatingKey && session.server.metadata) {
           const parent = await session.server.metadata(subject.grandparentRatingKey);
           if (!greekStillCurrent(gen, who)) return;
@@ -1306,6 +1307,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         // The old season's episodes must not sit under the new season's name.
         epItems = [];
         if (episodes) { episodes.setEpisodes([], 0); episodes.setLabel(seasonLabel(season, 0)); }
+        greekGen++;
         paintGreek([]);   // a failed season load must not keep the previous season's Greek status
         renderButtons();   // Play must not keep the previous season's episode
         renderFocus();   // focus leaves the emptied list
@@ -1344,7 +1346,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     episodes.setEpisodes(eps, index, top);
     episodes.setLabel(seasonLabel(season, eps.length));
     showEpisode(episodes.current());
-    if (!eps.length) paintGreek([]);
+    if (!eps.length) {
+      greekGen++;
+      paintGreek([]);
+    }
     if (enterEpisodes) {
       enterEpisodes = false;
       if (eps.length && zone === 'seasons') zone = 'episodes';
@@ -1466,7 +1471,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         else if (kept) seasonIndex = Math.max(0, Math.min(keepSeasonIndex, seasons.length - 1));
         else seasonIndex = pref >= 0 ? pref : Math.max(0, deckSeason);
         renderSeasons();
-        if (!seasons[seasonIndex]) paintGreek([]);
+        if (!seasons[seasonIndex]) {
+          greekGen++;
+          paintGreek([]);
+        }
         if (seasons[seasonIndex]) {
           const focus = fromPlayer
             ? (onTop || place >= 0 ? { key: fromPlayer.key, next: fromPlayer.finished } : null)
