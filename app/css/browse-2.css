@@ -71,6 +71,9 @@ html.no-motion .row-track > .ring, html.no-motion .grid-track > .ring { transiti
 .library .lib-controls .btn { display: block; margin: 0 0 0 12px; }
 .library .lib-controls .btn.hidden, .library .grid-retry.hidden { display: none; }
 .library .lib-filter { max-width: 350px; overflow: hidden; text-overflow: ellipsis; }
+.watchlist .lib-controls .btn { padding: 0 16px; margin: 0 0 0 8px; }
+.watchlist .lib-controls .btn.on { color: var(--gold); }
+.watchlist .lib-title { max-width: 280px; }
 .lib-focus {
   position: absolute; top: 184px; left: 80px; right: 80px; height: 36px;
   font: 600 var(--fs-label)/36px var(--font); color: var(--text-2);

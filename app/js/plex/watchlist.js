@@ -6,6 +6,7 @@
 import * as store from '../util/store.js';
 import { session } from '../session.js';
 import { mediaIds } from './availability.js';
+import { enabled as kidsOn } from '../util/kids.js';
 
 export const DEFAULT_PORT = 8789;
 
@@ -479,4 +480,49 @@ export function savedCatalog(row) {
   return toCatalog({
     kind: row.kind, title: row.title, year: row.year, tmdb: row.tmdb, tvdb: row.tvdb, status: 'none',
   });
+}
+
+function householdBlocked() {
+  if (kidsOn()) throw new WatchlistError('Household lists stay hidden while Kids mode is on', 403);
+}
+
+function householdQuery(parts) {
+  return parts.length ? '?' + parts.join('&') : '';
+}
+
+// Household routes are native-only. 401/403/404 stay on this path, Kids mode
+// never sends the Jellyfin token, and a pre-3.3 companion 404 is not retried.
+export async function nativeHouseholdProfiles() {
+  householdBlocked();
+  return nativeCall('/api/tv/household/profiles');
+}
+
+export async function nativeHouseholdShare(shared) {
+  householdBlocked();
+  return nativeCall('/api/tv/household/sharing', { method: 'POST', body: { shared: !!shared } });
+}
+
+export async function nativeHouseholdList(kind) {
+  householdBlocked();
+  const parts = [];
+  if (kind) parts.push('kind=' + encodeURIComponent(kind));
+  return nativeCall('/api/tv/household/list' + householdQuery(parts));
+}
+
+export async function nativeMovieNight(opts) {
+  householdBlocked();
+  const src = opts || {};
+  const parts = [];
+  if (src.profiles != null && src.profiles !== '') {
+    const list = Array.isArray(src.profiles) ? src.profiles : String(src.profiles).split(',');
+    const ids = list.map(p => {
+      if (p && typeof p === 'object') return p.profile || p.id || '';
+      return p == null ? '' : String(p);
+    }).filter(Boolean);
+    if (ids.length) parts.push('profiles=' + ids.map(encodeURIComponent).join(','));
+  }
+  if (src.kind) parts.push('kind=' + encodeURIComponent(src.kind));
+  if (src.playable === true || src.playable === 1 || src.playable === '1') parts.push('playable=1');
+  else if (src.playable === false || src.playable === 0 || src.playable === '0') parts.push('playable=0');
+  return nativeCall('/api/tv/household/movie-night' + householdQuery(parts));
 }

@@ -497,6 +497,100 @@ test('upcoming can ask for the expanded calendar and still loads the default epi
   }
 });
 
+test('household companion calls stay trusted, encode queries, and do not fall back', async () => {
+  session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
+  watchlist.setManualUrl('127.0.0.1:8789');
+  watchlist.setPassword('');
+  watchlist.setShareJellyfin(false);
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), opts: opts || {} });
+    return new Response(JSON.stringify({
+      ok: true, me: { profile: 'srv:ada', name: 'Ada', shared: false },
+      profiles: [], items: [], matches: [],
+    }));
+  };
+  try {
+    await assert.rejects(() => watchlist.nativeHouseholdProfiles(), /Trust Orama Server/);
+    await assert.rejects(() => watchlist.nativeHouseholdShare(true), /Trust Orama Server/);
+    await assert.rejects(() => watchlist.nativeHouseholdList('movie'), /Trust Orama Server/);
+    await assert.rejects(() => watchlist.nativeMovieNight({ kind: 'movie' }), /Trust Orama Server/);
+    assert.equal(calls.length, 0);
+    watchlist.setPassword('pw');
+    const profiles = await watchlist.nativeHouseholdProfiles();
+    assert.equal(profiles.me.name, 'Ada');
+    assert.match(calls[0].url, /\/api\/tv\/household\/profiles$/);
+    assert.equal(calls[0].opts.headers['X-Emby-Token'], 'jf-secret');
+    await watchlist.nativeHouseholdShare(true);
+    assert.equal(calls[1].opts.method, 'POST');
+    assert.match(calls[1].url, /\/api\/tv\/household\/sharing$/);
+    assert.deepEqual(JSON.parse(calls[1].opts.body), { shared: true });
+    await watchlist.nativeHouseholdShare(0);
+    assert.deepEqual(JSON.parse(calls[2].opts.body), { shared: false });
+    await watchlist.nativeHouseholdList();
+    assert.match(calls[3].url, /\/api\/tv\/household\/list$/);
+    await watchlist.nativeHouseholdList('show');
+    assert.match(calls[4].url, /\/api\/tv\/household\/list\?kind=show$/);
+    await watchlist.nativeMovieNight();
+    assert.match(calls[5].url, /\/api\/tv\/household\/movie-night$/);
+    await watchlist.nativeMovieNight({
+      profiles: ['srv:ada', 'srv:maria id'],
+      kind: 'movie',
+      playable: true,
+    });
+    assert.match(calls[6].url, /\/api\/tv\/household\/movie-night\?/);
+    assert.match(calls[6].url, /profiles=srv%3Aada,srv%3Amaria%20id/);
+    assert.match(calls[6].url, /kind=movie/);
+    assert.match(calls[6].url, /playable=1/);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/household/')) {
+        return new Response(JSON.stringify({ error: 'This Jellyfin profile cannot use household lists' }), { status: 403 });
+      }
+      return new Response(JSON.stringify({ items: [] }));
+    };
+    await assert.rejects(() => watchlist.nativeHouseholdProfiles(), e => e && e.status === 403);
+    await assert.rejects(() => watchlist.nativeHouseholdShare(true), e => e && e.status === 403);
+    await assert.rejects(() => watchlist.nativeHouseholdList('all'), e => e && e.status === 403);
+    await assert.rejects(() => watchlist.nativeMovieNight({ playable: 1 }), e => e && e.status === 403);
+    assert.equal(calls.filter(c => c.url.includes('/household/')).length, 11);
+    assert.equal(calls.some(c => /\/api\/tv\/watchlist$/.test(c.url) && c.opts && c.opts.method === 'POST'), false);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/household/')) {
+        return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ items: [] }));
+    };
+    await assert.rejects(() => watchlist.nativeHouseholdProfiles(), e => e && e.status === 404);
+    await assert.rejects(() => watchlist.nativeMovieNight({ kind: 'all', playable: 0 }), e => e && e.status === 404);
+    assert.equal(calls.filter(c => c.url.includes('/household/')).length, 13);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/household/')) {
+        return new Response(JSON.stringify({ error: 'Jellyfin session required' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ items: [] }));
+    };
+    await assert.rejects(() => watchlist.nativeHouseholdList(), e => e && e.status === 401);
+    const { set } = await import('../app/js/util/store.js');
+    set('kids', { on: true, level: 'pg', libraries: [] });
+    const beforeKids = calls.length;
+    await assert.rejects(() => watchlist.nativeHouseholdProfiles(), /Kids mode/);
+    await assert.rejects(() => watchlist.nativeHouseholdShare(true), /Kids mode/);
+    await assert.rejects(() => watchlist.nativeMovieNight(), /Kids mode/);
+    assert.equal(calls.length, beforeKids);
+    set('kids', undefined);
+  } finally {
+    globalThis.fetch = saved;
+    watchlist.setManualUrl('');
+    watchlist.setPassword('');
+    watchlist.setShareJellyfin(false);
+    session.server = null;
+  }
+});
+
 test('searchAgain is blocked when the Jellyfin profile is forbidden', async () => {
   session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada',
     findPlayable: async () => ({ status: 'missing' }) };
