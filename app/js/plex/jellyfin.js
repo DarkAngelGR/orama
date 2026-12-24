@@ -31,12 +31,15 @@ export async function jfRequest(base, path, { method = 'GET', token, params, bod
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
   const detach = linkAbort(ctrl, signal);
   const url = withQuery(base.replace(/\/+$/, '') + path, params);
-  const headers = { Accept: 'application/json', 'X-Emby-Authorization': authHeader(token) };
+  const auth = authHeader(token);
+  // Jellyfin 12.4 accepts Authorization: MediaBrowser. Older servers still read X-Emby-Authorization.
+  const headers = { Accept: 'application/json', Authorization: auth, 'X-Emby-Authorization': auth };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   try {
     const res = await fetch(url, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
+      redirect: 'error',
     });
     if (!res.ok) throw new HttpError(res.status, url);
     if (raw) return res;
@@ -477,6 +480,14 @@ export class JellyfinServer {
       else dirs.push({ title, size: 1 });
     });
     return dirs;
+  }
+
+  async mediaDetails(id) {
+    const r = await this.req('/Items', { timeout: 8000, params: {
+      UserId: this.userId, Ids: id, Fields: 'MediaSources,MediaStreams,ProviderIds', Limit: 1, EnableImages: false,
+    } });
+    const raw = ((r && r.Items) || []).find(it => it && String(it.Id) === String(id)) || ((r && r.Items) || [])[0];
+    return raw ? toPlex(raw) : null;
   }
 
   async metadata(id) {

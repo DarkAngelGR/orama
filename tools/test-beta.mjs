@@ -137,8 +137,10 @@ test('Beta has independent storage, migration, and media-server identity', async
   assert.equal(store.get('cwOpens'), 'play');
   assert.equal(storage.get('ss.cwOpens'), '"page"');
   globalThis.fetch = async (url, opts) => {
+    assert.match(opts.headers.Authorization, /MediaBrowser Client="Orama Beta"/);
     assert.match(opts.headers['X-Emby-Authorization'], /Client="Orama Beta"/);
-    assert.ok(opts.headers['X-Emby-Authorization'].includes('DeviceId="' + deviceId + '"'));
+    assert.ok(opts.headers.Authorization.includes('DeviceId="' + deviceId + '"'));
+    assert.equal(opts.redirect, 'error');
     return new Response('{}');
   };
   await jfRequest('http://jellyfin.test', '/System/Info/Public');

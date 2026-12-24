@@ -16,6 +16,7 @@ import { notice } from '../ui/notice.js';
 import { error } from '../util/log.js';
 import * as downloads from '../plex/downloads.js';
 import { watchStatus, orderByStatus } from '../util/pick.js';
+import { mediaKey } from '../plex/availability.js';
 
 function catalogGuid(item) {
   if (item.guid && String(item.guid).indexOf('plex://') === 0) return item.guid;
@@ -131,9 +132,58 @@ export function WatchlistScreen() {
     });
   }
 
+  function identity() {
+    const server = session.server;
+    return server ? [server.kind, server.id, server.userId, session.user && session.user.uuid].join(':') : '';
+  }
+
+  function savedRecord(row) {
+    const source = Object.assign({ catalog: true, arr: true, saved: true }, row);
+    return { key: mediaKey(source) || source.ratingKey, source, playable: null, queued: null, saved: true, canRemove: true };
+  }
+
+  function mergeJellyfin(saved, requested) {
+    const byKey = new Map();
+    (saved || []).forEach(row => { if (row && row.key) byKey.set(row.key, row); });
+    (requested || []).forEach(row => {
+      if (!row || !row.key) return;
+      const prev = byKey.get(row.key);
+      if (!prev) { byKey.set(row.key, row); return; }
+      byKey.set(row.key, Object.assign({}, prev, row, {
+        saved: true,
+        source: Object.assign({}, prev.source, row.source, { saved: true }),
+        canRemove: true,
+      }));
+    });
+    return Array.from(byKey.values());
+  }
+
   async function loadJellyfin() {
+    const who = identity();
+    const kids = kidsOn();
     const { currentRequests } = await import('../plex/requests.js');
-    return currentRequests().map(requestRecord);
+    const requested = currentRequests().map(requestRecord);
+    if (kids) return requested;
+    let saved = [];
+    try {
+      const watchlist = await import('../plex/watchlist.js');
+      if (watchlist.jellyfinTrusted()) {
+        const rows = await watchlist.nativeList();
+        if (who !== identity() || kidsOn()) return requested;
+        saved = (rows || []).map(row => savedRecord(watchlist.savedCatalog(row)));
+        await Promise.all(saved.map(async row => {
+          if (!session.server || !session.server.findPlayable) return;
+          const found = await session.server.findPlayable(row.source).catch(() => null);
+          if (found && found.status === 'ready') row.playable = found.item;
+        }));
+      }
+    } catch (e) {
+      // Authorization failures do not fall back to another request API.
+      // Old or offline companions still keep the local request list.
+      saved = [];
+    }
+    if (who !== identity()) return requested;
+    return mergeJellyfin(saved, requested);
   }
 
   async function load() {
@@ -159,9 +209,10 @@ export function WatchlistScreen() {
 
   function refreshRequests() {
     const gen = reqGen;
-    import('../plex/requests.js').then(m => {
-      if (!isJellyfin() || gen !== reqGen) return;
-      raw = m.currentRequests().map(requestRecord);
+    const who = identity();
+    loadJellyfin().then(list => {
+      if (!isJellyfin() || gen !== reqGen || who !== identity()) return;
+      raw = list;
       loaded = true;
       paint();
     }).catch(() => {});
@@ -181,7 +232,7 @@ export function WatchlistScreen() {
       notice('Kids mode is on. This is above the rating.');
       return;
     }
-    if (row.source && (row.source.catalog || row.source.arr)) { openCatalog(row.source); return; }
+    if (row.source && (row.source.catalog || row.source.arr || row.saved)) { openCatalog(row.source); return; }
     notice('Still waiting');
   }
 
@@ -195,7 +246,14 @@ export function WatchlistScreen() {
     try {
       if (isJellyfin()) {
         const { forgetRequest } = await import('../plex/requests.js');
-        if (!forgetRequest(row.source)) { notice('Couldn\'t remove that'); return; }
+        const watchlist = await import('../plex/watchlist.js');
+        let removed = false;
+        if (row.saved && watchlist.jellyfinTrusted()) {
+          await watchlist.nativeRemove(row.source);
+          removed = true;
+        }
+        if (forgetRequest(row.source)) removed = true;
+        if (!removed) { notice('Couldn\'t remove that'); return; }
         notice('Removed from your list');
         refreshRequests();
         return;

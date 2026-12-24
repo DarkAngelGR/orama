@@ -38,6 +38,25 @@ export function setPassword(pw) {
   store.set('wsPassword', pw || undefined);
 }
 
+export function shareJellyfin() {
+  return store.get('wsJellyfinShare') === true;
+}
+
+export function setShareJellyfin(on) {
+  store.set('wsJellyfinShare', on ? true : undefined);
+}
+
+function jellyfinServer() {
+  return session.server && session.server.kind === 'jellyfin' ? session.server : null;
+}
+
+// Native list calls share the current Jellyfin token only after a manual
+// companion address and either the companion password or an explicit opt-in.
+export function jellyfinTrusted() {
+  if (!jellyfinServer() || mode() === 'off' || !manualUrl()) return false;
+  return !!(password() || shareJellyfin());
+}
+
 // The LAN host Plex is reached at. plex.direct names encode the IP
 // ("192-168-1-10.<hash>.plex.direct"); relay/remote hosts don't count.
 export function plexLanHost() {
@@ -54,6 +73,8 @@ export function plexLanHost() {
 export function baseUrl() {
   const m = mode();
   if (m === 'off') return '';
+  // Jellyfin never auto-discovers a companion from the media server host.
+  if (jellyfinServer()) return manualUrl();
   if (m === 'manual') return manualUrl();
   const host = plexLanHost();
   return host ? 'http://' + host + ':' + DEFAULT_PORT : '';
@@ -80,6 +101,7 @@ async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
     res = await fetch(base + path, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
+      redirect: 'error',
       // Never let a password challenge open the TV's own login box.
       credentials: 'omit',
     });
@@ -268,4 +290,86 @@ export async function autoFetch(item, triggerId) {
 export async function autoFetchStatus(item, triggerId) {
   const query = '?tmdb=' + encodeURIComponent(item.tmdb) + '&triggerId=' + encodeURIComponent(triggerId);
   return call('/api/tv/auto-fetch' + query);
+}
+
+function jellyfinToken() {
+  const server = jellyfinServer();
+  return server && server.token ? server.token : '';
+}
+
+async function nativeCall(path, { method = 'GET', body, timeout = 8000 } = {}) {
+  if (!jellyfinTrusted()) throw new WatchlistError('Trust Orama Server in Settings › Downloads before using the Jellyfin watchlist', 0);
+  const token = jellyfinToken();
+  if (!token) throw new WatchlistError('Jellyfin session required', 401);
+  const base = baseUrl();
+  if (!base) throw new WatchlistError('Orama Server is off', 0);
+  const headers = { 'X-Emby-Token': token };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const pw = password();
+  if (pw) headers.Authorization = 'Basic ' + btoa('flexplex:' + pw);
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
+  let res;
+  try {
+    res = await fetch(base + path, {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      signal: ctrl ? ctrl.signal : undefined,
+      redirect: 'error',
+      credentials: 'omit',
+    });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new WatchlistError('Orama Server didn\'t answer in time', 0);
+    throw new WatchlistError('Can\'t reach Orama Server at ' + base.replace(/^https?:\/\//, ''), 0);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (res.status === 401 || res.status === 403) {
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* no body */ }
+    throw new WatchlistError(data.error || 'Jellyfin watchlist authorization failed', res.status);
+  }
+  if (res.status === 404) throw new WatchlistError('Orama Server is out of date: update it on the server', 404);
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* empty or not JSON */ }
+  if (!res.ok) throw new WatchlistError(data.error || ('Orama Server answered ' + res.status), res.status);
+  return data;
+}
+
+export async function nativeList() {
+  const data = await nativeCall('/api/tv/watchlist');
+  return data.items || [];
+}
+
+export async function nativeSave(item) {
+  const body = { kind: item.type === 'show' ? 'show' : 'movie', title: item.title || '', year: item.year };
+  if (body.kind === 'movie') body.tmdb = item.tmdb; else body.tvdb = item.tvdb;
+  return nativeCall('/api/tv/watchlist', { method: 'POST', body });
+}
+
+export async function nativeRemove(item) {
+  const body = { kind: item.type === 'show' ? 'show' : 'movie' };
+  if (body.kind === 'movie') body.tmdb = item.tmdb; else body.tvdb = item.tvdb;
+  return nativeCall('/api/tv/watchlist/remove', { method: 'POST', body });
+}
+
+export async function nativeRequest(item) {
+  const body = { kind: item.type === 'show' ? 'show' : 'movie' };
+  if (body.kind === 'movie') body.tmdb = item.tmdb; else body.tvdb = item.tvdb;
+  return nativeCall('/api/tv/watchlist/request', { method: 'POST', body, timeout: 60000 });
+}
+
+export async function nativeSubtitles(item, episode) {
+  const kind = episode ? 'episode' : item.type === 'show' ? 'show' : 'movie';
+  let q = 'kind=' + kind;
+  if (kind === 'movie') q += '&tmdb=' + encodeURIComponent(item.tmdb);
+  else q += '&tvdb=' + encodeURIComponent(item.tvdb || item.grandparentTvdb || '');
+  if (episode) q += '&season=' + encodeURIComponent(episode.parentIndex || episode.season) +
+    '&episode=' + encodeURIComponent(episode.index || episode.episode);
+  return nativeCall('/api/tv/watchlist/subtitles?' + q, { timeout: 15000 });
+}
+
+export function savedCatalog(row) {
+  return toCatalog({
+    kind: row.kind, title: row.title, year: row.year, tmdb: row.tmdb, tvdb: row.tvdb, status: 'none',
+  });
 }

@@ -4,7 +4,7 @@
 // Sonarr/Radarr (Jellyfin, through watchlist-sync): "Request" adds it there.
 import { h, setText, toggleClass, setTransform } from '../util/dom.js';
 import { TitleArt } from '../ui/title-art.js';
-import { session } from '../session.js';
+import { session, isJellyfin } from '../session.js';
 import { metaLine } from '../util/format.js';
 import * as icons from '../ui/icons.js';
 import * as discover from '../plex/discover.js';
@@ -45,6 +45,7 @@ export function CatalogScreen(initial) {
 
   let item = initial;
   let listed = null;          // on the Watchlist? null = unknown yet
+  let saved = false;          // native Jellyfin saved list
   let busy = false;
   let buttons = [];
   let buttonIndex = 0;
@@ -113,6 +114,9 @@ export function CatalogScreen(initial) {
       } else if (!locked && !playable) {
         add(icons.uncheck, 'Check again', load);
       }
+      if (!locked && isJellyfin()) {
+        add(saved ? icons.check : icons.download, saved ? 'Saved  ·  Remove' : 'Save', saved ? unsaveIt : saveIt, 'save');
+      }
     }
     else if (!locked && listed) add(icons.check, 'On your Watchlist  ·  Remove', remove);
     else if (!locked) add(icons.download, 'Add to Watchlist', addIt);
@@ -144,6 +148,43 @@ export function CatalogScreen(initial) {
     } catch (e) {
       error('watchlist add failed', e);
       if (alive) setText(note, 'Couldn\'t add it: ' + e.message);
+    } finally {
+      busy = false;
+      if (alive) renderButtons();
+    }
+  }
+
+  async function saveIt() {
+    if (busy || kidsOn()) return;
+    busy = true;
+    setText(note, '');
+    renderButtons();
+    try {
+      await watchlist.nativeSave(item);
+      if (!alive) return;
+      saved = true;
+      setText(note, 'Saved to your list. This does not request a download.');
+    } catch (e) {
+      error('save failed', e);
+      if (alive) setText(note, 'Couldn\'t save it: ' + e.message);
+    } finally {
+      busy = false;
+      if (alive) renderButtons();
+    }
+  }
+
+  async function unsaveIt() {
+    if (busy || kidsOn()) return;
+    busy = true;
+    renderButtons();
+    try {
+      await watchlist.nativeRemove(item);
+      if (!alive) return;
+      saved = false;
+      setText(note, 'Removed from your saved list.');
+    } catch (e) {
+      error('unsave failed', e);
+      if (alive) setText(note, 'Couldn\'t remove it: ' + e.message);
     } finally {
       busy = false;
       if (alive) renderButtons();
@@ -237,11 +278,18 @@ export function CatalogScreen(initial) {
       checking = true;
       checkFailed = false;
       showDownload();
-      const [result, capabilities] = await Promise.all([
+      const savedP = isJellyfin() && watchlist.jellyfinTrusted()
+        ? watchlist.nativeList().catch(e => { warn('saved list failed', e.message); return null; })
+        : Promise.resolve(null);
+      const [result, capabilities, savedItems] = await Promise.all([
         requests.inspectRequest(item, { fresh: true }).catch(e => { warn('availability failed', e.message); return null; }),
         watchlist.info().catch(() => null),
+        savedP,
       ]);
       if (!alive || gen !== loadGen) return;
+      if (savedItems) {
+        saved = savedItems.some(row => item.type === 'show' ? Number(row.tvdb) === Number(item.tvdb) : Number(row.tmdb) === Number(item.tmdb));
+      }
       checking = false;
       checkFailed = !result;
       if (!result) {

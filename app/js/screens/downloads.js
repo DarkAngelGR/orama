@@ -6,6 +6,7 @@ import { useAmbience } from '../ui/backdrop.js';
 import { mountCrumb } from '../ui/rail.js';
 import * as router from '../router.js';
 import * as watchlist from '../plex/watchlist.js';
+import { isJellyfin } from '../session.js';
 import { PromptScreen } from './prompt.js';
 
 export function DownloadsScreen() {
@@ -16,9 +17,11 @@ export function DownloadsScreen() {
   const clip = h('div', 'sub-clip', el);
   const list = h('div', 'settings-track', clip);
   const foot = h('div', 'sub-help', el);
-  foot.textContent = 'Titles you add to your Watchlist from search go to Sonarr/Radarr through '
-    + 'Orama Server. Orama asks it to sync right away. It\'s found automatically when it runs '
-    + 'on the same machine as your media server (port ' + watchlist.DEFAULT_PORT + ').';
+  foot.textContent = isJellyfin()
+    ? 'Set the Orama Server address yourself. Jellyfin sessions are shared only after that address and either the password or Share Jellyfin session.'
+    : 'Titles you add to your Watchlist from search go to Sonarr/Radarr through '
+      + 'Orama Server. Orama asks it to sync right away. It\'s found automatically when it runs '
+      + 'on the same machine as your media server (port ' + watchlist.DEFAULT_PORT + ').';
 
   let index = 0;
   let items = [];
@@ -38,7 +41,9 @@ export function DownloadsScreen() {
     const gen = ++generation;
     const base = watchlist.baseUrl();
     if (!base) {
-      status = watchlist.mode() === 'off' ? 'Off' : 'No local server address to try; set the address below';
+      status = watchlist.mode() === 'off' ? 'Off'
+        : isJellyfin() ? 'Set the Orama Server address below'
+        : 'No local server address to try; set the address below';
       build();
       return;
     }
@@ -61,11 +66,18 @@ export function DownloadsScreen() {
     list.innerHTML = '';
     items = [
       { label: 'Orama Server', value: status, run: check, action: 'Check again' },
-      { label: 'Connection', value: m === 'off' ? 'Off' : m === 'manual' ? 'Saved address' : 'Automatic',
-        run: () => { watchlist.setMode(m === 'off' ? (watchlist.manualUrl() ? 'manual' : 'auto') : 'off'); check(); } },
+      { label: 'Connection', value: m === 'off' ? 'Off' : (isJellyfin() || m === 'manual') ? 'Saved address' : 'Automatic',
+        run: () => { watchlist.setMode(m === 'off' ? (watchlist.manualUrl() || isJellyfin() ? 'manual' : 'auto') : 'off'); check(); } },
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
       { label: 'Password', value: watchlist.password() ? 'Set' : 'None', run: editPassword },
     ];
+    if (isJellyfin()) {
+      items.push({
+        label: 'Share Jellyfin session',
+        value: watchlist.shareJellyfin() ? 'On' : 'Off',
+        run: () => { watchlist.setShareJellyfin(!watchlist.shareJellyfin()); check(); },
+      });
+    }
     items.forEach(it => {
       const long = it.label === 'Orama Server' && (it.value + (it.action ? ' · ' + it.action : '')).length > 38;
       it.el = h('div', 'srow' + (long ? ' two-line' : ''), list);
@@ -87,7 +99,9 @@ export function DownloadsScreen() {
   function editAddress() {
     router.push(PromptScreen({
       title: 'Orama Server address',
-      hint: 'e.g. 192.168.1.10:' + watchlist.DEFAULT_PORT + '. Leave empty for automatic',
+      hint: isJellyfin()
+        ? 'e.g. 192.168.1.10:' + watchlist.DEFAULT_PORT + '. Required before sharing this Jellyfin session'
+        : 'e.g. 192.168.1.10:' + watchlist.DEFAULT_PORT + '. Leave empty for automatic',
       value: watchlist.manualUrl().replace(/^https?:\/\//, ''),
       placeholder: watchlist.plexLanHost() ? watchlist.plexLanHost() + ':' + watchlist.DEFAULT_PORT : '192.168.1.10:' + watchlist.DEFAULT_PORT,
       onDone: v => { watchlist.setManualUrl(v); check(); },

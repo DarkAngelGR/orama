@@ -19,6 +19,14 @@ export function key(code) {
   return LOOKUP[c] || c;
 }
 
+// Jellyfin 12.4 labels sidecar Greek as "Greek, Modern (1453-)" and embedded tracks as "ell".
+export function greek(code) {
+  const raw = String(code || '').trim().toLowerCase();
+  if (!raw) return false;
+  if (key(raw) === 'el') return true;
+  return raw.indexOf('greek') === 0 || raw.indexOf('ελλην') !== -1;
+}
+
 // ISO 639-2/T, which Jellyfin's remote subtitle search asks for.
 const ISO3 = {
   el: 'ell', en: 'eng', es: 'spa', fr: 'fra', de: 'deu', it: 'ita', pt: 'por', nl: 'nld',

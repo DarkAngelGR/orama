@@ -96,6 +96,21 @@ export function requestStatus(previous, availability, arrStatus, queue, unavaila
   return { status, unavailable, checking: !availability || availability.status === 'unknown' };
 }
 
+async function requestExplicit(item, user) {
+  if (session.server && session.server.kind === 'jellyfin') {
+    try {
+      return await watchlist.nativeRequest(item);
+    } catch (e) {
+      // Authorization failures stay closed. An older companion may still take
+      // the previous TV request route.
+      if (e && (e.status === 401 || e.status === 403)) throw e;
+      if (e && e.status === 404) return watchlist.requestTitle(item, user);
+      throw e;
+    }
+  }
+  return watchlist.requestTitle(item, user);
+}
+
 export function acquire(item, { search = false, triggerId = '', allowed = () => true } = {}) {
   const scope = activeScope();
   const key = mediaKey(item);
@@ -121,7 +136,7 @@ export function acquire(item, { search = false, triggerId = '', allowed = () => 
     try {
       result = triggerId ? await watchlist.autoFetch(item, triggerId)
         : search ? await watchlist.searchAgain(item)
-        : current.source.arrStatus === 'none' ? await watchlist.requestTitle(item, user) : { status: 'already-there' };
+        : current.source.arrStatus === 'none' ? await requestExplicit(item, user) : { status: 'already-there' };
     } catch (e) {
       if (!triggerId) throw e;
       if (!e.status || e.status >= 500) return { status: 'pending' };

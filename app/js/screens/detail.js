@@ -37,6 +37,7 @@ import { openSubtitleSearch, cancelSubtitleSearch } from '../ui/subsearch.js';
 import { newSubtitleStream, externalSubtitleKeys, subtitleDownloadUnconfirmed } from '../plex/subtitles.js';
 import { libraryItem, openTitleMenu, holdHint } from '../ui/tilemenu.js';
 import * as lang from '../util/lang.js';
+import * as greek from '../plex/greek.js';
 
 const PAGE_X = 80;       // --safe-x: the header column and every body row start here
 const BODY_TOP = 820;    // body zones start here (the episodes section peeks)
@@ -113,6 +114,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let opener = 'buttons';   // the header zone the body was entered from
   let alive = true;
   let viewGen = 0;   // reloads; a late reply must not paint the old page
+  let greekGen = 0;
+  let greekText = '';
   let epDone = 0;    // the epGen whose list is showing
   let epGen = 0;     // season changes; a late episode list must not replace the current season
   let shown = false;
@@ -193,6 +196,54 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       const s = h('span', cert ? 'cert' : p.score ? 'meta-bit score' : 'meta-bit', meta);
       s.textContent = p.text;
     });
+    if (greekText) {
+      const s = h('span', 'meta-bit', meta);
+      s.textContent = greekText;
+    }
+  }
+
+  function paintGreek(versions) {
+    greekText = versions && versions.length ? greek.summary(versions) : '';
+    paintMeta();
+  }
+
+  async function loadGreek(targetItem) {
+    if (!session.server || session.server.kind !== 'jellyfin' || kidsOn()) {
+      paintGreek([]);
+      return;
+    }
+    const gen = ++greekGen;
+    const who = session.server;
+    const subject = targetItem || item;
+    try {
+      let full = subject;
+      if (subject && (subject.type === 'movie' || subject.type === 'episode') && session.server.mediaDetails) {
+        if (!subject.Media || !subject.Media.length) {
+          const detailed = await session.server.mediaDetails(subject.ratingKey);
+          if (!alive || gen !== greekGen || who !== session.server) return;
+          if (detailed) full = detailed;
+        }
+      }
+      if (full && (full.type === 'movie' || full.type === 'episode') && full.Media && full.Media.length) {
+        if (!alive || gen !== greekGen) return;
+        paintGreek(greek.versionsFromItem(full));
+        return;
+      }
+      if (watchlist.jellyfinTrusted() && subject) {
+        const payload = await watchlist.nativeSubtitles(
+          subject.type === 'episode' ? { type: 'show', tvdb: subject.tvdb, title: subject.grandparentTitle } : subject,
+          subject.type === 'episode' ? subject : null,
+        );
+        if (!alive || gen !== greekGen || who !== session.server) return;
+        paintGreek(greek.versionsFromPayload(payload));
+        return;
+      }
+      if (!alive || gen !== greekGen) return;
+      paintGreek(greek.versionsFromItem(full || subject));
+    } catch (e) {
+      if (!alive || gen !== greekGen) return;
+      paintGreek([{ index: 1, label: 'Version 1', greek: 'unknown' }]);
+    }
   }
 
   function target() {
@@ -1143,6 +1194,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   function showEpisode(ep) {
     clearTimeout(epTimer);
     if (!ep) return;
+    loadGreek(ep);
     const season = seasons[seasonIndex];
     if (season) seasonEpisode.set(String(season.ratingKey || 'top'), ep.ratingKey);
     if (ep.summary || epFull.has(ep.ratingKey)) return;
@@ -1238,6 +1290,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     episodes.setEpisodes(eps, index, top);
     episodes.setLabel(seasonLabel(season, eps.length));
     showEpisode(episodes.current());
+    loadGreek(episodes.current());
     if (enterEpisodes) {
       enterEpisodes = false;
       if (eps.length && zone === 'seasons') zone = 'episodes';
@@ -1316,6 +1369,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       renderCard();
       fullCache.clear();
       renderHeader();
+      loadGreek(item.type === 'show' ? (episodes && episodes.current()) || item : item);
       renderCast();
       renderCollection();
       loadTrailer(gen);
