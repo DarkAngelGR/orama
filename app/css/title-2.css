@@ -13,21 +13,22 @@
 .ep-season {
   position: absolute; left: 0; top: 0; width: 100%; height: 72px;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 0 20px; border-radius: 28px; background: var(--glass); border: 1px solid var(--glass-border);
-  color: var(--text); font: 600 var(--fs-body)/36px var(--font);
+  padding: 0 20px; border-radius: 12px; background: none; border: 0;
+  color: rgba(245, 245, 247, 0.88); font: 600 var(--fs-body)/36px var(--font);
 }
 .ep-season-name, .ep-title, .ep-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ep-season-side { flex: none; margin-left: 12px; font: 600 var(--fs-label)/30px var(--font); color: var(--text-2); }
-.ep-season.cur {
-  background: rgba(245, 196, 81, 0.16);
+.ep-season-side { flex: none; margin-left: 12px; font: 600 var(--fs-label)/30px var(--font); color: rgba(245, 245, 247, 0.72); }
+.ep-season.cur { color: #FFFFFF; box-shadow: inset 3px 0 0 var(--gold); }
+.ep-season.cur .ep-season-side { color: var(--gold); }
+.detail:not(.picker-open) .ep-season.focus {
+  color: var(--on-focus); background: var(--focus); box-shadow: none;
 }
-.detail:not(.picker-open) .ep-season.focus { color: var(--on-focus); background: var(--focus); }
 .detail:not(.picker-open) .ep-season.focus .ep-season-side { color: var(--on-focus); }
 
 .ep-card {
   position: absolute; top: 0; left: 0; width: 100%; height: 176px; contain: strict;
   display: flex; align-items: center; padding: 7px;
-  border-radius: 28px; background: var(--glass); border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px; background: none; border: 0;
 }
 .ep-still {
   position: relative; width: 288px; height: 162px; overflow: hidden; flex: none;
@@ -41,7 +42,7 @@
 }
 .ep-text { flex: 1; min-width: 0; margin: 0 24px; }
 .ep-title { font: 700 var(--fs-h3)/40px var(--font); }
-.ep-meta, .ep-sum { color: var(--text-2); font: 600 var(--fs-label)/30px var(--font); }
+.ep-meta, .ep-sum { color: rgba(245, 245, 247, 0.78); font: 600 var(--fs-label)/30px var(--font); }
 .ep-meta, .ep-season-side { font-variant-numeric: tabular-nums; }
 .ep-sum {
   height: 60px; margin-top: 4px; display: -webkit-box; -webkit-box-orient: vertical;

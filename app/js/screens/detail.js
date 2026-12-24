@@ -187,9 +187,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     const ratings = scores(item);
     const plainRating = ratings.length ? scoresText(item) : '';
     parts.filter(p => p.text !== plainRating).concat(ratings.map(r => ({
-      text: r.label.replace('Rotten Tomatoes ', 'RT '), chip: true,
+      text: r.label.replace('Rotten Tomatoes ', 'RT '), chip: false, score: true,
     }))).forEach(p => {
-      const s = h('span', p.chip ? 'chip' : 'meta-bit', meta);
+      const cert = !!(p.chip && item.contentRating && p.text === item.contentRating);
+      const s = h('span', cert ? 'cert' : p.score ? 'meta-bit score' : 'meta-bit', meta);
       s.textContent = p.text;
     });
   }
