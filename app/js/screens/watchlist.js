@@ -58,13 +58,17 @@ export function householdDetail(item, hideRating) {
   return (base ? base + ' · ' : '') + 'Saved by ' + names.join(', ');
 }
 
+function nightReady(row, status) {
+  return status === 'ready' || !!(row && (row.playable || row.serverPlayable || row.ready_status === 'ready'));
+}
+
 export function movieNightNote(row, status) {
   const matched = profileNames(row && row.matched_profiles);
   const who = matched.length ? matched.join(', ')
     : (row && row.match_count >= 2 ? row.match_count + ' want' : '');
   const ready = (row && row.ready_detail)
-    || (status === 'ready' || (row && row.playable) ? 'Ready to play' : '');
-  return [who, ready].filter(Boolean).join(' · ') || (status === 'ready' ? 'Ready to play' : 'Saved');
+    || (nightReady(row, status) ? 'Ready to play' : '');
+  return [who, ready].filter(Boolean).join(' · ') || (nightReady(row, status) ? 'Ready to play' : 'Saved');
 }
 
 export function movieNightDetail(item, hideRating) {
@@ -74,7 +78,7 @@ export function movieNightDetail(item, hideRating) {
   const bits = [];
   if (matched.length) bits.push(matched.join(', '));
   if (row && row.ready_detail) bits.push(row.ready_detail);
-  else if (row && (row.playable || (item && item.status === 'ready'))) bits.push('Ready to play');
+  else if (nightReady(row, item && item.status)) bits.push('Ready to play');
   if (!bits.length) return base;
   return (base ? base + ' · ' : '') + bits.join(' · ');
 }
@@ -192,6 +196,26 @@ export function WatchlistScreen() {
     paintHouseholdControls();
   }
 
+  function householdCached() {
+    return view !== 'mine'
+      || (raw || []).some(r => r && (r.household || r.night))
+      || (items || []).some(it => it && it.wl && (it.wl.household || it.wl.night));
+  }
+
+  // Kids mode must drop Household / Movie Night immediately, including rows
+  // that were already painted or still sitting in raw after a view switch.
+  function leaveHouseholdForKids() {
+    if (!kidsOn()) return false;
+    const cached = householdCached();
+    hideHousehold();
+    view = 'mine';
+    if (cached) {
+      raw = [];
+      items = [];
+    }
+    return cached;
+  }
+
   function paintHouseholdControls() {
     const show = householdReady && isJellyfin() && !kidsOn();
     toggleClass(mineBtn, 'hidden', !show);
@@ -222,7 +246,8 @@ export function WatchlistScreen() {
 
   function tiles() {
     const mapped = raw.map(r => {
-      const st = watchStatus(!!r.playable, downloads.find(r.source) || r.queued);
+      const readyHint = !!(r.playable || r.serverPlayable || r.ready_status === 'ready');
+      const st = watchStatus(readyHint, downloads.find(r.source) || r.queued);
       const tile = Object.assign({}, r.source, r.playable || {});
       if (view === 'household') tile.note = householdNote(r, st.status);
       else if (view === 'night') tile.note = movieNightNote(r, st.status);
@@ -242,6 +267,7 @@ export function WatchlistScreen() {
 
   function paint() {
     if (!loaded) return;
+    if (kidsOn()) leaveHouseholdForKids();
     paintHouseholdControls();
     const prev = items[grid.index] && items[grid.index].wlKey;
     items = tiles();
@@ -250,12 +276,12 @@ export function WatchlistScreen() {
       if (i >= 0) grid.index = i;
     }
     grid.setTotal(items.length);
-    paintFocus(onHeader || !items.length);
+    // Empty lists keep header focus. findBtn is only for Down from the header.
+    paintFocus(onHeader);
     setText(count, String(items.length));
     setText(statusEl, items.length ? detailLine(grid.current()) : emptyMessage());
     setText(refresh, 'Refresh');
     toggleClass(findBtn, 'hidden', !!items.length);
-    if (!items.length) paintFocus(false);
   }
 
   function requestRecord(row) {
@@ -432,7 +458,7 @@ export function WatchlistScreen() {
     return rows;
   }
 
-  async function load() {
+  async function load(restoreView) {
     const gen = ++generation;
     const who = identity();
     const kids = kidsOn();
@@ -447,49 +473,76 @@ export function WatchlistScreen() {
         const first = !loaded;
         raw = list;
         loaded = true;
+        lastWho = identity();
+        lastKids = kidsOn();
         if (first && list.length && !rail.isOpen()) onHeader = false;
         paint();
         return;
       }
-      if (kids) {
+      if (kids || kidsOn()) {
+        leaveHouseholdForKids();
         hideHousehold();
         view = 'mine';
+        if (loaded) paint();
         const list = await loadJellyfin();
         if (gen !== generation) return;
+        if (kidsOn()) leaveHouseholdForKids();
         raw = list;
         loaded = true;
+        lastWho = identity();
+        lastKids = kidsOn();
         paint();
         return;
       }
       await probeHousehold(who, kids, gen);
-      if (gen !== generation || who !== identity() || kidsOn()) return;
+      if (gen !== generation || who !== identity()) return;
+      if (kidsOn()) {
+        leaveHouseholdForKids();
+        if (loaded) paint();
+        const mine = await loadJellyfin();
+        if (gen !== generation) return;
+        raw = mine;
+        loaded = true;
+        lastWho = identity();
+        lastKids = kidsOn();
+        paint();
+        return;
+      }
       if (!householdReady) view = 'mine';
       let list;
       if (view === 'household' && householdReady) list = await loadHousehold(who, kids, gen);
       else if (view === 'night' && householdReady) list = await loadMovieNight(who, kids, gen);
       else list = await loadJellyfin();
-      if (gen !== generation || who !== identity() || kidsOn() !== kids) return;
-      if (kidsOn()) {
-        hideHousehold();
-        view = 'mine';
+      if (gen !== generation || who !== identity()) return;
+      if (kidsOn() || kidsOn() !== kids) {
+        leaveHouseholdForKids();
+        if (loaded) paint();
         list = await loadJellyfin();
         if (gen !== generation) return;
       }
       const first = !loaded;
       raw = list;
       loaded = true;
+      lastWho = identity();
+      lastKids = kidsOn();
       if (first && list.length && !rail.isOpen()) onHeader = false;
       paint();
     } catch (e) {
       if (gen !== generation) return;
       error('watchlist failed', e);
       loaded = true;
+      lastWho = identity();
+      lastKids = kidsOn();
+      if (kidsOn()) leaveHouseholdForKids();
       if (view !== 'mine' && e && e.status === 404) {
         hideHousehold();
         view = 'mine';
         load();
         return;
       }
+      if (restoreView && restoreView !== view) view = restoreView;
+      paintHouseholdControls();
+      paint();
       if (!items.length) paintFocus(true);
       setText(statusEl, 'Couldn\'t load your watchlist (' + (e.message || e) + ').');
       setText(refresh, 'Retry');
@@ -497,14 +550,15 @@ export function WatchlistScreen() {
   }
 
   function refreshRequests() {
-    const gen = reqGen;
+    const gen = generation;
+    const rGen = reqGen;
     const who = identity();
     if (view !== 'mine' || kidsOn()) {
       load();
       return;
     }
     loadJellyfin().then(list => {
-      if (!isJellyfin() || gen !== reqGen || who !== identity()) return;
+      if (view !== 'mine' || kidsOn() || gen !== generation || rGen !== reqGen || who !== identity()) return;
       raw = list;
       loaded = true;
       paint();
@@ -580,22 +634,46 @@ export function WatchlistScreen() {
     shareBusy = true;
     try {
       const watchlist = await import('../plex/watchlist.js');
-      if (!watchlist.jellyfinTrusted() || stale(who, kids, gen)) return;
+      if (!watchlist.jellyfinTrusted() || stale(who, kids, gen)) {
+        if (kidsOn()) {
+          leaveHouseholdForKids();
+          if (loaded) paint();
+          load();
+        }
+        return;
+      }
       const next = !householdShared;
       const data = await watchlist.nativeHouseholdShare(next);
-      if (stale(who, kids, gen) || who !== identity() || kidsOn()) return;
+      if (stale(who, kids, gen) || who !== identity() || kidsOn()) {
+        if (kidsOn()) {
+          leaveHouseholdForKids();
+          if (loaded) paint();
+          load();
+        }
+        return;
+      }
       householdShared = data && data.shared != null ? !!data.shared : next;
       paintHouseholdControls();
       await probeHousehold(who, kids, generation);
       if (who !== identity() || kidsOn()) {
+        leaveHouseholdForKids();
         hideHousehold();
         raw = [];
+        items = [];
         paint();
+        if (kidsOn()) load();
         return;
       }
       load();
     } catch (e) {
-      if (who !== identity() || kidsOn()) return;
+      if (who !== identity() || kidsOn()) {
+        if (kidsOn()) {
+          leaveHouseholdForKids();
+          if (loaded) paint();
+          load();
+        }
+        return;
+      }
       if (e && e.status === 404) {
         hideHousehold();
         view = 'mine';
@@ -669,22 +747,41 @@ export function WatchlistScreen() {
     const tile = list[Math.floor(Math.random() * list.length)];
     const i = items.indexOf(tile);
     if (i >= 0) {
-      grid.index = i;
+      grid.focusIndex(i);
       paintFocus(false);
       setText(statusEl, detailLine(tile));
     }
     choose(tile);
   }
 
+  function switchView(next) {
+    if (view === next) {
+      load();
+      return;
+    }
+    const prevView = view;
+    view = next;
+    paintHouseholdControls();
+    load(prevView);
+  }
+
   function activateHeader() {
     const buttons = headerButtons();
     const btn = buttons[headIndex] || refresh;
     if (btn === refresh) load();
-    else if (btn === mineBtn) { view = 'mine'; load(); }
-    else if (btn === houseBtn) { view = 'household'; load(); }
-    else if (btn === nightBtn) { view = 'night'; load(); }
+    else if (btn === mineBtn) switchView('mine');
+    else if (btn === houseBtn) switchView('household');
+    else if (btn === nightBtn) switchView('night');
     else if (btn === shareBtn) toggleShare();
     else if (btn === filterBtn) openNightFilter();
+  }
+
+  function onDownloads() {
+    if (kidsOn() && leaveHouseholdForKids()) {
+      load();
+      return;
+    }
+    paint();
   }
 
   function openRail() {
@@ -706,15 +803,15 @@ export function WatchlistScreen() {
       rail.paintWho();
       rail.syncServer();
       dress(el);
-      if (!unsub) unsub = downloads.subscribe(() => paint());
+      if (!unsub) unsub = downloads.subscribe(onDownloads);
       if (isJellyfin()) {
         const mine = ++reqGen;
         import('../plex/requests.js').then(m => {
           if (mine !== reqGen) return;
           unsubReq = m.subscribeRequests(refreshRequests);
         }).catch(() => {});
-        if (identity() !== lastWho || kidsOn() !== lastKids) load();
       }
+      if (identity() !== lastWho || kidsOn() !== lastKids) load();
     },
     onHide() {
       reqGen++;

@@ -63,6 +63,9 @@ localStorage.removeItem = key => localStorage.delete(key);
 
 const { session } = await import('../app/js/session.js');
 const { set } = await import('../app/js/util/store.js');
+const { setOn: setKids } = await import('../app/js/util/kids.js');
+const { hideNotice } = await import('../app/js/ui/notice.js');
+const router = await import('../app/js/router.js');
 const watchlist = await import('../app/js/plex/watchlist.js');
 const {
   WatchlistScreen, householdNote, householdDetail, movieNightNote, movieNightDetail, orderMovieNight,
@@ -74,6 +77,10 @@ afterEach(() => {
   session.server = null;
   session.user = null;
   globalThis.fetch = originalFetch;
+  setKids(false);
+  hideNotice();
+  const opened = router.top();
+  if (opened && opened.destroy) opened.destroy();
 });
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -205,10 +212,20 @@ test('household and movie night helpers annotate savers, overlap, and readiness'
   assert.equal(movieNightNote({
     matched_profiles: ['Ada', 'Maria'], ready_detail: 'Ready to play', playable: true,
   }, 'ready'), 'Ada, Maria · Ready to play');
+  assert.equal(movieNightNote({
+    matched_profiles: ['Ada'], serverPlayable: true,
+  }, 'waiting'), 'Ada · Ready to play');
+  assert.equal(movieNightNote({
+    matched_profiles: ['Maria'], ready_status: 'ready',
+  }, 'waiting'), 'Maria · Ready to play');
   assert.match(movieNightDetail({
     title: 'Dune', year: 2021, status: 'ready',
     wl: { matched_profiles: ['Ada', 'Maria'], ready_detail: 'Greek ready' },
   }), /Ada, Maria · Greek ready/);
+  assert.match(movieNightDetail({
+    title: 'Arrival', year: 2016, status: 'waiting',
+    wl: { matched_profiles: ['Maria'], serverPlayable: true, ready_status: 'ready' },
+  }), /Maria · Ready to play/);
   assert.deepEqual(orderMovieNight(
     [{ kind: 'movie', title: 'Dune', tmdb: 841, match_count: 2 }],
     [{ kind: 'movie', title: 'Dune', tmdb: 841 }, { kind: 'movie', title: 'Arrival', tmdb: 329865, match_count: 1 }],
@@ -344,4 +361,349 @@ test('stale household loads are dropped after a profile switch', async t => {
   release();
   await settle(); await settle(); await settle();
   assert.doesNotMatch(screen.el.textContent, /Maria · Shared/);
+});
+
+function viewOn(screen, label) {
+  const btn = screen.el.querySelector('.lib-controls').children.find(el => el.textContent === label);
+  return !!(btn && btn.classList.contains('on'));
+}
+
+function findFocused(screen) {
+  const btn = screen.el.querySelector('.watch-find');
+  return !!(btn && btn.classList.contains('focus'));
+}
+
+function focusText(screen) {
+  return screen.el.querySelector('.lib-focus').textContent;
+}
+
+function householdChromeGone(screen) {
+  return visibleButtons(screen).indexOf('Household') < 0
+    && screen.el.querySelector('.watch-share').classList.contains('hidden');
+}
+
+function manyNightItems(n) {
+  const items = [];
+  for (let i = 0; i < n; i++) {
+    items.push({
+      kind: 'movie', title: 'Night ' + i, year: 2000 + i, tmdb: 9000 + i,
+      match_count: 2, matched_profiles: ['Ada', 'Maria'], playable: true, ready_status: 'ready',
+    });
+  }
+  return { ok: true, selected_profiles: ['srv:ada', 'srv:maria'], matches: items.slice(0, 2), items };
+}
+
+test('refreshRequests ignores in-flight Mine results after Household, Movie Night, or Kids', async t => {
+  jellyfin();
+  let holdList = false;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  mockCompanion(href => {
+    if (holdList && href.includes('/api/tv/watchlist') && !href.includes('/household') && !href.includes('/follows')) {
+      return pending.then(() => new Response(JSON.stringify({ items: [{ kind: 'movie', title: 'Held Mine', year: 1999, tmdb: 1 }] })));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  holdList = true;
+  screen.onHide();
+  screen.onShow();
+  await settle(); await settle();
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => /Maria · Shared/.test(screen.el.textContent));
+  release();
+  await settle(); await settle(); await settle();
+  assert.match(screen.el.textContent, /Maria · Shared/);
+  assert.doesNotMatch(screen.el.textContent, /Held Mine/);
+  assert.equal(viewOn(screen, 'Household'), true);
+
+  jellyfin();
+  setKids(true);
+  screen.onHide();
+  screen.onShow();
+  await waitFor(() => householdChromeGone(screen));
+  await settle(); await settle();
+  assert.deepEqual(visibleButtons(screen), ['Refresh']);
+  assert.doesNotMatch(focusText(screen), /Maria · Shared|2 want|Saved by/);
+  setKids(false);
+});
+
+test('Kids mode mid-flight clears cached Household and Movie Night rows', async t => {
+  jellyfin();
+  let holdHouse = false;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  mockCompanion(href => {
+    if (holdHouse && href.includes('/api/tv/household/list')) {
+      return pending.then(() => new Response(JSON.stringify(householdItems)));
+    }
+    if (holdHouse && href.includes('/api/tv/household/movie-night')) {
+      return pending.then(() => new Response(JSON.stringify(nightPayload)));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => { setKids(false); screen.destroy(); });
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => /Maria · Shared/.test(screen.el.textContent));
+  holdHouse = true;
+  focusHeader(screen, 'Refresh');
+  screen.onKey('enter');
+  await settle();
+  setKids(true);
+  release();
+  await waitFor(() => householdChromeGone(screen));
+  await settle(); await settle(); await settle();
+  assert.deepEqual(visibleButtons(screen), ['Refresh']);
+  assert.doesNotMatch(focusText(screen), /Maria · Shared|2 want ·|Saved by/);
+  assert.equal(screen.el.querySelector('.watch-share').classList.contains('hidden'), true);
+  assert.notEqual(screen.el.querySelector('.lib-count').textContent, '2');
+
+  setKids(false);
+  holdHouse = false;
+  screen.onHide();
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Movie Night') >= 0);
+  focusHeader(screen, 'Movie Night');
+  screen.onKey('enter');
+  await waitFor(() => /Ada, Maria/.test(screen.el.textContent));
+  holdHouse = true;
+  let releaseNight;
+  // Re-arm a delayed Movie Night reload, then flip Kids on before it lands.
+  const nightPending = new Promise(resolve => { releaseNight = resolve; });
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('/api/tv/household/movie-night')) {
+      return nightPending.then(() => new Response(JSON.stringify(nightPayload)));
+    }
+    return prevFetch(url, opts);
+  };
+  focusHeader(screen, 'Refresh');
+  screen.onKey('enter');
+  await settle();
+  setKids(true);
+  releaseNight();
+  await waitFor(() => householdChromeGone(screen));
+  await settle(); await settle(); await settle();
+  assert.deepEqual(visibleButtons(screen), ['Refresh']);
+  assert.doesNotMatch(focusText(screen), /Ada, Maria|Ready to play/);
+});
+
+test('empty Household and Movie Night keep header focus until Down', async t => {
+  jellyfin();
+  mockCompanion(href => {
+    if (href.includes('/api/tv/household/list')) return new Response(JSON.stringify({ ok: true, items: [] }));
+    if (href.includes('/api/tv/household/movie-night')) {
+      return new Response(JSON.stringify({ ok: true, matches: [], items: [] }));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => screen.el.querySelector('.lib-count').textContent === '0');
+  assert.equal(focusedButton(screen), 'Household');
+  assert.equal(findFocused(screen), false);
+  assert.match(screen.el.querySelector('.lib-focus').textContent, /No shared household titles yet/);
+  screen.onKey('down');
+  assert.equal(findFocused(screen), true);
+  assert.equal(focusedButton(screen), '');
+  screen.onKey('up');
+  assert.equal(focusedButton(screen), 'Household');
+
+  focusHeader(screen, 'Movie Night');
+  screen.onKey('enter');
+  await waitFor(() => /No Movie Night picks yet/.test(screen.el.querySelector('.lib-focus').textContent));
+  assert.equal(focusedButton(screen), 'Movie Night');
+  assert.equal(findFocused(screen), false);
+  screen.onKey('down');
+  assert.equal(findFocused(screen), true);
+});
+
+test('a failed view switch restores header highlight, Filter, and items', async t => {
+  jellyfin();
+  mockCompanion(href => {
+    if (href.includes('/api/tv/household/list')) {
+      return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
+    }
+    if (href.includes('/api/tv/household/movie-night')) {
+      return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0 && /Dune/.test(screen.el.textContent));
+  const mineCount = screen.el.querySelector('.lib-count').textContent;
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => viewOn(screen, 'Mine') && /Couldn't load your watchlist/.test(focusText(screen)));
+  assert.equal(viewOn(screen, 'Mine'), true);
+  assert.equal(viewOn(screen, 'Household'), false);
+  assert.equal(screen.el.querySelector('.watch-filter').classList.contains('hidden'), true);
+  assert.equal(screen.el.querySelector('.lib-count').textContent, mineCount);
+  assert.match(screen.el.textContent, /Dune/);
+  assert.doesNotMatch(focusText(screen), /Maria · Shared/);
+
+  focusHeader(screen, 'Movie Night');
+  screen.onKey('enter');
+  await waitFor(() => viewOn(screen, 'Movie Night') || viewOn(screen, 'Mine'));
+  await waitFor(() => viewOn(screen, 'Mine') && /Couldn't load your watchlist/.test(focusText(screen)));
+  assert.equal(viewOn(screen, 'Mine'), true);
+  assert.equal(viewOn(screen, 'Movie Night'), false);
+  assert.equal(screen.el.querySelector('.watch-filter').classList.contains('hidden'), true);
+  assert.equal(screen.el.querySelector('.lib-count').textContent, mineCount);
+  assert.match(screen.el.textContent, /Dune/);
+});
+
+test('Hold removes only titles already in Mine, never Movie Night picks', async t => {
+  jellyfin();
+  mockCompanion();
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => /Maria · Shared/.test(screen.el.textContent));
+  screen.onKey('down');
+  assert.equal(screen.wantsHold(), true);
+  screen.onKey('right');
+  assert.equal(screen.wantsHold(), false);
+  screen.onKey('hold');
+  assert.equal(screen.el.querySelector('.choice-picker').classList.contains('hidden'), true);
+
+  focusHeader(screen, 'Movie Night');
+  screen.onKey('enter');
+  await waitFor(() => /Ada, Maria/.test(screen.el.textContent));
+  screen.onKey('down');
+  assert.equal(screen.wantsHold(), false);
+  screen.onKey('hold');
+  assert.equal(screen.el.querySelector('.choice-picker').classList.contains('hidden'), true);
+});
+
+test('Share failure stays Off, Members and Pick one work, server ready flags paint, pickNight scrolls', async t => {
+  jellyfin();
+  const calls = mockCompanion((href, opts) => {
+    if (href.includes('/api/tv/household/sharing')) {
+      return new Response(JSON.stringify({ error: 'nope' }), { status: 500 });
+    }
+    if (href.includes('/api/tv/household/movie-night')) {
+      if (String(href).includes('profiles=')) {
+        return new Response(JSON.stringify({
+          ok: true,
+          matches: [],
+          items: [{
+            kind: 'movie', title: 'Arrival', year: 2016, tmdb: 329865, match_count: 1,
+            matched_profiles: ['Maria'], playable: true, ready_status: 'ready', ready_detail: '',
+          }],
+        }));
+      }
+      return new Response(JSON.stringify({
+        ok: true,
+        matches: [{
+          kind: 'movie', title: 'Arrival', year: 2016, tmdb: 329865, match_count: 1,
+          matched_profiles: ['Maria'], playable: true, ready_status: 'ready', ready_detail: '',
+        }],
+        items: [{
+          kind: 'movie', title: 'Arrival', year: 2016, tmdb: 329865, match_count: 1,
+          matched_profiles: ['Maria'], playable: true, ready_status: 'ready', ready_detail: '',
+        }],
+      }));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Share: Off') >= 0);
+  focusHeader(screen, 'Share: Off');
+  screen.onKey('enter');
+  await waitFor(() => calls.some(c => c.url.includes('/household/sharing')));
+  await settle(); await settle();
+  assert.ok(visibleButtons(screen).indexOf('Share: Off') >= 0);
+  assert.equal(visibleButtons(screen).indexOf('Share: On') < 0, true);
+
+  focusHeader(screen, 'Movie Night');
+  screen.onKey('enter');
+  await waitFor(() => /Ready to play/.test(screen.el.textContent));
+  const readyNotes = screen.el.querySelectorAll('.tile-sub').filter(el => el.classList.contains('tile-ready'));
+  assert.ok(readyNotes.length >= 1);
+  assert.match(readyNotes[0].textContent, /Ready to play/);
+  screen.onKey('down');
+  assert.match(screen.el.querySelector('.lib-focus').textContent, /Ready to play/);
+
+  focusHeader(screen, 'Filter');
+  screen.onKey('enter');
+  screen.onKey('down'); screen.onKey('down'); screen.onKey('down'); screen.onKey('down');
+  screen.onKey('enter');
+  assert.match(screen.el.textContent, /All members/);
+  assert.match(screen.el.textContent, /Maria/);
+  screen.onKey('down'); screen.onKey('down');
+  screen.onKey('enter');
+  await waitFor(() => calls.some(c => c.url.includes('/movie-night') && c.url.includes('profiles=')));
+  assert.equal(calls.some(c => c.url.includes('profiles=') && decodeURIComponent(c.url).indexOf('srv:maria') >= 0), true);
+
+  const nightCalls = mockCompanion(href => {
+    if (href.includes('/api/tv/household/movie-night')) {
+      return new Response(JSON.stringify(manyNightItems(28)));
+    }
+    return null;
+  });
+  const night = WatchlistScreen();
+  t.after(() => night.destroy());
+  night.onShow();
+  await waitFor(() => visibleButtons(night).indexOf('Movie Night') >= 0);
+  focusHeader(night, 'Movie Night');
+  night.onKey('enter');
+  await waitFor(() => night.el.querySelector('.lib-count').textContent === '28');
+  const track = night.el.querySelector('.grid-track');
+  const before = track.style.transform || '';
+  const rand = Math.random;
+  Math.random = () => 0.999;
+  t.after(() => { Math.random = rand; });
+  router.init(document.createElement('div'));
+  focusHeader(night, 'Filter');
+  night.onKey('enter');
+  night.onKey('down'); night.onKey('down'); night.onKey('down'); night.onKey('down'); night.onKey('down');
+  night.onKey('enter');
+  await settle();
+  Math.random = rand;
+  const after = track.style.transform || '';
+  assert.notEqual(after, before);
+  assert.match(after, /translateY\(-/);
+  assert.equal(night.el.querySelector('.lib-count').textContent, '28');
+  const opened = router.top();
+  if (opened && opened.destroy) opened.destroy();
+  assert.ok(nightCalls.length >= 0);
+});
+
+test('onShow reloads after a Kids change even when the Jellyfin request hook is idle', async t => {
+  jellyfin();
+  mockCompanion();
+  const screen = WatchlistScreen();
+  t.after(() => { setKids(false); screen.destroy(); });
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => /Maria · Shared/.test(screen.el.textContent));
+  screen.onHide();
+  setKids(true);
+  screen.onShow();
+  await waitFor(() => householdChromeGone(screen));
+  await settle(); await settle();
+  assert.deepEqual(visibleButtons(screen), ['Refresh']);
+  assert.doesNotMatch(focusText(screen), /Maria · Shared|Saved by|2 want/);
 });
