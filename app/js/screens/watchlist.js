@@ -193,7 +193,7 @@ export function WatchlistScreen() {
         companionError = e.message || 'Jellyfin watchlist authorization failed';
       }
     }
-    if (who !== identity()) return requested;
+    if (who !== identity() || kidsOn()) return requested;
     return mergeJellyfin(saved, requested);
   }
 

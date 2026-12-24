@@ -250,9 +250,20 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         return;
       }
       if (watchlist.jellyfinTrusted() && subject) {
-        const showTvdb = guidOf(item, 'tvdb') || item.tvdb || subject.grandparentTvdb;
+        let showTvdb = guidOf(item, 'tvdb') || item.tvdb || subject.grandparentTvdb;
+        let showGuid = item.Guid;
+        // A standalone episode page has no parent show on `item`, so TVDB/Guid
+        // must come from the grandparent when the episode itself has neither.
+        if (subject.type === 'episode' && !showTvdb && subject.grandparentRatingKey && session.server.metadata) {
+          const parent = await session.server.metadata(subject.grandparentRatingKey);
+          if (!greekStillCurrent(gen, who)) return;
+          if (parent) {
+            showTvdb = guidOf(parent, 'tvdb') || parent.tvdb;
+            showGuid = parent.Guid;
+          }
+        }
         const payload = await watchlist.nativeSubtitles(
-          subject.type === 'episode' ? { type: 'show', tvdb: showTvdb, title: subject.grandparentTitle, Guid: item.Guid } : subject,
+          subject.type === 'episode' ? { type: 'show', tvdb: showTvdb, title: subject.grandparentTitle, Guid: showGuid } : subject,
           subject.type === 'episode' ? subject : null,
         );
         if (!greekStillCurrent(gen, who)) return;
@@ -626,6 +637,18 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (!currentPart()) { choice = null; renderCard(); return; }
     resetStreams();
     renderCard();
+    // Greek status is painted before `choice` exists, so a multi-version title
+    // would otherwise keep showing every version until the user changes one.
+    // Skip a show if focus has already moved to a different episode.
+    if (session.server && session.server.kind === 'jellyfin' && !kidsOn()
+        && (item.type !== 'show' || (episodes && episodes.current() && episodes.current().ratingKey === choice.key))) {
+      if (choice.full.Media && choice.full.Media.length) {
+        greekGen++;
+        paintGreek(greek.versionsFromItem(choice.full), choice.full);
+      } else {
+        refreshGreekForChoice();
+      }
+    }
   }
 
   // Collapsed: one plain line about how it will play. OK opens the details.
@@ -1283,6 +1306,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         // The old season's episodes must not sit under the new season's name.
         epItems = [];
         if (episodes) { episodes.setEpisodes([], 0); episodes.setLabel(seasonLabel(season, 0)); }
+        paintGreek([]);   // a failed season load must not keep the previous season's Greek status
         renderButtons();   // Play must not keep the previous season's episode
         renderFocus();   // focus leaves the emptied list
       }
