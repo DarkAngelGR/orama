@@ -56,7 +56,7 @@
 }
 .detail-meta > span + span { margin-left: 12px; }
 .detail-meta > span + span:not(.cert)::before {
-  content: '·'; margin-right: 12px; color: rgba(245, 245, 247, 0.62);
+  content: '·'; margin-right: 12px; color: rgba(245, 245, 247, 0.82);
 }
 .detail-meta .cert {
   display: inline-flex; align-items: center; height: 32px; padding: 0 8px;
@@ -146,8 +146,9 @@
   margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, 0.16);
   font: 600 var(--fs-label)/28px var(--font); color: rgba(245, 245, 247, 0.88);
 }
-.play-card-state.ok { color: var(--ok); }
-.play-card-state.warn { color: var(--warn); }
+/* Lighter than --ok and --warn: these sit on artwork, which may be white. */
+.play-card-state.ok { color: #8CF0C0; }
+.play-card-state.warn { color: #FFCB8A; }
 .play-card-reason {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }

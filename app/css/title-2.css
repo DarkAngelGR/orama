@@ -21,7 +21,7 @@
 .ep-season.cur { color: #FFFFFF; box-shadow: inset 3px 0 0 var(--gold); }
 .ep-season.cur .ep-season-side { color: var(--gold); }
 /* Square on the marker side, so the gold bar stays straight. */
-.ep-season.cur:not(.focus) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ep-season.cur:not(.focus), .detail.picker-open .ep-season.cur { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .detail:not(.picker-open) .ep-season.focus {
   color: var(--on-focus); background: var(--focus); box-shadow: none;
 }
