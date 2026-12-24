@@ -389,6 +389,32 @@ export async function nativeSubtitles(item, episode) {
   return nativeCall('/api/tv/watchlist/subtitles?' + q, { timeout: 15000 });
 }
 
+// Ask Orama Server to check and retry Greek subtitles for a movie or episode.
+// Native only: 401/403/404 stay on this route and never fall back.
+export async function nativeRetrySubtitles(item, episode) {
+  const src = item || {};
+  const ep = episode || (src.type === 'episode' ? src : null);
+  const kind = ep ? 'episode' : 'movie';
+  const ids = mediaIds(src);
+  const body = { kind };
+  if (kind === 'movie') {
+    const tmdb = src.tmdb || ids.tmdb;
+    if (tmdb) body.tmdb = tmdb;
+  } else {
+    const tvdb = src.tvdb || src.grandparentTvdb || ids.tvdb;
+    if (tvdb) body.tvdb = tvdb;
+  }
+  if (src.title) body.title = src.title;
+  if (src.year != null) body.year = src.year;
+  if (ep) {
+    const season = ep.parentIndex != null ? ep.parentIndex : ep.season;
+    const number = ep.index != null ? ep.index : ep.episode;
+    if (season != null) body.season = season;
+    if (number != null) body.episode = number;
+  }
+  return nativeCall('/api/tv/watchlist/subtitles/retry', { method: 'POST', body, timeout: 60000 });
+}
+
 export function savedCatalog(row) {
   return toCatalog({
     kind: row.kind, title: row.title, year: row.year, tmdb: row.tmdb, tvdb: row.tvdb, status: 'none',

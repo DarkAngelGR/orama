@@ -61,6 +61,42 @@ export function versionsFromPayload(payload) {
   }));
 }
 
-export function summary(versions) {
-  return (versions || []).map(v => (v.label || 'Version') + ': ' + greekLabel(v.greek)).join(' · ');
+function watchAttempt(watch) {
+  if (watch.attempt != null) return watch.attempt;
+  if (watch.retry != null) return watch.retry;
+  if (watch.tries != null) return watch.tries;
+  return null;
+}
+
+function watchMax(watch) {
+  if (watch.max_attempts != null) return watch.max_attempts;
+  if (watch.max != null) return watch.max;
+  if (watch.max_retries != null) return watch.max_retries;
+  return null;
+}
+
+function watchContext(watch, base) {
+  if (!watch) return '';
+  let extra = '';
+  if (watch.status === 'searching') {
+    const attempt = watchAttempt(watch);
+    const max = watchMax(watch);
+    if (attempt != null && max != null) extra = 'Searching (' + attempt + '/' + max + ')';
+    else if (watch.retry_scheduled || watch.next_retry_at || watch.next_retry || watch.scheduled) extra = 'Retry scheduled';
+    else extra = 'Searching';
+  } else if (watch.status === 'unavailable') {
+    extra = 'Unavailable';
+  } else if (watch.status === 'ready' && watch.matched_release) {
+    extra = String(watch.matched_release);
+  }
+  if (!extra) return '';
+  if (base && base.indexOf(extra) !== -1) return '';
+  return extra;
+}
+
+export function summary(versions, watch) {
+  const base = (versions || []).map(v => (v.label || 'Version') + ': ' + greekLabel(v.greek)).join(' · ');
+  const extra = watchContext(watch, base);
+  if (!extra) return base;
+  return base ? base + ' · ' + extra : extra;
 }

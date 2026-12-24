@@ -116,6 +116,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let viewGen = 0;   // reloads; a late reply must not paint the old page
   let greekGen = 0;
   let greekText = '';
+  let greekWatch = null;
+  let greekSubject = null;
   let epDone = 0;    // the epGen whose list is showing
   let epGen = 0;     // season changes; a late episode list must not replace the current season
   let shown = false;
@@ -213,14 +215,49 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     return choice.mediaIndex;
   }
 
-  function paintGreek(versions, subject) {
+  function sameGreekSubject(a, b) {
+    if (!a || !b) return false;
+    if (a.ratingKey != null && b.ratingKey != null) return String(a.ratingKey) === String(b.ratingKey);
+    return a === b;
+  }
+
+  function paintGreek(versions, subject, watch) {
+    if (!versions || !versions.length) {
+      greekWatch = null;
+      greekSubject = null;
+    } else if (arguments.length > 2) {
+      greekWatch = watch || null;
+      greekSubject = subject || null;
+    } else if (!sameGreekSubject(subject, greekSubject)) {
+      greekWatch = null;
+      greekSubject = subject || null;
+    } else {
+      greekSubject = subject || greekSubject;
+    }
     const selected = selectedGreekIndex(subject);
     if (versions && versions.length && selected != null && versions[selected]) {
-      greekText = greek.summary([versions[selected]]);
+      greekText = greek.summary([versions[selected]], greekWatch);
     } else {
-      greekText = versions && versions.length ? greek.summary(versions) : '';
+      greekText = versions && versions.length ? greek.summary(versions, greekWatch) : '';
     }
     paintMeta();
+  }
+
+  async function episodeShowLookup(subject, gen, who) {
+    // Only a show page's `item` carries the series TVDB/Guid. A standalone
+    // episode has its own episode tvdb:// in Guid, so skip those and fall
+    // through to grandparentTvdb or the parent series metadata.
+    let showTvdb = (item.type === 'show' ? (guidOf(item, 'tvdb') || item.tvdb) : 0) || subject.grandparentTvdb;
+    let showGuid = item.type === 'show' ? item.Guid : undefined;
+    if (subject.type === 'episode' && !showTvdb && subject.grandparentRatingKey && session.server.metadata) {
+      const parent = await session.server.metadata(subject.grandparentRatingKey);
+      if (!greekStillCurrent(gen, who)) return null;
+      if (parent) {
+        showTvdb = guidOf(parent, 'tvdb') || parent.tvdb;
+        showGuid = parent.Guid;
+      }
+    }
+    return { showTvdb: showTvdb, showGuid: showGuid };
   }
 
   function refreshGreekForChoice() {
@@ -250,25 +287,20 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         return;
       }
       if (watchlist.jellyfinTrusted() && subject) {
-        // Only a show page's `item` carries the series TVDB/Guid. A standalone
-        // episode has its own episode tvdb:// in Guid, so skip those and fall
-        // through to grandparentTvdb or the parent series metadata.
-        let showTvdb = (item.type === 'show' ? (guidOf(item, 'tvdb') || item.tvdb) : 0) || subject.grandparentTvdb;
-        let showGuid = item.type === 'show' ? item.Guid : undefined;
-        if (subject.type === 'episode' && !showTvdb && subject.grandparentRatingKey && session.server.metadata) {
-          const parent = await session.server.metadata(subject.grandparentRatingKey);
-          if (!greekStillCurrent(gen, who)) return;
-          if (parent) {
-            showTvdb = guidOf(parent, 'tvdb') || parent.tvdb;
-            showGuid = parent.Guid;
-          }
+        let showTvdb = 0;
+        let showGuid;
+        if (subject.type === 'episode') {
+          const lookup = await episodeShowLookup(subject, gen, who);
+          if (!lookup) return;
+          showTvdb = lookup.showTvdb;
+          showGuid = lookup.showGuid;
         }
         const payload = await watchlist.nativeSubtitles(
           subject.type === 'episode' ? { type: 'show', tvdb: showTvdb, title: subject.grandparentTitle, Guid: showGuid } : subject,
           subject.type === 'episode' ? subject : null,
         );
         if (!greekStillCurrent(gen, who)) return;
-        paintGreek(greek.versionsFromPayload(payload), full || subject);
+        paintGreek(greek.versionsFromPayload(payload), full || subject, payload.watch);
         return;
       }
       if (!greekStillCurrent(gen, who)) return;
@@ -811,16 +843,76 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     if (watchlist.baseUrl() && (choice.full.type === 'movie' || choice.full.type === 'episode')) {
       opts.push({ label: 'Find more subtitles (Bazarr)…', value: 'bazarr' });
     }
+    if (session.server && session.server.kind === 'jellyfin' && watchlist.jellyfinTrusted() && !kidsOn()
+        && (choice.full.type === 'movie' || choice.full.type === 'episode')) {
+      opts.push({ label: 'Retry Greek subtitles (Orama Server)', value: 'greek-retry' });
+    }
     opts.push({ label: 'Search subtitles…', value: 'search' });
     const c = choice;
     trackPickerOpts = opts;
     picker.open('Subtitles', opts, id => {
       if (choice !== c) return;   // Play moved to another title meanwhile
       if (id === 'bazarr') { findSubtitles(); return; }
+      if (id === 'greek-retry') { retryGreekSubtitles(); return; }
       if (id === 'search') { searchServerSubtitles(); return; }
       cancelSubtitleSearch('replaced');
       choice.subId = id; saveStreams(); rememberPick(); renderCard();
     });
+  }
+
+  function retryNotice(res) {
+    if (res && res.downloaded) return 'Greek subtitles added';
+    if (res && res.dry_run) return 'Dry run: retry queued';
+    const watch = res && res.watch;
+    if (watch && watch.status === 'searching') {
+      const attempt = watch.attempt != null ? watch.attempt
+        : watch.retry != null ? watch.retry
+        : watch.tries;
+      const max = watch.max_attempts != null ? watch.max_attempts
+        : watch.max != null ? watch.max
+        : watch.max_retries;
+      if (attempt != null && max != null) return 'Searching for Greek subtitles (' + attempt + '/' + max + ')';
+      return 'Searching for Greek subtitles';
+    }
+    if (watch && watch.status === 'unavailable') return 'Greek subtitles unavailable';
+    if (watch && watch.status === 'ready') return 'Greek subtitles ready';
+    return 'Greek subtitle retry finished';
+  }
+
+  async function retryGreekSubtitles() {
+    const server = session.server;
+    const gen = ++greekGen;
+    const targetItem = choice && choice.full;
+    const retrySubject = targetItem
+      || (item.type === 'episode' ? item : null)
+      || (episodes && episodes.current())
+      || greekSubject
+      || item;
+    if (!retrySubject || !server || server.kind !== 'jellyfin' || !watchlist.jellyfinTrusted() || kidsOn()) return;
+    notice('Checking & retrying Greek subtitles…', 65000);
+    try {
+      const episode = retrySubject.type === 'episode' ? retrySubject : null;
+      let lookupItem = retrySubject;
+      if (episode) {
+        const lookup = await episodeShowLookup(episode, gen, server);
+        if (!lookup) return;
+        lookupItem = {
+          type: 'show', tvdb: lookup.showTvdb, title: episode.grandparentTitle || item.title,
+          year: item.year, Guid: lookup.showGuid,
+        };
+      }
+      const res = await watchlist.nativeRetrySubtitles(lookupItem, episode);
+      if (!(alive && session.server === server && !kidsOn() && gen === greekGen)) return;
+      paintGreek(greek.versionsFromPayload(res), retrySubject, res && res.watch);
+      notice(retryNotice(res), 6000);
+      if (res && res.downloaded) {
+        if (session.server.invalidate) session.server.invalidate();
+        loadGreek(retrySubject);
+      }
+    } catch (e) {
+      if (!(alive && session.server === server && !kidsOn() && gen === greekGen)) return;
+      notice((e && e.message) || 'Greek subtitle retry failed', 8000);
+    }
   }
 
   function searchServerSubtitles() {
@@ -897,7 +989,8 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       }
       const opts = r.results.map((x, i) => ({
         value: i,
-        label: x.score + '%  ·  ' + langName(x.language) + (x.hi ? ' (HI)' : '') + (x.forced ? ' (forced)' : '') +
+        label: x.score + '%' + (x.match_reason ? ' · ' + x.match_reason : '') +
+          '  ·  ' + langName(x.language) + (x.hi ? ' (HI)' : '') + (x.forced ? ' (forced)' : '') +
           '  ·  ' + x.provider + (x.release ? '  ·  ' + x.release : ''),
       }));
       picker.open((want ? langName(want) + ' ' : '') + 'subtitles · Bazarr', opts, i => getSubtitle(t, r.token, i, r.results[i]));

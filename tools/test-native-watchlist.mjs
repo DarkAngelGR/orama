@@ -191,6 +191,21 @@ test('single-version mediaOf still falls back to item MediaStreams', () => {
   assert.equal(item.Media[0].Part[0].Stream.some(s => s.language === 'ell' || s.languageCode === 'ell'), true);
 });
 
+test('Greek summary appends retry and readiness context from watch', () => {
+  const missing = [{ label: 'Version 1', greek: 'none' }];
+  const ready = [{ label: 'Version 1', greek: 'full' }];
+  assert.equal(greekSubs.summary(missing), 'Version 1: No Greek');
+  assert.equal(greekSubs.summary(missing, { status: 'searching', attempt: 1, max_attempts: 4 }),
+    'Version 1: No Greek · Searching (1/4)');
+  assert.equal(greekSubs.summary(missing, { status: 'searching', retry_scheduled: true }),
+    'Version 1: No Greek · Retry scheduled');
+  assert.equal(greekSubs.summary(missing, { status: 'unavailable' }),
+    'Version 1: No Greek · Unavailable');
+  assert.equal(greekSubs.summary(ready, { status: 'ready', matched_release: 'Dune.2021.1080p.BluRay' }),
+    'Version 1: Greek · Dune.2021.1080p.BluRay');
+  assert.equal(greekSubs.summary(ready, { status: 'ready' }), 'Version 1: Greek');
+});
+
 test('nativeSubtitles reads Guid ids and keeps Season 0', async () => {
   session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
   watchlist.setManualUrl('127.0.0.1:8789');
@@ -217,6 +232,78 @@ test('nativeSubtitles reads Guid ids and keeps Season 0', async () => {
     globalThis.fetch = saved;
     watchlist.setManualUrl('');
     watchlist.setPassword('');
+    session.server = null;
+  }
+});
+
+test('nativeRetrySubtitles posts Guid ids, keeps Season 0, and stays native', async () => {
+  session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
+  watchlist.setManualUrl('127.0.0.1:8789');
+  watchlist.setPassword('');
+  watchlist.setShareJellyfin(false);
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), opts: opts || {} });
+    return new Response(JSON.stringify({ ok: true }));
+  };
+  try {
+    await assert.rejects(
+      () => watchlist.nativeRetrySubtitles({ type: 'movie', Guid: [{ id: 'tmdb://841' }] }),
+      /Trust Orama Server/,
+    );
+    assert.equal(calls.length, 0);
+    watchlist.setPassword('pw');
+    await watchlist.nativeRetrySubtitles({ type: 'movie', Guid: [{ id: 'tmdb://841' }], title: 'Dune', year: 2021 });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].opts.method, 'POST');
+    assert.match(calls[0].url, /\/api\/tv\/watchlist\/subtitles\/retry$/);
+    assert.equal(calls[0].opts.headers['X-Emby-Token'], 'jf-secret');
+    const movie = JSON.parse(calls[0].opts.body);
+    assert.equal(movie.kind, 'movie');
+    assert.equal(String(movie.tmdb), '841');
+    assert.equal(movie.title, 'Dune');
+    assert.equal(movie.year, 2021);
+    await watchlist.nativeRetrySubtitles(
+      { type: 'show', Guid: [{ id: 'tvdb://121361' }], title: 'Show' },
+      { parentIndex: 0, index: 1 },
+    );
+    const episode = JSON.parse(calls[1].opts.body);
+    assert.equal(episode.kind, 'episode');
+    assert.equal(String(episode.tvdb), '121361');
+    assert.equal(episode.season, 0);
+    assert.equal(episode.episode, 1);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/subtitles/retry')) {
+        return new Response(JSON.stringify({ error: 'This Jellyfin profile cannot retry subtitles' }), { status: 403 });
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    await assert.rejects(
+      () => watchlist.nativeRetrySubtitles({ type: 'movie', tmdb: 841 }),
+      e => e && e.status === 403,
+    );
+    assert.equal(calls.filter(c => c.url.includes('/subtitles/retry')).length, 3);
+    assert.equal(calls.some(c => /\/api\/tv\/subtitles/.test(c.url) && !c.url.includes('/watchlist/')), false);
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), opts: opts || {} });
+      if (String(url).includes('/subtitles/retry')) {
+        return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+      }
+      return new Response(JSON.stringify({ ok: true }));
+    };
+    await assert.rejects(
+      () => watchlist.nativeRetrySubtitles({ type: 'movie', tmdb: 841 }),
+      e => e && e.status === 404,
+    );
+    assert.equal(calls.filter(c => c.url.includes('/subtitles/retry')).length, 4);
+    assert.equal(calls.some(c => c.url.includes('/api/tv/subtitles') && !c.url.includes('/watchlist/subtitles')), false);
+  } finally {
+    globalThis.fetch = saved;
+    watchlist.setManualUrl('');
+    watchlist.setPassword('');
+    watchlist.setShareJellyfin(false);
     session.server = null;
   }
 });
