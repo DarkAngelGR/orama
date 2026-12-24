@@ -20,6 +20,8 @@
 .ep-season-side { flex: none; margin-left: 12px; font: 600 var(--fs-label)/30px var(--font); color: rgba(245, 245, 247, 0.72); }
 .ep-season.cur { color: #FFFFFF; box-shadow: inset 3px 0 0 var(--gold); }
 .ep-season.cur .ep-season-side { color: var(--gold); }
+/* Square on the marker side, so the gold bar stays straight. */
+.ep-season.cur:not(.focus) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .detail:not(.picker-open) .ep-season.focus {
   color: var(--on-focus); background: var(--focus); box-shadow: none;
 }

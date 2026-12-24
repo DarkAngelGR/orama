@@ -185,6 +185,9 @@ async function shoot(page, base) {
   await pressKey('Enter');
   await page.waitForSelector(detail + ' .hero-img.on');
   await page.waitForSelector(detail + ' .play-card-row.can');
+  // Title art is full-bleed; Home's aperture rule must not win over it.
+  const bleed = await page.locator(detail + ' .detail-art').boundingBox();
+  if (bleed.x !== 0 || bleed.width !== 1920) throw new Error('Title art is not full-bleed');
   await capture('6-detail', detail, '.detail-buttons .primary.focus');
   const actions = await page.locator(detail + ' .detail-buttons .btn').count();
   for (let i = 0; i < actions; i++) await pressKey('ArrowRight');

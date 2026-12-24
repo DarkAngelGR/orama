@@ -592,7 +592,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       const expected = expectedPlaybackMode(ctx);
       const line = !expected ? 'Checking…'
         : expected === 'direct' ? 'This TV can play the file as it is'
-        : 'The server will convert this so the TV can play it';
+        : 'The server will convert this';
       add('How it plays', line, () => { cardOpen = true; renderCard(); });
       setText(cardState, '');
       cardState.className = 'play-card-state';
