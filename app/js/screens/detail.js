@@ -209,7 +209,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   }
 
   function selectedGreekIndex(subject) {
-    if (!choice || !subject || choice.key !== subject.ratingKey) return null;
+    if (!choice || !subject || String(choice.key) !== String(subject.ratingKey)) return null;
     const medias = (choice.full && choice.full.Media) || subject.Media || [];
     if (medias.length <= 1) return null;
     return choice.mediaIndex;
@@ -688,12 +688,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     // Skip a show if focus has already moved to a different episode.
     if (session.server && session.server.kind === 'jellyfin' && !kidsOn()
         && (item.type !== 'show' || (episodes && episodes.current() && String(episodes.current().ratingKey) === String(choice.key)))) {
-      if (choice.full.Media && choice.full.Media.length) {
-        greekGen++;
-        paintGreek(greek.versionsFromItem(choice.full), choice.full);
-      } else {
-        refreshGreekForChoice();
-      }
+      refreshGreekForChoice();
     }
   }
 
@@ -933,7 +928,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
             renderCard();
           }
           const versions = greek.versionsFromItem(refreshed);
-          if (versions.some(v => v.greek === 'full')) {
+          const sel = selectedGreekIndex(refreshed);
+          const targetVer = sel != null ? versions[sel] : null;
+          const hasFull = targetVer ? targetVer.greek === 'full' : versions.some(v => v.greek === 'full');
+          if (hasFull) {
             paintGreek(versions, refreshed, res.watch);
           }
         }
