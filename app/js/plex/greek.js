@@ -61,14 +61,16 @@ export function versionsFromPayload(payload) {
   }));
 }
 
-function watchAttempt(watch) {
+export function watchAttempt(watch) {
+  if (!watch) return null;
   if (watch.attempt != null) return watch.attempt;
   if (watch.retry != null) return watch.retry;
   if (watch.tries != null) return watch.tries;
   return null;
 }
 
-function watchMax(watch) {
+export function watchMax(watch) {
+  if (!watch) return null;
   if (watch.max_attempts != null) return watch.max_attempts;
   if (watch.max != null) return watch.max;
   if (watch.max_retries != null) return watch.max_retries;

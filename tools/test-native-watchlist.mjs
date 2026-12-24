@@ -204,6 +204,10 @@ test('Greek summary appends retry and readiness context from watch', () => {
   assert.equal(greekSubs.summary(ready, { status: 'ready', matched_release: 'Dune.2021.1080p.BluRay' }),
     'Version 1: Greek · Dune.2021.1080p.BluRay');
   assert.equal(greekSubs.summary(ready, { status: 'ready' }), 'Version 1: Greek');
+  assert.equal(greekSubs.watchAttempt({ retry: 2 }), 2);
+  assert.equal(greekSubs.watchMax({ max_retries: 5 }), 5);
+  assert.equal(greekSubs.watchAttempt(null), null);
+  assert.equal(greekSubs.watchMax(null), null);
 });
 
 test('nativeSubtitles reads Guid ids and keeps Season 0', async () => {
