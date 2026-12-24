@@ -80,9 +80,9 @@ export function CatalogScreen(initial) {
     return record && record.state && record.state.playable;
   }
 
-  function renderButtons() {
+  function renderButtons(focusKey) {
     // Buttons can appear late (Trailer, availability): stay on the same button, not index.
-    const keep = buttons[buttonIndex] && buttons[buttonIndex].key;
+    const keep = focusKey || (buttons[buttonIndex] && buttons[buttonIndex].key);
     buttonsEl.innerHTML = '';
     buttons = [];
     const add = (icon, label, run, key = 'acquire') => {
@@ -134,6 +134,7 @@ export function CatalogScreen(initial) {
 
   async function addIt() {
     if (busy) return;
+    const focusKey = buttons[buttonIndex] && buttons[buttonIndex].key;
     busy = true;
     setText(note, '');
     renderButtons();
@@ -150,55 +151,62 @@ export function CatalogScreen(initial) {
       if (alive) setText(note, 'Couldn\'t add it: ' + e.message);
     } finally {
       busy = false;
-      if (alive) renderButtons();
+      if (alive) renderButtons(focusKey);
     }
   }
 
   async function saveIt() {
     if (busy || kidsOn()) return;
+    const server = session.server;
+    const focusKey = buttons[buttonIndex] && buttons[buttonIndex].key;
     busy = true;
     setText(note, '');
     renderButtons();
     try {
       await watchlist.nativeSave(item);
-      if (!alive) return;
+      if (!alive || session.server !== server || kidsOn()) return;
       saved = true;
       setText(note, 'Saved to your list. This does not request a download.');
     } catch (e) {
       error('save failed', e);
-      if (alive) setText(note, 'Couldn\'t save it: ' + e.message);
+      if (alive && session.server === server && !kidsOn()) setText(note, 'Couldn\'t save it: ' + e.message);
     } finally {
       busy = false;
-      if (alive) renderButtons();
+      if (alive) renderButtons(focusKey);
     }
   }
 
   async function unsaveIt() {
     if (busy || kidsOn()) return;
+    const server = session.server;
+    const focusKey = buttons[buttonIndex] && buttons[buttonIndex].key;
     busy = true;
     renderButtons();
     try {
       await watchlist.nativeRemove(item);
-      if (!alive) return;
+      if (!alive || session.server !== server || kidsOn()) return;
       saved = false;
       setText(note, 'Removed from your saved list.');
     } catch (e) {
       error('unsave failed', e);
-      if (alive) setText(note, 'Couldn\'t remove it: ' + e.message);
+      if (alive && session.server === server && !kidsOn()) setText(note, 'Couldn\'t remove it: ' + e.message);
     } finally {
       busy = false;
-      if (alive) renderButtons();
+      if (alive) renderButtons(focusKey);
     }
   }
 
   async function requestIt(search) {
     if (busy) return;
+    const server = session.server;
+    const focusKey = buttons[buttonIndex] && buttons[buttonIndex].key;
+    let authFailed = false;
     busy = true;
     setText(note, '');
     renderButtons();
     try {
       const r = await requests.acquire(item, { search });
-      if (!alive) return;
+      if (!alive || session.server !== server || kidsOn()) return;
       log('requested', item.title, r.status);
       const label = {
         'dry-run': 'Dry run is on in Orama Server.',
@@ -214,10 +222,15 @@ export function CatalogScreen(initial) {
       setText(note, label || 'Check request status in Orama Server.');
     } catch (e) {
       error('request failed', e);
-      if (alive) setText(note, 'Couldn\'t request it: ' + e.message);
+      if (e && (e.status === 401 || e.status === 403)) authFailed = true;
+      if (alive && session.server === server && !kidsOn()) setText(note, 'Couldn\'t request it: ' + e.message);
     } finally {
       busy = false;
-      if (alive) { renderButtons(); showDownload(); load(); }
+      if (alive) {
+        renderButtons(focusKey);
+        showDownload();
+        if (!authFailed) load();
+      }
     }
   }
 
@@ -273,6 +286,7 @@ export function CatalogScreen(initial) {
 
   async function load() {
     const gen = ++loadGen;
+    const server = session.server;
     art.cancelSample();
     if (arr) {
       checking = true;
@@ -286,7 +300,7 @@ export function CatalogScreen(initial) {
         watchlist.info().catch(() => null),
         savedP,
       ]);
-      if (!alive || gen !== loadGen) return;
+      if (!alive || gen !== loadGen || session.server !== server || kidsOn()) return;
       if (savedItems) {
         saved = savedItems.some(row => item.type === 'show' ? Number(row.tvdb) === Number(item.tvdb) : Number(row.tmdb) === Number(item.tmdb));
       }
@@ -310,7 +324,7 @@ export function CatalogScreen(initial) {
       discover.item(id).catch(e => { warn('catalog item failed', e.message); return null; }),
       discover.onWatchlist(id).catch(e => { warn('watchlist state failed', e.message); return false; }),
     ]);
-    if (!alive || gen !== loadGen) return;
+    if (!alive || gen !== loadGen || session.server !== server || kidsOn()) return;
     if (full) { item = Object.assign({}, initial, full); renderInfo(); showDownload(); }
     else if (visible) art.set(session.server, item);
     listed = state;

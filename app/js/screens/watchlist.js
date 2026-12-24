@@ -66,6 +66,7 @@ export function WatchlistScreen() {
   let unsub = null;
   let unsubReq = null;
   let reqGen = 0;
+  let companionError = '';
 
   const grid = new Grid({
     ...GRID_LAYOUT, captionH: 64,
@@ -80,7 +81,10 @@ export function WatchlistScreen() {
     return orderByStatus(raw.map(r => {
       const st = watchStatus(!!r.playable, downloads.find(r.source) || r.queued);
       const tile = Object.assign({}, r.source, r.playable || {});
-      tile.note = st.status === 'ready' ? 'Ready' : st.status === 'waiting' && r.requested ? 'Requested' : st.label;
+      tile.note = st.status === 'ready' ? 'Ready'
+        : st.status === 'waiting' && r.requested ? 'Requested'
+        : st.status === 'waiting' && !r.requested && r.saved ? 'Saved'
+        : st.label;
       tile.status = st.status;
       tile.wlKey = r.key;
       tile.wl = r;
@@ -99,7 +103,8 @@ export function WatchlistScreen() {
     grid.setTotal(items.length);
     paintFocus(onHeader || !items.length);
     setText(count, String(items.length));
-    setText(statusEl, items.length ? focusLine(grid.current(), kidsOn()) : 'Your Watchlist is empty. Search for a title to add it.');
+    setText(statusEl, items.length ? focusLine(grid.current(), kidsOn())
+      : companionError || 'Your Watchlist is empty. Search for a title to add it.');
     setText(refresh, 'Refresh');
     toggleClass(findBtn, 'hidden', !!items.length);
     if (!items.length) paintFocus(false);
@@ -152,6 +157,8 @@ export function WatchlistScreen() {
       byKey.set(row.key, Object.assign({}, prev, row, {
         saved: true,
         source: Object.assign({}, prev.source, row.source, { saved: true }),
+        playable: row.playable || prev.playable || null,
+        queued: row.queued || prev.queued || null,
         canRemove: true,
       }));
     });
@@ -165,6 +172,7 @@ export function WatchlistScreen() {
     const requested = currentRequests().map(requestRecord);
     if (kids) return requested;
     let saved = [];
+    companionError = '';
     try {
       const watchlist = await import('../plex/watchlist.js');
       if (watchlist.jellyfinTrusted()) {
@@ -181,6 +189,9 @@ export function WatchlistScreen() {
       // Authorization failures do not fall back to another request API.
       // Old or offline companions still keep the local request list.
       saved = [];
+      if (e && (e.status === 401 || e.status === 403)) {
+        companionError = e.message || 'Jellyfin watchlist authorization failed';
+      }
     }
     if (who !== identity()) return requested;
     return mergeJellyfin(saved, requested);

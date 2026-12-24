@@ -96,17 +96,23 @@ export function requestStatus(previous, availability, arrStatus, queue, unavaila
   return { status, unavailable, checking: !availability || availability.status === 'unknown' };
 }
 
+async function jellyfinCompanionModern() {
+  try {
+    await watchlist.nativeStatus();
+    return true;
+  } catch (e) {
+    // 404: a pre-3.0 companion. Other failures, including 401/403, stay closed.
+    if (e && e.status === 404) return false;
+    throw e;
+  }
+}
+
 async function requestExplicit(item, user) {
   if (session.server && session.server.kind === 'jellyfin') {
-    try {
-      return await watchlist.nativeRequest(item);
-    } catch (e) {
-      // Authorization failures stay closed. An older companion may still take
-      // the previous TV request route.
-      if (e && (e.status === 401 || e.status === 403)) throw e;
-      if (e && e.status === 404) return watchlist.requestTitle(item, user);
-      throw e;
-    }
+    // Probe without the Jellyfin token. Older companions keep the previous
+    // TV request route and never see X-Emby-Token.
+    if (!(await jellyfinCompanionModern())) return watchlist.requestTitle(item, user);
+    return watchlist.nativeRequest(item);
   }
   return watchlist.requestTitle(item, user);
 }
@@ -124,6 +130,11 @@ export function acquire(item, { search = false, triggerId = '', allowed = () => 
     if (!search && current.availability.status === 'ready') return { status: 'have', item: current.availability.item };
     if (!search && (triggerId || item.tasteReason) && current.availability.status !== 'missing') return { status: 'unavailable' };
     if (triggerId && current.source.arrStatus !== 'none') return { status: 'already-there' };
+    if (session.server && session.server.kind === 'jellyfin' && (search || triggerId)) {
+      // 3.0 companions must confirm this Jellyfin profile before search-again
+      // or auto-fetch. Restricted profiles (403) cannot bypass that check.
+      if (await jellyfinCompanionModern()) await watchlist.nativeSession();
+    }
     const previous = read(scope).find(r => r.key === key);
     const { type, title, year, tmdb, tvdb, imdb, thumb } = item;
     const row = {

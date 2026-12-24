@@ -157,6 +157,7 @@ export function signOut() {
   // Every MediaDash password, whichever owner or origin it was saved for.
   store.set('mdPasswords', undefined);
   store.set('mdPassword', undefined);
+  store.set('wsJellyfinShare', undefined);
   signOutHooks.forEach(fn => { try { fn(); } catch (e) { /* signing out still finishes */ } });
 }
 

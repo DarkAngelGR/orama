@@ -5,6 +5,7 @@
 // same machine as Plex.
 import * as store from '../util/store.js';
 import { session } from '../session.js';
+import { mediaIds } from './availability.js';
 
 export const DEFAULT_PORT = 8789;
 
@@ -22,9 +23,15 @@ export function manualUrl() {
 }
 
 export function setManualUrl(url) {
+  const prev = manualUrl();
   let u = (url || '').trim().replace(/\/+$/, '');
   if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;
   if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':' + DEFAULT_PORT;
+  // A new companion address must not inherit trust or the password saved for the old one.
+  if (prev && u !== prev) {
+    store.set('wsJellyfinShare', undefined);
+    store.set('wsPassword', undefined);
+  }
   store.set('wsUrl', u || undefined);
   if (u) setMode('manual');
   else if (mode() === 'manual') setMode('auto');
@@ -358,13 +365,27 @@ export async function nativeRequest(item) {
   return nativeCall('/api/tv/watchlist/request', { method: 'POST', body, timeout: 60000 });
 }
 
+// Companion capability probe: uses call() so a pre-3.0 server can 404 without
+// ever receiving the Jellyfin token.
+export async function nativeStatus() {
+  return call('/api/tv/watchlist/status');
+}
+
+export async function nativeSession() {
+  return nativeCall('/api/tv/watchlist/session');
+}
+
 export async function nativeSubtitles(item, episode) {
   const kind = episode ? 'episode' : item.type === 'show' ? 'show' : 'movie';
+  const ids = mediaIds(item || {});
   let q = 'kind=' + kind;
-  if (kind === 'movie') q += '&tmdb=' + encodeURIComponent(item.tmdb);
-  else q += '&tvdb=' + encodeURIComponent(item.tvdb || item.grandparentTvdb || '');
-  if (episode) q += '&season=' + encodeURIComponent(episode.parentIndex || episode.season) +
-    '&episode=' + encodeURIComponent(episode.index || episode.episode);
+  if (kind === 'movie') q += '&tmdb=' + encodeURIComponent(item.tmdb || ids.tmdb || '');
+  else q += '&tvdb=' + encodeURIComponent(item.tvdb || item.grandparentTvdb || ids.tvdb || '');
+  if (episode) {
+    const season = episode.parentIndex != null ? episode.parentIndex : episode.season;
+    const number = episode.index != null ? episode.index : episode.episode;
+    q += '&season=' + encodeURIComponent(season) + '&episode=' + encodeURIComponent(number);
+  }
   return nativeCall('/api/tv/watchlist/subtitles?' + q, { timeout: 15000 });
 }
 

@@ -202,9 +202,29 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     }
   }
 
-  function paintGreek(versions) {
-    greekText = versions && versions.length ? greek.summary(versions) : '';
+  function greekStillCurrent(gen, who) {
+    return alive && gen === greekGen && who === session.server && !kidsOn();
+  }
+
+  function selectedGreekIndex(subject) {
+    if (!choice || !subject || choice.key !== subject.ratingKey) return null;
+    const medias = (choice.full && choice.full.Media) || subject.Media || [];
+    if (medias.length <= 1) return null;
+    return choice.mediaIndex;
+  }
+
+  function paintGreek(versions, subject) {
+    const selected = selectedGreekIndex(subject);
+    if (versions && versions.length && selected != null && versions[selected]) {
+      greekText = greek.summary([versions[selected]]);
+    } else {
+      greekText = versions && versions.length ? greek.summary(versions) : '';
+    }
     paintMeta();
+  }
+
+  function refreshGreekForChoice() {
+    if (choice && choice.full) loadGreek(choice.full);
   }
 
   async function loadGreek(targetItem) {
@@ -220,29 +240,30 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       if (subject && (subject.type === 'movie' || subject.type === 'episode') && session.server.mediaDetails) {
         if (!subject.Media || !subject.Media.length) {
           const detailed = await session.server.mediaDetails(subject.ratingKey);
-          if (!alive || gen !== greekGen || who !== session.server) return;
+          if (!greekStillCurrent(gen, who)) return;
           if (detailed) full = detailed;
         }
       }
       if (full && (full.type === 'movie' || full.type === 'episode') && full.Media && full.Media.length) {
-        if (!alive || gen !== greekGen) return;
-        paintGreek(greek.versionsFromItem(full));
+        if (!greekStillCurrent(gen, who)) return;
+        paintGreek(greek.versionsFromItem(full), full);
         return;
       }
       if (watchlist.jellyfinTrusted() && subject) {
+        const showTvdb = guidOf(item, 'tvdb') || item.tvdb || subject.grandparentTvdb;
         const payload = await watchlist.nativeSubtitles(
-          subject.type === 'episode' ? { type: 'show', tvdb: subject.tvdb, title: subject.grandparentTitle } : subject,
+          subject.type === 'episode' ? { type: 'show', tvdb: showTvdb, title: subject.grandparentTitle, Guid: item.Guid } : subject,
           subject.type === 'episode' ? subject : null,
         );
-        if (!alive || gen !== greekGen || who !== session.server) return;
-        paintGreek(greek.versionsFromPayload(payload));
+        if (!greekStillCurrent(gen, who)) return;
+        paintGreek(greek.versionsFromPayload(payload), full || subject);
         return;
       }
-      if (!alive || gen !== greekGen) return;
-      paintGreek(greek.versionsFromItem(full || subject));
+      if (!greekStillCurrent(gen, who)) return;
+      paintGreek(greek.versionsFromItem(full || subject), full || subject);
     } catch (e) {
-      if (!alive || gen !== greekGen) return;
-      paintGreek([{ index: 1, label: 'Version 1', greek: 'unknown' }]);
+      if (!greekStillCurrent(gen, who)) return;
+      paintGreek([{ index: 1, label: 'Version 1', greek: 'unknown' }], subject);
     }
   }
 
@@ -723,6 +744,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       rememberVersion(choice.full, i);
       resetStreams();
       renderCard();
+      refreshGreekForChoice();
     });
   }
 
@@ -805,6 +827,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           const current = remapStream(streamsOf(currentPart(), 3), subtitle, { jellyfin: !!found.item.jellyfin });
           if (current) choice.subId = current.id;
           renderCard();
+          refreshGreekForChoice();
           pickSubtitles(found.focus);
           return true;
         }
@@ -812,6 +835,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         saveStreams();
         rememberPick();
         renderCard();
+        refreshGreekForChoice();
         return true;
       },
     });
@@ -884,6 +908,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
           saveStreams();
           rememberPick();
           renderCard();
+          loadGreek(full);
           notice(langName(result.language) + ' subtitles added and selected', 5000);
           return;
         }
@@ -1193,12 +1218,17 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
   let epTimer = 0;
   function showEpisode(ep) {
     clearTimeout(epTimer);
-    if (!ep) return;
-    loadGreek(ep);
+    if (!ep) {
+      paintGreek([]);
+      return;
+    }
     const season = seasons[seasonIndex];
     if (season) seasonEpisode.set(String(season.ratingKey || 'top'), ep.ratingKey);
-    if (ep.summary || epFull.has(ep.ratingKey)) return;
+    // Debounce Greek lookup with the same rest as the summary fetch so holding
+    // Down does not fire a companion request per episode.
     epTimer = setTimeout(() => {
+      loadGreek(ep);
+      if (ep.summary || epFull.has(ep.ratingKey)) return;
       session.server.metadata(ep.ratingKey).then(full => {
         epFull.set(ep.ratingKey, full || {});
         if (alive && episodes) episodes.setSummary(ep, (full && full.summary) || '');
@@ -1290,7 +1320,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
     episodes.setEpisodes(eps, index, top);
     episodes.setLabel(seasonLabel(season, eps.length));
     showEpisode(episodes.current());
-    loadGreek(episodes.current());
+    if (!eps.length) paintGreek([]);
     if (enterEpisodes) {
       enterEpisodes = false;
       if (eps.length && zone === 'seasons') zone = 'episodes';
@@ -1369,7 +1399,10 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
       renderCard();
       fullCache.clear();
       renderHeader();
-      loadGreek(item.type === 'show' ? (episodes && episodes.current()) || item : item);
+      // A show's Greek status belongs to the focused episode, which is not
+      // loaded yet. Movies and episode pages can look it up immediately.
+      if (item.type === 'show') paintGreek([]);
+      else loadGreek(item);
       renderCast();
       renderCollection();
       loadTrailer(gen);
@@ -1409,6 +1442,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         else if (kept) seasonIndex = Math.max(0, Math.min(keepSeasonIndex, seasons.length - 1));
         else seasonIndex = pref >= 0 ? pref : Math.max(0, deckSeason);
         renderSeasons();
+        if (!seasons[seasonIndex]) paintGreek([]);
         if (seasons[seasonIndex]) {
           const focus = fromPlayer
             ? (onTop || place >= 0 ? { key: fromPlayer.key, next: fromPlayer.finished } : null)

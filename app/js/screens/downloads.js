@@ -66,7 +66,7 @@ export function DownloadsScreen() {
     list.innerHTML = '';
     items = [
       { label: 'Orama Server', value: status, run: check, action: 'Check again' },
-      { label: 'Connection', value: m === 'off' ? 'Off' : (isJellyfin() || m === 'manual') ? 'Saved address' : 'Automatic',
+      { label: 'Connection', value: m === 'off' ? 'Off' : isJellyfin() && !watchlist.manualUrl() ? 'Not set' : (isJellyfin() || m === 'manual') ? 'Saved address' : 'Automatic',
         run: () => { watchlist.setMode(m === 'off' ? (watchlist.manualUrl() || isJellyfin() ? 'manual' : 'auto') : 'off'); check(); } },
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
       { label: 'Password', value: watchlist.password() ? 'Set' : 'None', run: editPassword },

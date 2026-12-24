@@ -191,8 +191,12 @@ function streamOf(itemId, src, s) {
 }
 
 function mediaOf(it) {
-  return (it.MediaSources || []).filter(src => src && src.Id).map(src => {
-    const streams = (src.MediaStreams || it.MediaStreams || []).map(s => s && streamOf(it.Id, src, s)).filter(Boolean);
+  const sources = it.MediaSources || [];
+  return sources.filter(src => src && src.Id).map(src => {
+    // Multi-version items must not copy the primary file's streams onto a
+    // secondary MediaSource that omitted MediaStreams.
+    const fallback = sources.length <= 1 ? it.MediaStreams : null;
+    const streams = (src.MediaStreams || fallback || []).map(s => s && streamOf(it.Id, src, s)).filter(Boolean);
     const v = streams.find(s => s.streamType === 1) || {};
     const container = String(src.Container || '').split(',')[0].toLowerCase();
     return {
