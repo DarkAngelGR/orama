@@ -81,6 +81,8 @@ async function deliver(level, where, message) {
     const ws = await import('../plex/watchlist.js');
     const base = ws.baseUrl();
     if (!base) return;
+    // Read with the address: it can change during the await below.
+    const pw = ws.password();
     const msg = gate(level, bucket, message, Date.now());
     if (!msg) return;
     let device = 'TV';
@@ -91,7 +93,6 @@ async function deliver(level, where, message) {
     const body = reportBody({ level, where, message: msg, version: VERSION, device });
     if (!body) return;
     const headers = { 'Content-Type': 'application/json' };
-    const pw = ws.password();
     if (pw) {
       try { headers.Authorization = 'Basic ' + btoa('flexplex:' + pw); } catch (e) { return; }
     }
