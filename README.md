@@ -93,6 +93,11 @@ decoder do the work, so your server barely notices you're watching.
 
 ## Features
 
+> [!NOTE]
+> This page describes `main`. Some of it is newer than the latest release: to get it now,
+> [build from source](#install-on-a-samsung-tv). Features that go through Orama Server also need
+> [Orama Server built from its `main`](https://github.com/DarkAngelGR/orama-server#the-38-alpha-on-main).
+
 #### Watching
 - **Pick before you play:** version, quality, audio and subtitles, or set your languages once for
   everything. Every show remembers the audio and subtitles you chose for it.
@@ -117,6 +122,10 @@ decoder do the work, so your server barely notices you're watching.
   play from the start, open the show, mark it watched or remove it.
 - **Smart search:** type *80s horror*, *unwatched comedies under 2 hours* or *Keanu Reeves
   movies* and get matches from your library. No AI involved.
+- **AI picks** (optional): describe what you're in the mood for and get a second row of titles
+  to request. See [AI discovery](#ai-discovery).
+- **Greek subtitles at a glance:** title pages say whether a version has full Greek subtitles.
+- **Actor pages:** biography, birth facts and the titles your server doesn't have.
 - Each library remembers its sort and filters, per profile.
 
 #### Your server, and beyond it
@@ -129,6 +138,8 @@ decoder do the work, so your server barely notices you're watching.
   yet, one press away from being requested.
 - **Live library:** scans and downloads show up on Home as they happen, and a new arrival is
   marked ready to watch.
+- **Lists, follows and requests** (Jellyfin, through Orama Server): your own named lists, what
+  is available or waiting for approval, followed actors and directors, and an upcoming calendar.
 - **Delete** a title from its page (server owner only), and from Sonarr or Radarr too.
 - **Server**, for the owner: the health of the media server, what's downloading and what
   needs an update, with a few safe actions. Powered by MediaDash.
@@ -138,10 +149,26 @@ decoder do the work, so your server barely notices you're watching.
   Jellyfin, Quick Connect or a password, with quick switching between people.
 - **Watch Together:** watch in sync with a Plex friend, even on Plex Web, or with a SyncPlay group
   on Jellyfin. Whoever pauses, plays or skips moves everyone.
+- **Shared lists and Movie Night** (Jellyfin, through Orama Server): opt in to share a list,
+  and see what more than one person wants to watch.
 - **Kids mode:** a maximum rating and a PIN. Anything above it is hidden everywhere and won't
   play, and requesting and deleting are off.
 - **Updates from the TV** with the optional [Orama Server](#orama-server), and a seasonal look
   for the holidays that you can turn off.
+
+## AI discovery
+
+Optional, and off unless you set it up. It needs
+[Orama Server with the AI service](https://github.com/DarkAngelGR/orama-server/tree/main/recommendations).
+
+- Home rows based on what you watched, description search, moods, and a slider for how
+  adventurous the picks are.
+- **Your taste** on a title you don't have: more like this, less like this, or hide it.
+- **AI quality report:** how many picks were shown, opened and requested.
+
+Orama sends your sign-in token only to an **HTTPS** Orama Server address with a certificate the
+TV trusts, entered in **Settings › Download service**. Kids mode and restricted profiles get no
+personalised AI results.
 
 ## Install on a Samsung TV
 
