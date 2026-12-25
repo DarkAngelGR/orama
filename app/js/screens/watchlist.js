@@ -116,6 +116,8 @@ export function WatchlistScreen() {
   houseBtn.textContent = 'Household';
   const nightBtn = h('div', 'btn watch-view hidden', controls);
   nightBtn.textContent = 'Movie Night';
+  const listsBtn = h('div', 'btn watch-view hidden', controls);
+  listsBtn.textContent = 'Lists';
   const shareBtn = h('div', 'btn watch-share hidden', controls);
   shareBtn.textContent = 'Share: Off';
   const filterBtn = h('div', 'btn watch-filter hidden', controls);
@@ -131,6 +133,7 @@ export function WatchlistScreen() {
       list.push(mineBtn, houseBtn, nightBtn, shareBtn);
       if (view === 'night') list.push(filterBtn);
     }
+    if (listsReady && isJellyfin() && !kidsOn()) list.push(listsBtn);
     return list;
   }
   function paintFocus(on) {
@@ -139,7 +142,7 @@ export function WatchlistScreen() {
     else onFind = false;
     const buttons = headerButtons();
     if (headIndex >= buttons.length) headIndex = Math.max(0, buttons.length - 1);
-    [refresh, mineBtn, houseBtn, nightBtn, shareBtn, filterBtn].forEach(btn => {
+    [refresh, mineBtn, houseBtn, nightBtn, shareBtn, filterBtn, listsBtn].forEach(btn => {
       toggleClass(btn, 'focus', false);
     });
     if (on && !onFind && buttons[headIndex]) toggleClass(buttons[headIndex], 'focus', true);
@@ -156,10 +159,17 @@ export function WatchlistScreen() {
   let reqGen = 0;
   let companionError = '';
   let householdReady = false;
+  let listsReady = false;
+  let customLists = [];
+  let openList = 0;
+  let availByKey = {};
   let householdShared = false;
   let householdProfiles = [];
   let householdMe = null;
   let view = 'mine';
+  // Which view `raw` was loaded for. A failed switch restores this, not the
+  // last button press, so a second press cannot leave Mine rows under Household.
+  let loadedView = 'mine';
   let shareBusy = false;
   let nightKind = 'all';
   let nightOverlap = false;
@@ -167,6 +177,7 @@ export function WatchlistScreen() {
   let nightProfiles = null;
   let lastWho = '';
   let lastKids = false;
+  let destroyed = false;
 
   const grid = new Grid({
     ...GRID_LAYOUT, captionH: 64,
@@ -196,6 +207,14 @@ export function WatchlistScreen() {
     paintHouseholdControls();
   }
 
+  function restoreLoadedView() {
+    if (view !== loadedView) view = loadedView || 'mine';
+  }
+
+  function loadStillCurrent(who, kids, gen) {
+    return gen === generation && who === identity() && kidsOn() === kids;
+  }
+
   function householdCached() {
     return view !== 'mine'
       || (raw || []).some(r => r && (r.household || r.night))
@@ -209,6 +228,7 @@ export function WatchlistScreen() {
     const cached = householdCached();
     hideHousehold();
     view = 'mine';
+    loadedView = 'mine';
     if (cached) {
       raw = [];
       items = [];
@@ -223,9 +243,15 @@ export function WatchlistScreen() {
     toggleClass(nightBtn, 'hidden', !show);
     toggleClass(shareBtn, 'hidden', !show);
     toggleClass(filterBtn, 'hidden', !show || view !== 'night');
+    toggleClass(listsBtn, 'hidden', !(listsReady && isJellyfin() && !kidsOn()));
     toggleClass(mineBtn, 'on', show && view === 'mine');
     toggleClass(houseBtn, 'on', show && view === 'household');
     toggleClass(nightBtn, 'on', show && view === 'night');
+    toggleClass(listsBtn, 'on', listsReady && view === 'lists');
+    if (listsReady && openList) {
+      const current = customLists.filter(row => row.id === openList)[0];
+      setText(listsBtn, current && current.name ? current.name : 'Lists');
+    } else setText(listsBtn, 'Lists');
     setText(shareBtn, householdShared ? 'Share: On' : 'Share: Off');
     if (!show) headIndex = 0;
   }
@@ -241,6 +267,7 @@ export function WatchlistScreen() {
     if (companionError) return companionError;
     if (view === 'household') return 'No shared household titles yet.';
     if (view === 'night') return nightOverlap ? 'No overlapping Movie Night titles yet.' : 'No Movie Night picks yet.';
+    if (view === 'lists') return 'This list is empty.';
     return 'Your Watchlist is empty. Search for a title to add it.';
   }
 
@@ -252,7 +279,11 @@ export function WatchlistScreen() {
       if (view === 'household') tile.note = householdNote(r, st.status);
       else if (view === 'night') tile.note = movieNightNote(r, st.status);
       else {
+        const avail = availByKey[r.key];
         tile.note = st.status === 'ready' ? 'Ready'
+          : avail && avail.status === 'waiting' ? 'Waiting for release'
+          : avail && avail.status === 'available' ? 'Available to request'
+          : avail && avail.status === 'in_library' ? 'In library'
           : st.status === 'waiting' && r.requested ? 'Requested'
           : st.status === 'waiting' && !r.requested && r.saved ? 'Saved'
           : st.label;
@@ -410,6 +441,24 @@ export function WatchlistScreen() {
         const rows = await watchlist.nativeList();
         if (who !== identity() || kidsOn()) return requested;
         saved = (rows || []).map(row => savedRecord(watchlist.savedCatalog(row)));
+        try {
+          const avail = await watchlist.nativeAvailability();
+          availByKey = {};
+          (avail || []).forEach(item => {
+            const key = item.kind === 'show' ? 'show:tvdb:' + item.tvdb : 'movie:tmdb:' + item.tmdb;
+            availByKey[key] = item;
+          });
+        } catch (e) {
+          if (e && e.status !== 404) availByKey = {};
+        }
+        try {
+          customLists = await watchlist.nativeLists();
+          listsReady = true;
+        } catch (e) {
+          listsReady = false;
+          customLists = [];
+          if (view === 'lists') view = 'mine';
+        }
         await Promise.all(saved.map(async row => {
           if (!session.server || !session.server.findPlayable) return;
           const found = await session.server.findPlayable(row.source).catch(() => null);
@@ -426,6 +475,14 @@ export function WatchlistScreen() {
     }
     if (who !== identity() || kidsOn()) return requested;
     return mergeJellyfin(saved, requested);
+  }
+
+  async function loadCustomList() {
+    const watchlist = await import('../plex/watchlist.js');
+    if (!openList && customLists.length) openList = customLists[0].id;
+    if (!openList) return [];
+    const rows = await watchlist.nativeListItems(openList);
+    return (rows || []).map(row => savedRecord(watchlist.savedCatalog(row)));
   }
 
   async function loadHousehold(who, kids, gen) {
@@ -458,10 +515,16 @@ export function WatchlistScreen() {
     return rows;
   }
 
-  async function load(restoreView) {
+  async function load() {
+    if (destroyed) return;
     const gen = ++generation;
     const who = identity();
     const kids = kidsOn();
+    if (loaded && lastWho && who !== lastWho) {
+      raw = [];
+      items = [];
+      loadedView = view;
+    }
     lastWho = who;
     lastKids = kids;
     if (!loaded) setText(statusEl, 'Loading…');
@@ -470,11 +533,14 @@ export function WatchlistScreen() {
         hideHousehold();
         const list = await loadPlex();
         if (gen !== generation) return;
+        if (!loadStillCurrent(who, kids, gen)) {
+          load();
+          return;
+        }
         const first = !loaded;
         raw = list;
         loaded = true;
-        lastWho = identity();
-        lastKids = kidsOn();
+        loadedView = 'mine';
         if (first && list.length && !rail.isOpen()) onHeader = false;
         paint();
         return;
@@ -486,25 +552,35 @@ export function WatchlistScreen() {
         if (loaded) paint();
         const list = await loadJellyfin();
         if (gen !== generation) return;
+        if (!loadStillCurrent(who, kids, gen)) {
+          load();
+          return;
+        }
         if (kidsOn()) leaveHouseholdForKids();
         raw = list;
         loaded = true;
-        lastWho = identity();
-        lastKids = kidsOn();
+        loadedView = 'mine';
         paint();
         return;
       }
       await probeHousehold(who, kids, gen);
-      if (gen !== generation || who !== identity()) return;
+      if (gen !== generation) return;
+      if (!loadStillCurrent(who, kids, gen)) {
+        load();
+        return;
+      }
       if (kidsOn()) {
         leaveHouseholdForKids();
         if (loaded) paint();
         const mine = await loadJellyfin();
         if (gen !== generation) return;
+        if (!loadStillCurrent(who, kids, gen)) {
+          load();
+          return;
+        }
         raw = mine;
         loaded = true;
-        lastWho = identity();
-        lastKids = kidsOn();
+        loadedView = 'mine';
         paint();
         return;
       }
@@ -512,27 +588,34 @@ export function WatchlistScreen() {
       let list;
       if (view === 'household' && householdReady) list = await loadHousehold(who, kids, gen);
       else if (view === 'night' && householdReady) list = await loadMovieNight(who, kids, gen);
+      else if (view === 'lists' && listsReady) list = await loadCustomList();
       else list = await loadJellyfin();
-      if (gen !== generation || who !== identity()) return;
+      if (gen !== generation) return;
       if (kidsOn() || kidsOn() !== kids) {
         leaveHouseholdForKids();
         if (loaded) paint();
         list = await loadJellyfin();
         if (gen !== generation) return;
+        view = 'mine';
+      }
+      if (!loadStillCurrent(who, kids, gen)) {
+        load();
+        return;
       }
       const first = !loaded;
       raw = list;
       loaded = true;
-      lastWho = identity();
-      lastKids = kidsOn();
+      loadedView = view;
       if (first && list.length && !rail.isOpen()) onHeader = false;
       paint();
     } catch (e) {
       if (gen !== generation) return;
+      if (!loadStillCurrent(who, kids, gen)) {
+        load();
+        return;
+      }
       error('watchlist failed', e);
       loaded = true;
-      lastWho = identity();
-      lastKids = kidsOn();
       if (kidsOn()) leaveHouseholdForKids();
       if (view !== 'mine' && e && e.status === 404) {
         hideHousehold();
@@ -540,7 +623,7 @@ export function WatchlistScreen() {
         load();
         return;
       }
-      if (restoreView && restoreView !== view) view = restoreView;
+      restoreLoadedView();
       paintHouseholdControls();
       paint();
       if (!items.length) paintFocus(true);
@@ -561,6 +644,7 @@ export function WatchlistScreen() {
       if (view !== 'mine' || kidsOn() || gen !== generation || rGen !== reqGen || who !== identity()) return;
       raw = list;
       loaded = true;
+      loadedView = 'mine';
       paint();
     }).catch(() => {});
   }
@@ -644,7 +728,7 @@ export function WatchlistScreen() {
       }
       const next = !householdShared;
       const data = await watchlist.nativeHouseholdShare(next);
-      if (stale(who, kids, gen) || who !== identity() || kidsOn()) {
+      if (who !== identity() || kidsOn()) {
         if (kidsOn()) {
           leaveHouseholdForKids();
           if (loaded) paint();
@@ -654,6 +738,13 @@ export function WatchlistScreen() {
       }
       householdShared = data && data.shared != null ? !!data.shared : next;
       paintHouseholdControls();
+      // Refresh can bump generation while the POST is in flight. Keep the
+      // server result on the label, then reload so a stale probe cannot
+      // paint Share: Off after the server already turned sharing on.
+      if (stale(who, kids, gen)) {
+        if (!destroyed) load();
+        return;
+      }
       await probeHousehold(who, kids, generation);
       if (who !== identity() || kidsOn()) {
         leaveHouseholdForKids();
@@ -754,15 +845,25 @@ export function WatchlistScreen() {
     choose(tile);
   }
 
+  function cycleLists() {
+    if (!customLists.length) {
+      notice('No custom lists yet');
+      return;
+    }
+    const ids = customLists.map(row => row.id);
+    const at = ids.indexOf(openList);
+    openList = ids[(at + 1) % ids.length];
+    switchView('lists');
+  }
+
   function switchView(next) {
     if (view === next) {
       load();
       return;
     }
-    const prevView = view;
     view = next;
     paintHouseholdControls();
-    load(prevView);
+    load();
   }
 
   function activateHeader() {
@@ -772,6 +873,7 @@ export function WatchlistScreen() {
     else if (btn === mineBtn) switchView('mine');
     else if (btn === houseBtn) switchView('household');
     else if (btn === nightBtn) switchView('night');
+    else if (btn === listsBtn) cycleLists();
     else if (btn === shareBtn) toggleShare();
     else if (btn === filterBtn) openNightFilter();
   }
@@ -819,6 +921,7 @@ export function WatchlistScreen() {
       if (unsubReq) { unsubReq(); unsubReq = null; }
     },
     destroy() {
+      destroyed = true;
       generation++;
       reqGen++;
       rail.destroy();

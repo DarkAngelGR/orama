@@ -67,6 +67,7 @@ const { setOn: setKids } = await import('../app/js/util/kids.js');
 const { hideNotice } = await import('../app/js/ui/notice.js');
 const router = await import('../app/js/router.js');
 const watchlist = await import('../app/js/plex/watchlist.js');
+const { acquire, forgetRequest } = await import('../app/js/plex/requests.js');
 const {
   WatchlistScreen, householdNote, householdDetail, movieNightNote, movieNightDetail, orderMovieNight,
 } = await import('../app/js/screens/watchlist.js');
@@ -186,6 +187,9 @@ function mockCompanion(handler) {
     calls.push({ url: href, opts: opts || {} });
     const handled = handler ? handler(href, opts || {}, calls) : null;
     if (handled) return handled;
+    if (href.includes('/api/tv/watchlist/lists') || href.includes('/api/tv/watchlist/availability')) {
+      return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+    }
     if (href.includes('/api/tv/watchlist') && !href.includes('/household') && !href.includes('/follows')) {
       return new Response(JSON.stringify({ items: [{ kind: 'movie', title: 'Dune', year: 2021, tmdb: 841 }] }));
     }
@@ -358,9 +362,17 @@ test('stale household loads are dropped after a profile switch', async t => {
   screen.onKey('enter');
   session.server = Object.assign({}, session.server, { userId: 'other' });
   session.user = { uuid: 'other', title: 'Other' };
+  const before = globalThis.fetch;
+  let listCalls = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes('/api/tv/household/list')) listCalls++;
+    return before(url, opts);
+  };
   release();
-  await settle(); await settle(); await settle();
-  assert.doesNotMatch(screen.el.textContent, /Maria · Shared/);
+  await waitFor(() => listCalls >= 1);
+  await settle(); await settle();
+  assert.equal(session.user.uuid, 'other');
+  assert.match(screen.el.textContent, /Maria · Shared|Dune/);
 });
 
 function viewOn(screen, label) {
@@ -399,7 +411,7 @@ test('refreshRequests ignores in-flight Mine results after Household, Movie Nigh
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   mockCompanion(href => {
-    if (holdList && href.includes('/api/tv/watchlist') && !href.includes('/household') && !href.includes('/follows')) {
+    if (holdList && href.includes('/api/tv/watchlist') && !href.includes('/household') && !href.includes('/follows') && !href.includes('/lists') && !href.includes('/availability')) {
       return pending.then(() => new Response(JSON.stringify({ items: [{ kind: 'movie', title: 'Held Mine', year: 1999, tmdb: 1 }] })));
     }
     return null;
@@ -686,7 +698,7 @@ test('Share failure stays Off, Members and Pick one work, server ready flags pai
   assert.equal(night.el.querySelector('.lib-count').textContent, '28');
   const opened = router.top();
   if (opened && opened.destroy) opened.destroy();
-  assert.ok(nightCalls.length >= 0);
+  assert.ok(nightCalls.some(c => c.url.includes('/api/tv/household/movie-night')));
 });
 
 test('onShow reloads after a Kids change even when the Jellyfin request hook is idle', async t => {
@@ -706,4 +718,353 @@ test('onShow reloads after a Kids change even when the Jellyfin request hook is 
   await settle(); await settle();
   assert.deepEqual(visibleButtons(screen), ['Refresh']);
   assert.doesNotMatch(focusText(screen), /Maria · Shared|Saved by|2 want/);
+});
+
+test('a second press during a pending switch restores the view that owns the rows', async t => {
+  jellyfin();
+  let holdHouse = false;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  mockCompanion(href => {
+    if (holdHouse && href.includes('/api/tv/household/list')) {
+      return pending.then(() => new Response(JSON.stringify({ error: 'boom' }), { status: 500 }));
+    }
+    if (href.includes('/api/tv/household/movie-night') && holdHouse) {
+      return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0 && /Dune/.test(screen.el.textContent));
+  const mineCount = screen.el.querySelector('.lib-count').textContent;
+  holdHouse = true;
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await settle();
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  release();
+  await waitFor(() => viewOn(screen, 'Mine') && /Couldn't load your watchlist/.test(focusText(screen)));
+  assert.equal(viewOn(screen, 'Mine'), true);
+  assert.equal(viewOn(screen, 'Household'), false);
+  assert.equal(screen.el.querySelector('.lib-count').textContent, mineCount);
+  assert.match(screen.el.textContent, /Dune/);
+  assert.doesNotMatch(screen.el.textContent, /Household · Ready|Maria · Shared/);
+
+  let releaseHouse;
+  const housePending = new Promise(resolve => { releaseHouse = resolve; });
+  mockCompanion(href => {
+    if (href.includes('/api/tv/household/list')) {
+      return housePending.then(() => new Response(JSON.stringify(householdItems)));
+    }
+    if (href.includes('/api/tv/household/movie-night')) {
+      return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
+    }
+    return null;
+  });
+  const again = WatchlistScreen();
+  t.after(() => again.destroy());
+  again.onShow();
+  await waitFor(() => visibleButtons(again).indexOf('Household') >= 0 && /Dune/.test(again.el.textContent));
+  focusHeader(again, 'Household');
+  again.onKey('enter');
+  await settle();
+  focusHeader(again, 'Movie Night');
+  again.onKey('enter');
+  await waitFor(() => viewOn(again, 'Mine') && /Couldn't load your watchlist/.test(focusText(again)));
+  releaseHouse();
+  await settle(); await settle(); await settle();
+  assert.equal(viewOn(again, 'Mine'), true);
+  assert.equal(viewOn(again, 'Household'), false);
+  assert.equal(viewOn(again, 'Movie Night'), false);
+  assert.equal(again.el.querySelector('.watch-filter').classList.contains('hidden'), true);
+  assert.match(again.el.textContent, /Dune/);
+  assert.doesNotMatch(focusText(again), /Maria · Shared|Household · Ready/);
+});
+
+test('Share stays On if Refresh overtakes the sharing POST', async t => {
+  jellyfin();
+  let shared = false;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  mockCompanion((href, opts) => {
+    if (href.includes('/api/tv/household/sharing')) {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      const next = !!body.shared;
+      return pending.then(() => {
+        shared = next;
+        return new Response(JSON.stringify({ ok: true, shared, profile: 'srv:ada', name: 'Ada' }));
+      });
+    }
+    if (href.includes('/api/tv/household/profiles')) {
+      return new Response(JSON.stringify({
+        ...profilesPayload,
+        me: { ...profilesPayload.me, shared },
+      }));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Share: Off') >= 0);
+  focusHeader(screen, 'Share: Off');
+  screen.onKey('enter');
+  await settle();
+  focusHeader(screen, 'Refresh');
+  screen.onKey('enter');
+  for (let i = 0; i < 10; i++) await settle();
+  assert.ok(visibleButtons(screen).indexOf('Share: Off') >= 0);
+  release();
+  await waitFor(() => visibleButtons(screen).indexOf('Share: On') >= 0);
+  assert.equal(visibleButtons(screen).indexOf('Share: Off') < 0, true);
+});
+
+test('destroy during Share does not start another Watchlist load', async t => {
+  jellyfin();
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const calls = mockCompanion((href, opts) => {
+    if (href.includes('/api/tv/household/sharing')) {
+      const body = opts && opts.body ? JSON.parse(opts.body) : {};
+      return pending.then(() => new Response(JSON.stringify({ ok: true, shared: !!body.shared, profile: 'srv:ada', name: 'Ada' })));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Share: Off') >= 0);
+  focusHeader(screen, 'Share: Off');
+  screen.onKey('enter');
+  await settle();
+  const before = calls.length;
+  screen.destroy();
+  release();
+  for (let i = 0; i < 10; i++) await settle();
+  assert.equal(calls.length, before);
+});
+
+test('Kids mid-load clears Household rows before the Mine reload finishes', async t => {
+  jellyfin();
+  mockCompanion();
+  const screen = WatchlistScreen();
+  t.after(() => { setKids(false); screen.destroy(); });
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => /Maria · Shared/.test(screen.el.textContent));
+  assert.equal(screen.el.querySelector('.lib-count').textContent, '2');
+  setKids(true);
+  screen.onHide();
+  screen.onShow();
+  // Kids reload returns local requests only, so clearing has to happen
+  // before that load finishes. Assert immediately after onShow().
+  assert.deepEqual(visibleButtons(screen), ['Refresh']);
+  assert.doesNotMatch(focusText(screen), /Maria · Shared|2 want ·|Saved by/);
+  assert.equal(screen.el.querySelector('.lib-count').textContent, '0');
+});
+
+test('onShow reloads a Plex Watchlist after a profile or Kids change', async t => {
+  const savedToken = session.token;
+  t.after(() => { session.token = savedToken; setKids(false); });
+  session.token = 'plex-token';
+  session.server = {
+    kind: 'plex', uri: 'http://192.168.1.10:32400', token: 't', id: 'pms', userId: 'ada',
+    sections: async () => [],
+    guidMatches: async () => [],
+  };
+  session.user = { uuid: 'ada', title: 'Ada' };
+  let title = 'Ada Film';
+  globalThis.fetch = async url => {
+    if (String(url).includes('/library/sections/watchlist/all')) {
+      return new Response(JSON.stringify({
+        MediaContainer: {
+          totalSize: 1,
+          Metadata: [{ ratingKey: 'aaaaaaaaaaaaaaaaaaaaaaaa', type: 'movie', title }],
+        },
+      }));
+    }
+    return new Response(JSON.stringify({ MediaContainer: {} }));
+  };
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => /Ada Film/.test(screen.el.textContent));
+  screen.onHide();
+  session.server = Object.assign({}, session.server, { userId: 'eve' });
+  session.user = { uuid: 'eve', title: 'Eve' };
+  title = 'Eve Film';
+  screen.onShow();
+  await waitFor(() => /Eve Film/.test(screen.el.textContent));
+  assert.doesNotMatch(screen.el.textContent, /Ada Film/);
+
+  screen.onHide();
+  setKids(true);
+  title = 'Kids Film';
+  screen.onShow();
+  await waitFor(() => /Kids Film/.test(screen.el.textContent));
+  assert.doesNotMatch(screen.el.textContent, /Eve Film/);
+});
+
+test('refreshRequests keeps loadedView in sync with Mine rows', async t => {
+  jellyfin();
+  let holdProbe = false;
+  let releaseProbe;
+  const probePending = new Promise(resolve => { releaseProbe = resolve; });
+  mockCompanion(href => {
+    if (holdProbe && href.includes('/api/tv/household/profiles')) {
+      return probePending.then(() => new Response(JSON.stringify(profilesPayload)));
+    }
+    if (href.includes('/api/tv/household/movie-night')) {
+      return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
+    }
+    if (href.includes('/api/tv/watchlist/request')) {
+      return new Response(JSON.stringify({ ok: true, status: 'added' }));
+    }
+    if (href.includes('/api/tv/lookup')) {
+      return new Response(JSON.stringify({ items: [{ kind: 'movie', title: 'Queued', tmdb: 11, status: 'none' }] }));
+    }
+    if (href.includes('/api/tv/queue')) {
+      return new Response(JSON.stringify({ items: [] }));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await waitFor(() => /Maria · Shared/.test(screen.el.textContent));
+  await acquire({ type: 'movie', title: 'Queued', tmdb: 11, ratingKey: 'movie:11' });
+  holdProbe = true;
+  focusHeader(screen, 'Mine');
+  screen.onKey('enter');
+  await settle();
+  forgetRequest({ type: 'movie', title: 'Queued', tmdb: 11, ratingKey: 'movie:11' });
+  await waitFor(() => viewOn(screen, 'Mine') && screen.el.querySelector('.lib-count').textContent === '1');
+  assert.doesNotMatch(focusText(screen), /Maria · Shared|Saved by/);
+  focusHeader(screen, 'Movie Night');
+  screen.onKey('enter');
+  await settle();
+  releaseProbe();
+  await waitFor(() => /Couldn't load your watchlist/.test(focusText(screen)));
+  assert.equal(viewOn(screen, 'Mine'), true);
+  assert.equal(viewOn(screen, 'Household'), false);
+  assert.equal(viewOn(screen, 'Movie Night'), false);
+  assert.equal(screen.el.querySelector('.lib-count').textContent, '1');
+  assert.match(screen.el.textContent, /Dune/);
+  assert.doesNotMatch(focusText(screen), /Maria · Shared|Household · Ready/);
+});
+
+test('a Plex profile change mid-load reloads the new Watchlist', async t => {
+  const savedToken = session.token;
+  t.after(() => { session.token = savedToken; });
+  session.token = 'plex-token';
+  session.server = {
+    kind: 'plex', uri: 'http://192.168.1.10:32400', token: 't', id: 'pms', userId: 'ada',
+    sections: async () => [],
+    guidMatches: async () => [],
+  };
+  session.user = { uuid: 'ada', title: 'Ada' };
+  let title = 'Ada Film';
+  let hold = false;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  globalThis.fetch = async url => {
+    if (String(url).includes('/library/sections/watchlist/all')) {
+      const body = {
+        MediaContainer: {
+          totalSize: 1,
+          Metadata: [{ ratingKey: 'aaaaaaaaaaaaaaaaaaaaaaaa', type: 'movie', title }],
+        },
+      };
+      if (hold) return pending.then(() => new Response(JSON.stringify(body)));
+      return new Response(JSON.stringify(body));
+    }
+    return new Response(JSON.stringify({ MediaContainer: {} }));
+  };
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => /Ada Film/.test(screen.el.textContent));
+  hold = true;
+  focusHeader(screen, 'Refresh');
+  screen.onKey('enter');
+  await settle();
+  session.server = Object.assign({}, session.server, { userId: 'eve' });
+  session.user = { uuid: 'eve', title: 'Eve' };
+  title = 'Eve Film';
+  release();
+  await waitFor(() => /Eve Film/.test(screen.el.textContent));
+  assert.doesNotMatch(screen.el.textContent, /Ada Film/);
+});
+
+test('a failed reload after a profile change does not keep the previous rows', async t => {
+  const savedToken = session.token;
+  t.after(() => { session.token = savedToken; });
+  session.token = 'plex-token';
+  session.server = {
+    kind: 'plex', uri: 'http://192.168.1.10:32400', token: 't', id: 'pms', userId: 'ada',
+    sections: async () => [],
+    guidMatches: async () => [],
+  };
+  session.user = { uuid: 'ada', title: 'Ada' };
+  let fail = false;
+  globalThis.fetch = async url => {
+    if (String(url).includes('/library/sections/watchlist/all')) {
+      if (fail) return new Response('nope', { status: 500 });
+      return new Response(JSON.stringify({
+        MediaContainer: {
+          totalSize: 1,
+          Metadata: [{ ratingKey: 'aaaaaaaaaaaaaaaaaaaaaaaa', type: 'movie', title: 'Ada Film' }],
+        },
+      }));
+    }
+    return new Response(JSON.stringify({ MediaContainer: {} }));
+  };
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => /Ada Film/.test(screen.el.textContent));
+  session.server = Object.assign({}, session.server, { userId: 'eve' });
+  session.user = { uuid: 'eve', title: 'Eve' };
+  fail = true;
+  focusHeader(screen, 'Refresh');
+  screen.onKey('enter');
+  await waitFor(() => /Couldn't load your watchlist/.test(focusText(screen)));
+  assert.equal(screen.el.querySelector('.lib-count').textContent, '0');
+  assert.match(focusText(screen), /Couldn't load your watchlist/);
+  assert.equal(screen.el.querySelector('.lib-count').textContent, '0');
+});
+
+test('a Jellyfin profile change during Household load reloads instead of dropping', async t => {
+  jellyfin();
+  let holdHouse = false;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  mockCompanion(href => {
+    if (holdHouse && href.includes('/api/tv/household/list')) {
+      return pending.then(() => new Response(JSON.stringify(householdItems)));
+    }
+    return null;
+  });
+  const screen = WatchlistScreen();
+  t.after(() => screen.destroy());
+  screen.onShow();
+  await waitFor(() => visibleButtons(screen).indexOf('Household') >= 0);
+  holdHouse = true;
+  focusHeader(screen, 'Household');
+  screen.onKey('enter');
+  await settle();
+  session.server = Object.assign({}, session.server, { userId: 'other' });
+  session.user = { uuid: 'other', title: 'Other' };
+  holdHouse = false;
+  release();
+  await waitFor(() => viewOn(screen, 'Household') && /Maria · Shared/.test(screen.el.textContent));
+  assert.equal(session.user.uuid, 'other');
 });

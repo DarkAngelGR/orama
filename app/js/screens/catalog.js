@@ -210,6 +210,7 @@ export function CatalogScreen(initial) {
       log('requested', item.title, r.status);
       const label = {
         'dry-run': 'Dry run is on in Orama Server.',
+        pending: 'Waiting for approval in Orama Server.',
         'already-there': svc + ' already tracks this title.',
         added: 'Requested from ' + svc + '.',
         searching: svc + ' is searching for files.',

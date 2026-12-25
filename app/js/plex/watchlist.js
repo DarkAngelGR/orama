@@ -393,6 +393,21 @@ export async function nativeRequest(item) {
   return nativeCall('/api/tv/watchlist/request', { method: 'POST', body, timeout: 60000 });
 }
 
+export async function nativeLists() {
+  const data = await nativeCall('/api/tv/watchlist/lists');
+  return data.lists || [];
+}
+
+export async function nativeListItems(listId) {
+  const data = await nativeCall('/api/tv/watchlist/lists/items?id=' + encodeURIComponent(listId));
+  return data.items || [];
+}
+
+export async function nativeAvailability() {
+  const data = await nativeCall('/api/tv/watchlist/availability');
+  return data.items || [];
+}
+
 function followBody(person) {
   const src = person || {};
   const body = {};
