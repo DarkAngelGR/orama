@@ -1159,6 +1159,7 @@ export function DetailScreen(initial, { autoplay = false } = {}) {
         const absent = e.status === 0 && watchlist.mode() === 'auto' && !/in time/.test(e.message);
         if (!absent) {
           if (e.status === 404) throw new Error('Update Orama Server to delete from ' + svc + '. Nothing was deleted.');
+          if (e.status === 403) throw new Error('Delete from the dashboard.');
           throw new Error(e.message + '. Nothing was deleted: removing it from ' + app + ' alone would make ' + svc + ' download it again.');
         }
       }

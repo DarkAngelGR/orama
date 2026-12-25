@@ -238,7 +238,12 @@ export async function collection(tmdb) {
 // { service, configured, found, deleted, dry_run }. Throws (status 404) when
 // this watchlist-sync is too old to delete.
 export async function deleteTitle({ kind, tmdb, tvdb, imdb, title }) {
-  return call('/api/tv/delete', { method: 'POST', body: { kind, tmdb, tvdb, imdb, title }, timeout: 90000 });
+  try {
+    return await call('/api/tv/delete', { method: 'POST', body: { kind, tmdb, tvdb, imdb, title }, timeout: 90000 });
+  } catch (e) {
+    if (e.status === 403) throw new WatchlistError('Delete from the dashboard.', 403);
+    throw e;
+  }
 }
 
 // Subtitle search through Bazarr. params: { kind: 'movie'|'episode', tmdb,

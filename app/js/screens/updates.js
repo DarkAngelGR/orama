@@ -185,7 +185,7 @@ export function UpdatesScreen() {
   function editPassword() {
     router.push(PromptScreen({
       title: 'Orama Server password',
-      hint: 'Its PASSWORD setting, if you set one. Leave empty for none',
+      hint: 'Its UI_PASSWORD, or TV_PASSWORD if you set one',
       secret: true,
       onDone: v => { updates.setPassword(v); check(false); },
     }));
