@@ -104,7 +104,7 @@ export function CatalogScreen(initial) {
     const playable = playableItem(record);
     const active = downloads.find(item);
     const locked = kidsOn();
-    if (busy) add(icons.uncheck, 'One moment…', () => {});
+    if (busy) add(icons.uncheck, 'One moment…', () => {}, 'busy');
     else if (arr) {
       if (playable) add(icons.play, 'Ready to play', () => openItem(playable));
       if (!locked && checking && !playable) {
@@ -144,18 +144,22 @@ export function CatalogScreen(initial) {
 
   function openTaste() {
     if (kidsOn()) return;
-    tastePicker.open('Improve your recommendations', [
-      { label: 'More like this', value: 'more' },
-      { label: 'Less like this', value: 'less' },
-      { label: 'Hide from recommendations', value: 'hide' },
-      { label: 'Clear my feedback', value: 'clear' },
-    ], sendTaste);
+    watchlist.aiAllowed().then(ok => {
+      if (!alive || !ok || kidsOn()) return;
+      tastePicker.open('Improve your recommendations', [
+        { label: 'More like this', value: 'more' },
+        { label: 'Less like this', value: 'less' },
+        { label: 'Hide from recommendations', value: 'hide' },
+        { label: 'Clear my feedback', value: 'clear' },
+      ], sendTaste);
+    }, () => {});
   }
 
   async function sendTaste(action) {
     if (busy || kidsOn()) return;
+    const focusKey = 'taste';
     busy = true;
-    renderButtons();
+    renderButtons(focusKey);
     try {
       await watchlist.feedback(item, action);
       if (alive) {
@@ -168,7 +172,7 @@ export function CatalogScreen(initial) {
       if (alive) setText(note, 'Could not save taste feedback: ' + e.message);
     } finally {
       busy = false;
-      if (alive) renderButtons();
+      if (alive) renderButtons(focusKey);
     }
   }
 

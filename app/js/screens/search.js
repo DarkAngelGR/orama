@@ -400,14 +400,17 @@ export function SearchScreen() {
   }
 
   let shownProfile = profile();
+  let shownEpoch = watchlist.recommendationEpoch();
   return {
     el,
     name: 'search',
     crumb: 'Search',
     onShow() {
       const current = profile();
-      if (current !== shownProfile) {
+      const epoch = watchlist.recommendationEpoch();
+      if (current !== shownProfile || epoch !== shownEpoch) {
         shownProfile = current;
+        shownEpoch = epoch;
         setRows([]);
         run(input.value.trim());
       }

@@ -511,11 +511,21 @@ export function HomeScreen() {
     if (Date.now() - discoverLoadedAt < 3 * 3600000 && discoverLoadedEpoch === watchlist.recommendationEpoch()) return;
     const gen = ++discoverGen;
     const epoch = watchlist.recommendationEpoch();
+    const user = session.user;
+    const token = session.token;
     discoverLoadedAt = Date.now();
     discoverLoadedEpoch = epoch;
     try {
+      if (!(await watchlist.aiAllowed())) {
+        if (gen === discoverGen) {
+          discoverHubs = [];
+          discoverLoadedAt = 0;
+        }
+        return;
+      }
       const sections = await discoverySections();
-      if (gen !== discoverGen || kidsOn() || epoch !== watchlist.recommendationEpoch()) return;
+      if (gen !== discoverGen || kidsOn() || epoch !== watchlist.recommendationEpoch() ||
+          session.user !== user || session.token !== token) return;
       discoverHubs = sections.filter(s => s.items.length).map(s => ({
         hubIdentifier: 'flexplex.discover.' + s.id, title: s.title, type: 'movie', size: s.items.length,
         Metadata: s.items.map(item => Object.assign({}, item, { recommendationSource: s.id })),
@@ -870,6 +880,7 @@ export function HomeScreen() {
     destroy() {
       tasteRequest++;
       loadGen++;
+      discoverGen++;
       upcomingGen++;
       togetherGen++;
       syncGen++;

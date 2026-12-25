@@ -426,3 +426,179 @@ test('Catalog Check again retries a failed availability inspection', async t => 
   assert.equal(checks, 2);
   assert.equal(action(), 'Request');
 });
+
+test('taste feedback keeps focus on Your taste so the next OK cannot request', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: false };
+  session.token = 'jf-secret';
+  server.findPlayable = async () => ({ status: 'missing' });
+  const requested = [];
+  globalThis.fetch = async (url, opts) => {
+    const href = String(url);
+    if (href.includes('/lookup?')) {
+      return Response.json({ items: [{ tmdb: 42, kind: 'movie', title: 'Sunny', status: 'none' }] });
+    }
+    if (href.includes('/api/tv/feedback')) return Response.json({ ok: true });
+    if (href.includes('/api/tv/request') || href.includes('/watchlist/request')) {
+      requested.push(href);
+      return Response.json({ status: 'added' });
+    }
+    if (href.endsWith('/api/tv') || href.includes('/api/tv?')) return Response.json({ product: 'watchlist-sync' });
+    return Response.json({ items: [], ok: true });
+  };
+  const screen = CatalogScreen(movie('Sunny', { arr: true, tmdb: 42, arrStatus: 'none' }));
+  t.after(() => screen.destroy());
+  await settle();
+  const action = () => screen.el.querySelector('.catalog-actions').querySelector('.focus').textContent;
+  assert.equal(action(), 'Request');
+  while (action() !== 'Your taste') keys(screen, 'right');
+  assert.equal(action(), 'Your taste');
+  keys(screen, 'enter');
+  await settle();
+  assert.ok(screen.el.querySelector('.choice-picker') && !screen.el.querySelector('.choice-picker').classList.contains('hidden'));
+  keys(screen, 'enter');
+  await settle();
+  assert.equal(action(), 'Your taste');
+  keys(screen, 'enter');
+  await settle();
+  assert.equal(requested.length, 0);
+  assert.equal(action(), 'Your taste');
+});
+
+test('restricted profiles do not see unfiltered AI Search results', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'kid', restricted: true };
+  session.token = 'jf-kid';
+  server.search = async () => [];
+  server.genreNames = async () => [];
+  server.req = async () => ({ Items: [] });
+  const aiCalls = [];
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/api/tv/ai/search')) {
+      aiCalls.push(href);
+      return Response.json({
+        available: true,
+        items: [{ kind: 'movie', title: 'Adult Film', tmdb: 9, status: 'none' }],
+      });
+    }
+    return Response.json({ items: [], available: false });
+  };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  keys(screen, 'down', 'right', 'right', 'enter');
+  await settle();
+  await settle();
+  assert.equal(aiCalls.length, 0);
+  assert.doesNotMatch(screen.el.textContent, /Adult Film|AI picks/);
+});
+
+test('AI Search refreshes after Hide from recommendations and Back', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: false };
+  session.token = 'jf-secret';
+  server.search = async () => [];
+  server.genreNames = async () => [];
+  server.req = async () => ({ Items: [] });
+  let hidden = false;
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/api/tv/ai/search')) {
+      return Response.json({
+        available: true,
+        items: hidden ? [] : [{ kind: 'movie', title: 'Hidden Film', tmdb: 77, status: 'none' }],
+      });
+    }
+    if (href.includes('/api/tv/feedback')) {
+      hidden = true;
+      return Response.json({ ok: true });
+    }
+    return Response.json({ items: [], ok: true });
+  };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  keys(screen, 'down', 'right', 'right', 'enter');
+  await settle();
+  await settle();
+  assert.match(screen.el.textContent, /Hidden Film/);
+  const { feedback } = await import('../app/js/plex/watchlist.js');
+  await feedback({ type: 'movie', tmdb: 77, title: 'Hidden Film' }, 'hide');
+  screen.onShow();
+  await settle();
+  await settle();
+  assert.doesNotMatch(screen.el.textContent, /Hidden Film/);
+});
+
+test('late Discover served counts are dropped after a profile switch', async t => {
+  setManualUrl('companion.test');
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  session.server = {
+    id: 'media', image: () => '', sections: async () => [], hubs: async () => [],
+  };
+  session.user = { uuid: 'viewer-a', restricted: false, managed: false };
+  session.token = 'token-a';
+  session.accountToken = 'token-a';
+  let release;
+  const events = [];
+  globalThis.fetch = async (url, opts) => {
+    const href = String(url);
+    if (href.includes('/api/tv/discover')) {
+      await new Promise(resolve => { release = resolve; });
+      return Response.json({
+        sections: [{ id: 'recommended', title: 'Recommended', items: [
+          { kind: 'movie', title: 'Old Pick', tmdb: 5, status: 'none' },
+        ] }],
+      });
+    }
+    if (href.includes('/api/tv/ai/event')) {
+      events.push({ href, body: opts && opts.body, token: opts && opts.headers && opts.headers['X-Orama-Profile-Token'] });
+      return Response.json({ ok: true });
+    }
+    return Response.json({ items: [], sections: [] });
+  };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  assert.equal(typeof release, 'function');
+  screen.destroy();
+  session.user = { uuid: 'viewer-b', restricted: false, managed: false };
+  session.token = 'token-b';
+  release();
+  await settle();
+  await settle();
+  assert.equal(events.length, 0);
+  assert.doesNotMatch(screen.el.textContent, /Old Pick/);
+});
+
+test('restricted Home profiles skip personalised Discover', async t => {
+  setManualUrl('companion.test');
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  session.server = {
+    id: 'media', image: () => '', sections: async () => [], hubs: async () => [],
+  };
+  session.user = { uuid: 'kid', restricted: true, managed: false };
+  session.token = 'kid-token';
+  session.accountToken = 'owner-token';
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    return Response.json({
+      sections: [{ id: 'recommended', title: 'Recommended', items: [
+        { kind: 'movie', title: 'Adult Film', tmdb: 9, status: 'none' },
+      ] }],
+    });
+  };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  await settle();
+  assert.equal(calls.filter(url => url.includes('/api/tv/discover')).length, 0);
+  assert.doesNotMatch(screen.el.textContent, /Adult Film|Recommended/);
+});

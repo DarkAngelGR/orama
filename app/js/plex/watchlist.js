@@ -4,9 +4,11 @@
 // server. The TV needs its address, found automatically when it runs on the
 // same machine as Plex.
 import * as store from '../util/store.js';
-import { session } from '../session.js';
+import { session, jellyfinPolicyRestricted } from '../session.js';
 import { mediaIds } from './availability.js';
 import { enabled as kidsOn } from '../util/kids.js';
+import { homeUsers } from './auth.js';
+import { userMe } from './jellyfin.js';
 
 export const DEFAULT_PORT = 8789;
 
@@ -95,6 +97,27 @@ export class WatchlistError extends Error {
   }
 }
 
+function parsedCallUrl(base, path) {
+  try { return new URL(String(base || '') + String(path || '')); } catch (e) { return null; }
+}
+
+// Decide from the URL that will actually be requested. A saved address with a
+// path or query must not inherit the AI allowlist from the appended suffix.
+function aiProfilePath(pathname) {
+  const path = pathname || '';
+  return path === '/api/tv/discover' || path.indexOf('/api/tv/discover/') === 0 ||
+    path === '/api/tv/feedback' || path.indexOf('/api/tv/ai/') === 0;
+}
+
+function maySendProfileToken(base, path) {
+  if (!session.token) return false;
+  const parsed = parsedCallUrl(base, path);
+  if (!parsed || parsed.protocol !== 'https:' || !aiProfilePath(parsed.pathname)) return false;
+  // Jellyfin tokens follow the same trust rule as native watchlist calls.
+  if (jellyfinServer() && !jellyfinTrusted()) return false;
+  return true;
+}
+
 async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
   const base = baseUrl();
   if (!base) throw new WatchlistError('Orama Server is off', 0);
@@ -104,16 +127,13 @@ async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
   if (pw) headers.Authorization = 'Basic ' + btoa('flexplex:' + pw);
   // A Plex/Jellyfin playback token must never be sent to an HTTP NAS API.
   // These paths are the only ones permitted to receive it over HTTPS.
-  if (/^https:\/\//i.test(base) && session.token &&
-      (path.startsWith('/api/tv/discover') || path.startsWith('/api/tv/ai/') ||
-       path === '/api/tv/feedback')) {
-    headers['X-Orama-Profile-Token'] = session.token;
-  }
+  if (maySendProfileToken(base, path)) headers['X-Orama-Profile-Token'] = session.token;
+  const href = (parsedCallUrl(base, path) || {}).href || (base + path);
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
   let res;
   try {
-    res = await fetch(base + path, {
+    res = await fetch(href, {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
       redirect: 'error',
@@ -326,6 +346,67 @@ function profileId() {
   return session.user && session.user.uuid ? String(session.user.uuid) : '';
 }
 
+function knownPlexRestricted() {
+  const u = session.user;
+  return !!(u && (u.restricted || u.managed));
+}
+
+// Same rule as Person Discovery: restricted/managed Home profiles, and a
+// saved login whose flags are still unknown, stay closed. Unknown asks plex.tv
+// once; a failed lookup counts as restricted.
+async function plexRestricted() {
+  const u = session.user;
+  if (!u) return true;
+  if (u.restricted !== undefined || u.managed !== undefined) return knownPlexRestricted();
+  if (!session.accountToken) return true;
+  const token = session.accountToken;
+  try {
+    const me = (await homeUsers(token)).find(x => x.uuid === u.uuid);
+    if (session.user !== u || session.accountToken !== token) return true;
+    if (!me) return true;
+    u.restricted = !!me.restricted;
+    u.managed = !!me.managed;
+    store.set('user', u);
+    return knownPlexRestricted();
+  } catch (e) {
+    return true;
+  }
+}
+
+// Jellyfin requests ask the companion to confirm the profile. AI uses that
+// check when the session is trusted, and Jellyfin's own Policy otherwise.
+async function jellyfinRestricted() {
+  const server = jellyfinServer();
+  const u = session.user;
+  if (!server || !u) return true;
+  if (jellyfinTrusted()) {
+    try {
+      await nativeSession();
+    } catch (e) {
+      if (!e || e.status !== 404) return true;
+    }
+  }
+  if (session.user !== u || jellyfinServer() !== server) return true;
+  if (u.restricted !== undefined) return !!u.restricted;
+  try {
+    const me = await userMe(server.uri, server.token || session.token);
+    if (session.user !== u || jellyfinServer() !== server) return true;
+    u.restricted = jellyfinPolicyRestricted(me);
+    store.set('user', u);
+    return !!u.restricted;
+  } catch (e) {
+    return true;
+  }
+}
+
+// Kids mode, restricted Plex Home profiles, and restricted Jellyfin profiles
+// never receive AI search, personalised Discover, or taste feedback.
+export async function aiAllowed() {
+  if (kidsOn() || !session.user || !session.server) return false;
+  if (jellyfinServer()) return !(await jellyfinRestricted());
+  return !(await plexRestricted());
+}
+
 // The exploration slider is intentionally simple for the TV remote.
 export function diversity() {
   const v = Number(store.get('aiDiversity', 35));
@@ -344,9 +425,11 @@ export function cycleDiversity() {
 // [{ id, title, items: [catalog items] }]. [] when this watchlist-sync is too old.
 export async function discover() {
   try {
+    if (!(await aiAllowed())) return [];
     const who = profileId();
     const query = '?viewer=' + encodeURIComponent(who) + '&diversity=' + diversity() + '&mood=' + mood();
     const r = await call('/api/tv/discover' + query, { timeout: 30000 });
+    if (!(await aiAllowed()) || who !== profileId()) return [];
     return (r.sections || []).map(s => ({ id: s.id, title: s.title, items: (s.items || []).map(toCatalog) }));
   } catch (e) {
     if (e.status === 404) return [];
@@ -362,6 +445,7 @@ export async function feedback(item, action) {
   const viewer = session.user && session.user.uuid ? String(session.user.uuid) : '';
   if (!viewer || !Number.isInteger(id) || id <= 0) throw new WatchlistError('No recommendation ID for this title', 400);
   if (!['more', 'less', 'hide', 'clear'].includes(action)) throw new WatchlistError('Unknown feedback action', 400);
+  if (!(await aiAllowed()) || viewer !== profileId()) throw new WatchlistError('Recommendations stay off for this profile', 403);
   const response = await call('/api/tv/feedback', {
     method: 'POST', body: { viewer, kind, id, action }, timeout: 10000,
   });
@@ -373,10 +457,13 @@ export async function feedback(item, action) {
 export async function aiSearch(q) {
   const term = String(q || '').trim().slice(0, 180);
   if (term.length < 3 || !baseUrl()) return [];
-  const query = '?viewer=' + encodeURIComponent(profileId()) + '&q=' + encodeURIComponent(term) +
+  if (!(await aiAllowed())) return [];
+  const who = profileId();
+  const query = '?viewer=' + encodeURIComponent(who) + '&q=' + encodeURIComponent(term) +
     '&diversity=' + diversity() + '&mood=' + mood();
   try {
     const response = await call('/api/tv/ai/search' + query, { timeout: 18000 });
+    if (!(await aiAllowed()) || who !== profileId()) return [];
     if (!response.available) return [];
     return (response.items || []).map(item => Object.assign(toCatalog(item), { recommendationSource: 'ai-search' }));
   } catch (e) {
@@ -386,8 +473,12 @@ export async function aiSearch(q) {
 }
 
 export async function aiStats() {
-  const query = '?viewer=' + encodeURIComponent(profileId());
-  return call('/api/tv/ai/stats' + query, { timeout: 10000 });
+  if (!(await aiAllowed())) throw new WatchlistError('Recommendations stay off for this profile', 403);
+  const who = profileId();
+  const query = '?viewer=' + encodeURIComponent(who);
+  const report = await call('/api/tv/ai/stats' + query, { timeout: 10000 });
+  if (!(await aiAllowed()) || who !== profileId()) throw new WatchlistError('Recommendations stay off for this profile', 403);
+  return report;
 }
 
 // Metrics are aggregated on the mini PC; events do not include item IDs,
@@ -396,8 +487,11 @@ export async function aiEvent(event, source, count = 1) {
   if (!['served', 'open', 'request'].includes(event) ||
       !['recommended', 'hidden-gems', 'trending', 'popular', 'ai-search'].includes(source) ||
       !Number.isInteger(count) || count < 1 || count > 120) return;
+  const viewer = profileId();
+  const token = session.token;
+  if (!(await aiAllowed()) || viewer !== profileId() || token !== session.token) return;
   return call('/api/tv/ai/event', {
-    method: 'POST', body: { viewer: profileId(), event, source, count }, timeout: 5000,
+    method: 'POST', body: { viewer, event, source, count }, timeout: 5000,
   });
 }
 

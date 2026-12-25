@@ -37,6 +37,14 @@ export function isJellyfin() {
   return !!(session.server && session.server.kind === 'jellyfin');
 }
 
+// Jellyfin parental limits are the profile restriction Orama can see locally.
+export function jellyfinPolicyRestricted(user) {
+  const policy = user && user.Policy;
+  if (!policy) return true;
+  if (policy.IsAdministrator) return false;
+  return policy.MaxParentalRating != null && policy.MaxParentalRating !== '';
+}
+
 // Signed in to a Jellyfin server: auth = Jellyfin's AuthenticationResult.
 export function useJellyfin(uri, info, auth) {
   const u = auth.User || {};
@@ -45,6 +53,7 @@ export function useJellyfin(uri, info, auth) {
   session.token = auth.AccessToken;
   session.accountToken = null; // no Plex Home profiles
   session.user = { title: u.Name || 'Jellyfin', uuid: u.Id };
+  if (u.Policy) session.user.restricted = jellyfinPolicyRestricted(u);
   session.server = makeServer(rec);
   store.set('token', session.token);
   store.set('accountToken', undefined);
