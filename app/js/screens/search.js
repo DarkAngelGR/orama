@@ -102,8 +102,10 @@ export function SearchScreen() {
     retry = false;
     paintChoices();
     chips.textContent = '';
-    if (changed || q.length < 2) setRows([]);
-    else render();
+    if (changed || q.length < 2) {
+      pinnedFocus = null;
+      setRows([]);
+    } else render();
     if (q.length < 2) { setText(status, ''); return; }
     setText(status, 'Searching…');
 
@@ -309,8 +311,27 @@ export function SearchScreen() {
     return rest;
   }
 
+  let pinnedFocus = null;
+  function pinFocus() {
+    const row = rows[rowIndex];
+    const item = row && row.current();
+    pinnedFocus = item ? { hubId: row.hubId, ratingKey: item.ratingKey } : pinnedFocus;
+  }
+  function restorePinnedFocus() {
+    if (!pinnedFocus) return false;
+    for (let i = 0; i < rows.length; i++) {
+      const at = rows[i].items.findIndex(it => it.ratingKey === pinnedFocus.ratingKey);
+      if (at < 0) continue;
+      rowIndex = i;
+      rows[i].focusIndex(at);
+      return true;
+    }
+    return false;
+  }
+
   function setRows(hubs) {
-    const focused = rows[rowIndex];
+    if (rowIndex >= 0) pinFocus();
+    const keepKey = pinnedFocus && pinnedFocus.ratingKey;
     const previous = new Map(rows.map(row => [row.hubId, row]));
     let y = 0;
     rows = hubs.map(hub => {
@@ -319,7 +340,7 @@ export function SearchScreen() {
       previous.delete(id);
       if (row) {
         const item = row.current();
-        row.setItems(hub.Metadata, item && item.ratingKey);
+        row.setItems(hub.Metadata, (item && item.ratingKey) || keepKey);
       } else {
         const kind = hub.type === 'episode' ? 'episode' : hub.type === 'person' ? 'person' : 'poster';
         row = new Row({
@@ -335,8 +356,10 @@ export function SearchScreen() {
       return row;
     });
     previous.forEach(row => row.el.remove());
-    const kept = focused ? rows.findIndex(row => row.hubId === focused.hubId) : -1;
-    rowIndex = kept >= 0 ? kept : Math.min(rowIndex, rows.length - 1);
+    if (!restorePinnedFocus()) {
+      if (!rows.length) rowIndex = -1;
+      else if (rowIndex >= 0) rowIndex = Math.min(rowIndex, rows.length - 1);
+    }
     render();
   }
 
@@ -406,10 +429,16 @@ export function SearchScreen() {
     const current = profile();
     const epoch = watchlist.recommendationEpoch();
     if (current !== shownProfile || epoch !== shownEpoch) {
+      const profileChanged = current !== shownProfile;
       shownProfile = current;
       shownEpoch = epoch;
-      setRows([]);
-      run(String(input.value || '').trim());
+      // A Hide (or other taste change) should refresh results in place. Clearing
+      // every row would drop focus onto the search field.
+      if (profileChanged) {
+        pinnedFocus = null;
+        setRows([]);
+      }
+      run(profileChanged ? String(input.value || '').trim() : query);
     }
   }
   const stopEpoch = watchlist.onRecommendationEpoch(() => { if (visible) refreshIfStale(); });
@@ -479,11 +508,12 @@ export function SearchScreen() {
         case 'right': row.move(1); return true;
         case 'up':
           rowIndex--;
+          if (rowIndex < 0) pinnedFocus = null;
           render();
           return true;
         case 'down':
           if (rowIndex < rows.length - 1) { rowIndex++; render(); }
-          else if (retry) { rowIndex = -1; choiceRow = 0; choiceCol = 0; render(); }
+          else if (retry) { rowIndex = -1; choiceRow = 0; choiceCol = 0; pinnedFocus = null; render(); }
           return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': {

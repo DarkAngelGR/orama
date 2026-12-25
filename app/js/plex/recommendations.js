@@ -1,4 +1,4 @@
-import { session } from '../session.js';
+import { session, onIdentity } from '../session.js';
 import * as store from '../util/store.js';
 import { applyRanking, profileKey, rankLibraryCandidates, readTaste, tasteResetRevision, tasteTitle, topTasteGenres } from '../util/taste.js';
 import { baseUrl, discover, diversity, info, mood, recommendationEpoch, recommend } from './watchlist.js';
@@ -21,6 +21,12 @@ export function setAiTaste(key, enabled) {
 
 const rankingCache = new Map();
 let discovery;
+
+export function forgetDiscovery() {
+  discovery = null;
+}
+
+onIdentity(forgetDiscovery);
 
 function modelRanking(key, reset, companion, profile, seed, local) {
   const input = {

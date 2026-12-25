@@ -90,8 +90,23 @@ function jellyfin() {
   return session.server;
 }
 
+function defaultJellyfinPolicy(extra = {}) {
+  return Object.assign({
+    EnableAllFolders: true,
+    EnableAllChannels: true,
+    EnableMediaPlayback: true,
+    MaxParentalRating: null,
+    BlockedTags: [],
+    AllowedTags: [],
+    BlockUnratedItems: [],
+    AccessSchedules: [],
+    BlockedMediaFolders: [],
+    BlockedChannels: [],
+  }, extra);
+}
+
 function jellyfinMe(policy = {}) {
-  return Response.json({ Id: 'viewer', Name: 'Viewer', Policy: policy });
+  return Response.json({ Id: 'viewer', Name: 'Viewer', Policy: defaultJellyfinPolicy(policy) });
 }
 
 test('empty Search focuses the field on entry', t => {
@@ -592,6 +607,73 @@ test('Back during Hide refreshes AI Search when the save finishes', async t => {
   await settle();
   await settle();
   assert.doesNotMatch(screen.el.textContent, /Hidden Film/);
+});
+
+test('delayed Hide keeps Search focus on a remaining result', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: false };
+  session.token = 'jf-secret';
+  server.search = async () => [];
+  server.genreNames = async () => [];
+  server.req = async () => ({ Items: [] });
+  let hidden = false;
+  let releaseHide;
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe();
+    if (href.includes('/api/tv/ai/search')) {
+      return Response.json({
+        available: true,
+        items: hidden
+          ? [{ kind: 'movie', title: 'Keep Film', tmdb: 78, status: 'none' }]
+          : [
+            { kind: 'movie', title: 'Hidden Film', tmdb: 77, status: 'none' },
+            { kind: 'movie', title: 'Keep Film', tmdb: 78, status: 'none' },
+          ],
+      });
+    }
+    if (href.includes('/api/tv/feedback')) {
+      await new Promise(resolve => { releaseHide = resolve; });
+      hidden = true;
+      return Response.json({ ok: true });
+    }
+    return Response.json({ items: [], ok: true });
+  };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  screen.el.querySelector('.search-input').value = 'Best sci-fi shows';
+  screen.onShow();
+  await settle();
+  keys(screen, 'down', 'right', 'right', 'enter');
+  await settle();
+  await settle();
+  await settle();
+  assert.match(screen.el.textContent, /Hidden Film/);
+  assert.match(screen.el.textContent, /Keep Film/);
+  keys(screen, 'down', 'right');
+  assert.ok(screen.el.querySelector('.row.active'));
+  assert.match(screen.el.querySelector('.tile.hot').textContent, /Keep Film/);
+  const input = screen.el.querySelector('.search-input');
+  const searchRing = () => screen.el.querySelector('.search-bar').querySelector('.ring.on');
+  const { feedback } = await import('../app/js/plex/watchlist.js');
+  const saving = feedback({ type: 'movie', tmdb: 77, title: 'Hidden Film' }, 'hide');
+  await settle();
+  screen.onHide();
+  screen.onShow();
+  assert.match(screen.el.textContent, /Keep Film/);
+  assert.equal(typeof releaseHide, 'function');
+  releaseHide();
+  await saving;
+  await settle();
+  await settle();
+  await settle();
+  assert.doesNotMatch(screen.el.textContent, /Hidden Film/);
+  assert.match(screen.el.textContent, /Keep Film/);
+  assert.ok(screen.el.querySelector('.row.active'));
+  assert.match(screen.el.querySelector('.tile.hot').textContent, /Keep Film/);
+  assert.notEqual(document.activeElement, input);
+  assert.equal(searchRing(), undefined);
 });
 
 test('late Discover served counts are dropped after a profile switch', async t => {

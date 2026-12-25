@@ -381,6 +381,7 @@ function knownPlexRestricted() {
 }
 
 const RESTRICTION_FAIL_MS = 30000;
+const JELLYFIN_POLICY_MS = 60000;
 let plexLookup = null;
 let plexLookupFail = null;
 let jellyfinLookup = null;
@@ -390,7 +391,10 @@ async function lookupPlexRestricted(u, token) {
   try {
     const me = (await homeUsers(token)).find(x => x.uuid === u.uuid);
     if (session.user !== u || session.accountToken !== token) return true;
-    if (!me) return true;
+    if (!me) {
+      plexLookupFail = { user: u, token: token, until: Date.now() + RESTRICTION_FAIL_MS };
+      return true;
+    }
     u.restricted = !!me.restricted;
     u.managed = !!me.managed;
     store.set('user', u);
@@ -439,23 +443,31 @@ async function readJellyfinRestricted(server, u, token) {
 }
 
 // Restriction comes from the signed-in Jellyfin server's Policy, never from
-// the companion. The answer is cached for this session/profile; a failed read
-// stays closed for a short time.
+// the companion. A successful answer is reused briefly so a parental limit
+// added while the TV stays signed in is picked up; concurrent callers share
+// the in-flight read. A failed read stays closed for a short time.
 async function jellyfinRestricted() {
   const server = jellyfinServer();
   const u = session.user;
   if (!server || !u) return true;
   const token = server.token || session.token || '';
   if (jellyfinLookup && jellyfinLookup.server === server && jellyfinLookup.user === u &&
-      jellyfinLookup.token === token) return jellyfinLookup.promise;
+      jellyfinLookup.token === token &&
+      (jellyfinLookup.pending || Date.now() - jellyfinLookup.at < JELLYFIN_POLICY_MS)) {
+    return jellyfinLookup.promise;
+  }
   if (jellyfinLookupFail && jellyfinLookupFail.server === server && jellyfinLookupFail.user === u &&
       jellyfinLookupFail.token === token && Date.now() < jellyfinLookupFail.until) return true;
+  const entry = { server: server, user: u, token: token, pending: true, at: Date.now() };
   const promise = readJellyfinRestricted(server, u, token).then(result => {
+    entry.pending = false;
+    entry.at = Date.now();
     if (jellyfinLookupFail && jellyfinLookupFail.user === u && jellyfinLookupFail.token === token &&
-        jellyfinLookup && jellyfinLookup.promise === promise) jellyfinLookup = null;
+        jellyfinLookup === entry) jellyfinLookup = null;
     return result;
   });
-  jellyfinLookup = { server: server, user: u, token: token, promise: promise };
+  entry.promise = promise;
+  jellyfinLookup = entry;
   return promise;
 }
 

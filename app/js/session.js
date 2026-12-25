@@ -7,10 +7,19 @@ import { getServers, connect } from './plex/auth.js';
 import { log } from './util/log.js';
 
 // signIn / useProfile / useJellyfin tell whoever registered (app.js adopts
-// account languages). Set before those run; the default does nothing.
-let onIdentityChange = () => {};
-export function onIdentity(fn) { onIdentityChange = fn || (() => {}); }
-function identityChanged() { try { onIdentityChange(); } catch (e) { /* keep signing in */ } }
+// account languages, Discover drops the previous profile's pending request).
+const identityWatchers = [];
+export function onIdentity(fn) {
+  if (!fn) return () => {};
+  identityWatchers.push(fn);
+  return () => {
+    const at = identityWatchers.indexOf(fn);
+    if (at >= 0) identityWatchers.splice(at, 1);
+  };
+}
+function identityChanged() {
+  identityWatchers.forEach(fn => { try { fn(); } catch (e) { /* keep signing in */ } });
+}
 
 export const session = {
   token: store.get('token'),
@@ -37,17 +46,25 @@ export function isJellyfin() {
   return !!(session.server && session.server.kind === 'jellyfin');
 }
 
-function nonemptyList(value) {
-  return Array.isArray(value) && value.length > 0;
+function emptyList(value) {
+  return Array.isArray(value) && value.length === 0;
 }
 
-// Any Jellyfin content limit hides unfiltered AI Discover. Missing Policy fails closed.
+function unsetLimit(value) {
+  return value == null || value === '';
+}
+
+// Unfiltered AI Discover is allowed only when Policy explicitly shows an
+// unrestricted Jellyfin 10.10/10.11 user. Missing or unexpected fields fail closed.
 export function jellyfinPolicyRestricted(user) {
   const policy = user && user.Policy;
   if (!policy) return true;
-  if (policy.MaxParentalRating != null && policy.MaxParentalRating !== '') return true;
-  return nonemptyList(policy.BlockedTags) || nonemptyList(policy.AllowedTags) ||
-    nonemptyList(policy.BlockUnratedItems) || nonemptyList(policy.AccessSchedules);
+  if (policy.EnableAllFolders !== true || policy.EnableAllChannels !== true ||
+      policy.EnableMediaPlayback !== true) return true;
+  if (!unsetLimit(policy.MaxParentalRating) || !unsetLimit(policy.MaxParentalSubRating)) return true;
+  return !emptyList(policy.BlockedTags) || !emptyList(policy.AllowedTags) ||
+    !emptyList(policy.BlockUnratedItems) || !emptyList(policy.AccessSchedules) ||
+    !emptyList(policy.BlockedMediaFolders) || !emptyList(policy.BlockedChannels);
 }
 
 // Signed in to a Jellyfin server: auth = Jellyfin's AuthenticationResult.
