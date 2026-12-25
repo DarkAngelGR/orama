@@ -103,8 +103,8 @@ export function UpdatesScreen() {
     if (isWebOS()) { buildWebOS(); return; }
     const base = updates.baseUrl();
     const m = updates.mode();
-    const canInstall = !!(installer && latest && !installer.busy);
     const fresh = latest && updates.newer(latest.version, VERSION);
+    const canInstall = !!(installer && latest && !installer.busy && updates.offerInstall(latest.version));
     // Status can add rows (Install) while you browse: stay on the same row.
     const keep = items[index] && items[index].label;
     list.innerHTML = '';

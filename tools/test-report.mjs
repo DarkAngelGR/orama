@@ -15,6 +15,7 @@ test('redacts credentials and keeps a plain address', () => {
   assert.match(s, /http:\/\/192\.168\.1\.5:32400\/a\?X-Plex-Token=redacted&x=1/);
   assert.equal(redact('X-Plex-Token: supersecret').includes('supersecret'), false);
   assert.equal(redact('X-Emby-Token: emby-secret').includes('emby-secret'), false);
+  assert.equal(redact('X-MediaBrowser-Token: mb-header-secret').includes('mb-header-secret'), false);
   assert.equal(redact('X-Emby-Authorization: MediaBrowser Token="jf-secret"').includes('jf-secret'), false);
   assert.equal(redact('X-Orama-Profile-Token: profile-secret').includes('profile-secret'), false);
   assert.equal(redact('X-Dev-Secret: dev-secret').includes('dev-secret'), false);

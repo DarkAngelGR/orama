@@ -550,10 +550,22 @@ export function HomeScreen() {
     }
   }
 
+  function dropUpcoming() {
+    upcomingGen++;
+    upLoadedAt = 0;
+    if (!upItems.length) return;
+    upItems = [];
+    setHubs(composed());
+  }
+
   // Once at start and every 30 minutes; quietly nothing without watchlist-sync.
   async function loadUpcoming() {
-    if (kidsOn() || Date.now() - upLoadedAt < 30 * 60000 || !watchlist.baseUrl()) return;
-    if (!(await watchlist.aiAllowed())) return;
+    if (!watchlist.baseUrl()) return;
+    if (kidsOn() || !(await watchlist.aiAllowed())) {
+      dropUpcoming();
+      return;
+    }
+    if (Date.now() - upLoadedAt < 30 * 60000) return;
     const gen = ++upcomingGen;
     upLoadedAt = Date.now();
     try {
@@ -871,6 +883,8 @@ export function HomeScreen() {
       // Coming back from playback: progress and Continue Watching changed.
       if (stale || Date.now() - loadedAt > 5000 || (returning && profile.length)) { stale = false; load(); }
       else if (returning) { loadTogether(); loadSync(); }
+      // Cached Coming up still obeys a parental limit added since it was fetched.
+      loadUpcoming();
       // A feedback action or exploration change invalidates Discover immediately.
       loadDiscover();
     },

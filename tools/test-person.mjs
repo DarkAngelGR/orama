@@ -287,11 +287,14 @@ test('Kids mode hides Also appears in when ratings cannot be verified', async t 
   server.get = async () => ({ Metadata: [movie('Kids Film', { year: 2018, contentRating: 'G' })] });
   server.req = async () => ({ Overview: 'Bio', ProviderIds: { Tmdb: '55' } });
   setManualUrl('http://orama.test');
-  globalThis.fetch = async () => Response.json({
-    biography: 'Bio', birthday: '', credits: [
-      { kind: 'movie', title: 'Unrated Extra', year: 2022, tmdb: 77, certification: '' },
-    ],
-  });
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
+    return Response.json({
+      biography: 'Bio', birthday: '', credits: [
+        { kind: 'movie', title: 'Unrated Extra', year: 2022, tmdb: 77, certification: '' },
+      ],
+    });
+  };
   const screen = PersonScreen({ title: 'Ana', filter: 'person=pa', id: 'pa' });
   t.after(() => screen.destroy());
   await settle(); await settle(); await settle(); await settle();
@@ -309,12 +312,15 @@ test('Kids mode drops unrated extras and keeps rated ones', async t => {
   server.get = async () => ({ Metadata: [movie('Kids Film', { year: 2018, contentRating: 'G' })] });
   server.req = async () => ({ Overview: 'Bio', ProviderIds: { Tmdb: '55' } });
   setManualUrl('http://orama.test');
-  globalThis.fetch = async () => Response.json({
-    biography: 'Bio', birthday: '', credits: [
-      { kind: 'movie', title: 'Unrated Extra', year: 2022, tmdb: 77, certification: '' },
-      { kind: 'movie', title: 'Rated Extra', year: 2021, tmdb: 78, certification: 'G' },
-    ],
-  });
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
+    return Response.json({
+      biography: 'Bio', birthday: '', credits: [
+        { kind: 'movie', title: 'Unrated Extra', year: 2022, tmdb: 77, certification: '' },
+        { kind: 'movie', title: 'Rated Extra', year: 2021, tmdb: 78, certification: 'G' },
+      ],
+    });
+  };
   const screen = PersonScreen({ title: 'Ana', filter: 'person=pa', id: 'pa' });
   t.after(() => screen.destroy());
   await settle(); await settle(); await settle(); await settle();
@@ -333,7 +339,11 @@ test('Kids mode skips a name-only TMDB lookup', async t => {
   server.req = async () => ({ Overview: 'Bio from Jellyfin', ProviderIds: {} });
   setManualUrl('http://orama.test');
   let lookedUp = false;
-  globalThis.fetch = async () => { lookedUp = true; return Response.json({ biography: 'Nope' }); };
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
+    lookedUp = true;
+    return Response.json({ biography: 'Nope' });
+  };
   const screen = PersonScreen({ title: 'Ana', filter: 'person=pa', id: 'pa' });
   t.after(() => screen.destroy());
   await settle(); await settle(); await settle(); await settle();
@@ -542,6 +552,27 @@ test('upcomingTile joins movie labels and skips a missing air time', () => {
   const episode = upcomingTile({ kind: 'episode', show: 'The Bear', season: 3, episode: 2, tvdb: 1, air: '' });
   assert.equal(episode.note, 'S03E02');
   assert.doesNotMatch(episode.note, /·/);
+});
+
+test('a restricted Jellyfin profile stays blocked in Kids mode', async t => {
+  jellyfinPerson(t);
+  trustDiscovery();
+  set('kids', { on: true, level: 'pg', libraries: [] });
+  t.after(() => set('kids', undefined));
+  session.user = { uuid: 'viewer', restricted: true };
+  let companionHit = false;
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('orama.test') >= 0) companionHit = true;
+    if (String(url).indexOf('/Users/Me') >= 0) {
+      return Response.json({ Id: 'viewer', Policy: { EnableAllFolders: false } });
+    }
+    return Response.json({ tmdb: 55, biography: LONG_BIO, credits: [{ title: 'Secret Film', tmdb: 9 }] });
+  };
+  const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: LONG_BIO });
+  t.after(() => screen.destroy());
+  await settleN(8);
+  assert.equal(companionHit, false);
+  assert.doesNotMatch(screen.el.textContent, /Secret Film/);
 });
 
 test('a restricted Jellyfin profile does not get Person Discovery', async t => {

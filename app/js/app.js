@@ -3,6 +3,7 @@ import { DEV, DEV_HOST, DEV_PLEX_URL, VERSION } from './config.js';
 import * as router from './router.js';
 import { isTizen, isWebOS, registerKeys } from './platform/tizen.js';
 import { session, reconnect, signOut, isJellyfin, onIdentity } from './session.js';
+import { confirmSavedServer } from './plex/auth.js';
 import { HomeScreen } from './screens/home.js';
 import { LoginScreen } from './screens/login.js';
 import { initHud } from './ui/hud.js';
@@ -26,18 +27,19 @@ function goLogin() {
 }
 
 async function verify(id, onReconnect) {
-  // Home already painted from cache; make sure the saved connection still works.
+  // Confirm the saved connection before any authenticated Plex request.
   // Same rule as reconnect: a profile or server switch that lands first is left alone.
   const token = session.token;
   const server = session.server;
   if (!server) return;
   const same = () => id === startId && session.token === token && session.server === server;
   try {
-    await server.get('/identity');
+    if (isJellyfin() || token === 'lan-dev') await server.get('/identity');
+    else await confirmSavedServer(server);
   } catch (e) {
     if (!same()) return;
     if (e.status === 401) { signOut(); goLogin(); return; }
-    warn('saved server unreachable, re-resolving', e.message);
+    warn(e.identity ? 'saved server identity did not match, re-resolving' : 'saved server unreachable, re-resolving', e.message);
     try {
       // reconnect() installs a new server object, so compare against that one:
       // null means a profile or server switch got there first.
@@ -83,15 +85,25 @@ function start() {
     // Keep the profile choice in place if server verification reconnects.
     let choosingProfile = store.get('askProfile') && !session.skipProfileOnce && (session.accountToken || isJellyfin());
     session.skipProfileOnce = false;
-    if (choosingProfile) {
-      nav.openUsers(() => {
-        choosingProfile = false;
+    const enter = () => {
+      if (id !== startId || !session.token || !session.server) return;
+      if (choosingProfile) {
+        nav.openUsers(() => {
+          choosingProfile = false;
+          goHome();
+        });
+      } else {
         goHome();
-      });
+      }
+    };
+    if (isJellyfin() || session.token === 'lan-dev') {
+      enter();
+      verify(id, () => { if (!choosingProfile) goHome(); });
     } else {
-      goHome();
+      // Tokenless /identity first so a reused address cannot receive the Plex token.
+      // Offline or slow servers still reach Home from cache after the check fails.
+      verify(id, () => {}).then(enter, enter);
     }
-    verify(id, () => { if (!choosingProfile) goHome(); });
   } else {
     goLogin();
   }

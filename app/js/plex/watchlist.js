@@ -46,8 +46,23 @@ function companionOrigin() {
   return m ? m[1].toLowerCase() : '';
 }
 
+function knownPriorCompanionOrigin() {
+  const manual = manualUrl();
+  if (manual) {
+    const m = /^(https?:\/\/[^/?#]+)/i.exec(String(manual).trim());
+    return m ? m[1].toLowerCase() : '';
+  }
+  if (mode() !== 'auto') return '';
+  // Auto mode uses the Plex LAN host. A friend's server is not ours, so a
+  // password saved before origins were recorded must not bind there.
+  if (!(session.server && session.server.owned === true)) return '';
+  const host = plexLanHost();
+  return host ? ('http://' + host + ':' + DEFAULT_PORT) : '';
+}
+
 // The saved password is only for the origin it was stored against. A password
-// saved before origins were recorded is bound to the current address once.
+// saved before origins were recorded binds only to a known prior companion
+// address; otherwise the TV asks for the password again.
 export function password() {
   const pw = store.get('wsPassword', '');
   if (!pw) return '';
@@ -55,6 +70,8 @@ export function password() {
   if (!origin) return '';
   const saved = store.get('wsPasswordOrigin', '');
   if (!saved) {
+    const known = knownPriorCompanionOrigin();
+    if (!known || known !== origin) return '';
     store.set('wsPasswordOrigin', origin);
     return pw;
   }
@@ -499,6 +516,11 @@ async function jellyfinRestricted() {
   return promise;
 }
 
+export async function jellyfinProfileRestricted() {
+  if (!jellyfinServer()) return false;
+  return jellyfinRestricted();
+}
+
 // Kids mode, restricted Plex Home profiles, and restricted Jellyfin profiles
 // never receive AI search, personalised Discover, or taste feedback.
 export async function aiAllowed() {
@@ -613,19 +635,20 @@ export async function requestTitle(item, user) {
 
 export async function searchAgain(item) {
   const kind = item.type === 'show' ? 'show' : 'movie';
-  return call('/api/tv/search-again', {
-    method: 'POST', body: { kind, tmdb: item.tmdb, tvdb: item.tvdb }, timeout: 60000,
-  });
+  const body = { kind, tmdb: item.tmdb, tvdb: item.tvdb };
+  if (jellyfinServer()) return nativeCall('/api/tv/search-again', { method: 'POST', body, timeout: 60000 });
+  return call('/api/tv/search-again', { method: 'POST', body, timeout: 60000 });
 }
 
 export async function autoFetch(item, triggerId) {
-  return call('/api/tv/auto-fetch', {
-    method: 'POST', body: { tmdb: Number(item.tmdb), triggerId }, timeout: 90000,
-  });
+  const body = { tmdb: Number(item.tmdb), triggerId };
+  if (jellyfinServer()) return nativeCall('/api/tv/auto-fetch', { method: 'POST', body, timeout: 90000 });
+  return call('/api/tv/auto-fetch', { method: 'POST', body, timeout: 90000 });
 }
 
 export async function autoFetchStatus(item, triggerId) {
   const query = '?tmdb=' + encodeURIComponent(item.tmdb) + '&triggerId=' + encodeURIComponent(triggerId);
+  if (jellyfinServer()) return nativeCall('/api/tv/auto-fetch' + query);
   return call('/api/tv/auto-fetch' + query);
 }
 

@@ -7,7 +7,7 @@ localStorage.getItem = key => localStorage.get(key) ?? null;
 localStorage.setItem = (key, value) => localStorage.set(key, value);
 localStorage.removeItem = key => localStorage.delete(key);
 
-const { candidateUris, identityMatches, connect } = await import('../app/js/plex/auth.js');
+const { candidateUris, identityMatches, identityStatus, connect, confirmSavedServer } = await import('../app/js/plex/auth.js');
 
 const conns = [
   { local: true, relay: false, address: '192.168.1.10', port: 32400, uri: 'https://192-168-1-10.abc.plex.direct:32400' },
@@ -53,10 +53,61 @@ test('httpsRequired skips plain HTTP', () => {
 test('only the expected server counts as reached', () => {
   const res = { clientIdentifier: 'abc' };
   assert.equal(identityMatches({ MediaContainer: { machineIdentifier: 'abc' } }, res), true);
+  assert.equal(identityMatches({ machineIdentifier: 'abc' }, res), true);
   assert.equal(identityMatches({ MediaContainer: { machineIdentifier: 'zzz' } }, res), false);
   assert.equal(identityMatches({}, res), false);
   assert.equal(identityMatches({ MediaContainer: {} }, res), false);
-  assert.equal(identityMatches({ MediaContainer: { machineIdentifier: 'zzz' } }, {}), true);
+  assert.equal(identityMatches({ MediaContainer: { machineIdentifier: 'zzz' } }, {}), false);
+  assert.equal(identityStatus({}, res), 'missing');
+  assert.equal(identityStatus({ MediaContainer: { machineIdentifier: 'zzz' } }, res), 'mismatch');
+  assert.equal(identityStatus({ machineIdentifier: 'abc' }, res), 'match');
+});
+
+test('connect reports a missing identity separately from a mismatch', async () => {
+  const saved = globalThis.fetch;
+  const resource = {
+    name: 'Home', clientIdentifier: 'abc', accessToken: 'secret-token', owned: true,
+    connections: [{ local: true, relay: false, address: '192.168.1.10', port: 32400, uri: 'https://192-168-1-10.abc.plex.direct:32400' }],
+  };
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({ MediaContainer: {} }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+    await assert.rejects(() => connect(resource), /identity was missing/);
+    globalThis.fetch = async () => new Response(JSON.stringify({ MediaContainer: { machineIdentifier: 'zzz' } }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+    await assert.rejects(() => connect(resource), /different server answered/);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test('a saved Plex server is confirmed without sending the token', async () => {
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), headers: opts.headers || {} });
+    return new Response(JSON.stringify({ machineIdentifier: 'abc' }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    await confirmSavedServer({ uri: 'http://192.168.1.10:32400', id: 'abc', token: 'secret-token' });
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].url, /\/identity$/);
+    assert.equal(calls[0].headers['X-Plex-Token'], undefined);
+    assert.equal(JSON.stringify(calls[0]).includes('secret-token'), false);
+    globalThis.fetch = async () => new Response(JSON.stringify({ machineIdentifier: 'zzz' }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+    await assert.rejects(
+      () => confirmSavedServer({ uri: 'http://192.168.1.10:32400', id: 'abc', token: 'secret-token' }),
+      e => e.identity === 'mismatch',
+    );
+  } finally {
+    globalThis.fetch = saved;
+  }
 });
 
 test('identity is probed without the Plex token', async () => {

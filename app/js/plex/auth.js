@@ -46,23 +46,54 @@ export async function getServers(token) {
   return resources.filter(r => (r.provides || '').indexOf('server') !== -1);
 }
 
+function machineIdentifier(reply) {
+  if (!reply || typeof reply !== 'object') return '';
+  if (reply.machineIdentifier) return String(reply.machineIdentifier);
+  const boxed = reply.MediaContainer && reply.MediaContainer.machineIdentifier;
+  return boxed ? String(boxed) : '';
+}
+
 // /identity answers without checking the token, so a reply only counts when it
 // comes from the server we asked for: another machine on this network can sit
 // at the same private address as a friend's server.
-export function identityMatches(reply, resource) {
+export function identityStatus(reply, resource) {
   const want = resource && resource.clientIdentifier;
-  const got = reply && reply.MediaContainer && reply.MediaContainer.machineIdentifier;
-  if (!want) return true;
-  return !!got && String(got) === String(want);
+  const got = machineIdentifier(reply);
+  if (!want || !got) return 'missing';
+  return String(got) === String(want) ? 'match' : 'mismatch';
+}
+
+export function identityMatches(reply, resource) {
+  return identityStatus(reply, resource) === 'match';
+}
+
+function identityError(uri, status) {
+  if (status === 'missing') return new Error('the server identity was missing at ' + uri);
+  return new Error('a different server answered at ' + uri);
 }
 
 function probe(uri, resource, timeout) {
   const started = Date.now();
   // /identity does not need the token; sending it would leak it to whoever answers.
   return request(uri + '/identity', { timeout }).then(reply => {
-    if (!identityMatches(reply, resource)) throw new Error('a different server answered at ' + uri);
+    const status = identityStatus(reply, resource);
+    if (status !== 'match') throw identityError(uri, status);
     return { uri, ms: Date.now() - started };
   });
+}
+
+// Saved Plex connections are checked without a token before any authenticated call.
+export async function confirmSavedServer(server, timeout = 4000) {
+  const uri = server && server.uri;
+  if (!uri) throw new Error('no saved server');
+  const reply = await request(uri + '/identity', { timeout });
+  const status = identityStatus(reply, { clientIdentifier: server.id });
+  if (status !== 'match') {
+    const err = identityError(uri, status);
+    err.identity = status;
+    throw err;
+  }
+  return reply;
 }
 
 function flag(v) {
@@ -103,14 +134,18 @@ function firstSuccess(promises) {
 }
 
 export async function connect(resource) {
+  let identityProblem = null;
   for (const tier of candidateUris(resource)) {
     try {
-      const hit = await firstSuccess(tier.map(uri => probe(uri, resource, 4000)));
+      const hit = await firstSuccess(tier.map(uri => probe(uri, resource, 4000).catch(err => {
+        if (/identity was missing|different server answered/.test(err && err.message || '')) identityProblem = err;
+        throw err;
+      })));
       log('connected to', resource.name, 'via', hit.uri, hit.ms + 'ms');
       return hit.uri;
     } catch (e) {
       warn('connection tier failed', tier.join(', '));
     }
   }
-  throw new Error('Could not reach ' + resource.name);
+  throw identityProblem || new Error('Could not reach ' + resource.name);
 }

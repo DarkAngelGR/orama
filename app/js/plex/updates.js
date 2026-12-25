@@ -31,13 +31,57 @@ export function newer(a, b) {
 export function mode() { return BETA ? 'off' : store.get('upMode', 'auto'); }
 export function setMode(m) { store.set('upMode', m === 'auto' ? undefined : m); }
 export function manualUrl() { return store.get('upUrl', ''); }
-export function password() { return store.get('upPassword', ''); }
-export function setPassword(pw) { store.set('upPassword', pw || undefined); }
+function originOf(url) {
+  try {
+    const parsed = new URL(String(url || ''));
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin.toLowerCase();
+  } catch (e) {
+    return '';
+  }
+}
+
+function knownUpdateOrigin() {
+  if (mode() === 'manual') return originOf(manualUrl());
+  if (mode() !== 'auto') return '';
+  if (!(session.server && session.server.owned === true)) return '';
+  const host = plexLanHost();
+  return host ? originOf('http://' + host + ':' + DEFAULT_PORT) : '';
+}
+
+function passwordFor(origin) {
+  const pw = store.get('upPassword', '');
+  if (!pw || !origin) return '';
+  const saved = store.get('upPasswordOrigin', '');
+  if (!saved) {
+    const known = knownUpdateOrigin();
+    if (!known || known !== origin) return '';
+    store.set('upPasswordOrigin', origin);
+    return pw;
+  }
+  return saved === origin ? pw : '';
+}
+
+export function password() { return passwordFor(originOf(baseUrl())); }
+export function setPassword(pw) {
+  if (!pw) {
+    store.set('upPassword', undefined);
+    store.set('upPasswordOrigin', undefined);
+    return;
+  }
+  store.set('upPassword', pw);
+  store.set('upPasswordOrigin', originOf(baseUrl()) || undefined);
+}
 
 export function setManualUrl(url) {
+  const prev = manualUrl();
   let u = (url || '').trim().replace(/\/+$/, '');
   if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;
   if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':' + DEFAULT_PORT;
+  if (prev && u !== prev) {
+    store.set('upPassword', undefined);
+    store.set('upPasswordOrigin', undefined);
+  }
   store.set('upUrl', u || undefined);
   if (u) setMode('manual');
   else if (mode() === 'manual') setMode('auto');
@@ -105,23 +149,27 @@ async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 80
   }
 }
 
-function hostOf(url) {
-  try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; }
-}
-
 // Orama Server has one password, so the Downloads one works here too, but only
-// on the same host. Auto mode talks to the Plex server's machine: a shared
-// server is not ours, so it never gets a password.
-function authHeaders() {
+// on the same origin (scheme, host, port). Auto mode talks to the Plex server's
+// machine: a shared server is not ours, so it never gets a password. A password
+// saved for https is never sent over http.
+function authHeaders(targetBase) {
   if (mode() === 'auto' && !(session.server && session.server.owned === true)) return {};
-  let pw = password();
+  const target = originOf(targetBase || baseUrl());
+  let pw = passwordFor(target);
   if (!pw) {
     const companion = companionPassword();
-    const updateHost = hostOf(baseUrl());
-    const companionHost = hostOf(companionUrl());
-    if (companion && updateHost && companionHost && updateHost === companionHost) pw = companion;
+    const companionOrigin = originOf(companionUrl());
+    if (companion && target && companionOrigin && target === companionOrigin) pw = companion;
   }
   return pw ? { Authorization: 'Basic ' + btoa('flexplex:' + pw) } : {};
+}
+
+// Offer Install or Reinstall only for the running version or a newer release.
+export function offerInstall(version) {
+  if (!version) return false;
+  const got = String(version).replace(/^v/i, '');
+  return newer(got, VERSION) || got === String(VERSION);
 }
 
 // The installer's view: { installed, latest: {version, notes, ...},
@@ -138,7 +186,7 @@ export async function installerStatus() {
     const where = c.base.replace(/^https?:\/\//, '');
     let r;
     try {
-      r = await fetchJson(c.base + c.api + '/status?installed=' + encodeURIComponent(VERSION), { headers: authHeaders() });
+      r = await fetchJson(c.base + c.api + '/status?installed=' + encodeURIComponent(VERSION), { headers: authHeaders(c.base) });
     } catch (e) {
       problem = problem || 'Can\'t reach Orama Server at ' + where;
       continue;
@@ -161,7 +209,7 @@ export async function startInstall(version) {
   if (!version || (!newer(version, VERSION) && String(version).replace(/^v/i, '') !== String(VERSION))) {
     throw new Error('No newer version to install');
   }
-  const r = await fetchJson(e.base + e.api + '/install', { method: 'POST', body: version ? { version } : {}, headers: authHeaders() });
+  const r = await fetchJson(e.base + e.api + '/install', { method: 'POST', body: version ? { version } : {}, headers: authHeaders(e.base) });
   if (r.status === 409) return { already: true };
   const data = asObj(r.data) || {};
   if (!r.ok) throw new Error(data.error || ('Orama Server answered ' + r.status));
@@ -171,7 +219,7 @@ export async function startInstall(version) {
 export async function installerCheck() {
   const e = endpoint();
   if (!e) throw new Error('No local server address to try');
-  const r = await fetchJson(e.base + e.api + '/check', { method: 'POST', headers: authHeaders(), timeout: 25000 });
+  const r = await fetchJson(e.base + e.api + '/check', { method: 'POST', body: {}, headers: authHeaders(e.base), timeout: 25000 });
   const data = asObj(r.data) || {};
   if (!r.ok) throw new Error(data.error || ('Orama Server answered ' + r.status));
   return data;

@@ -339,6 +339,19 @@ test('an existing saved password is bound to the current companion address', asy
   watchlist.setPassword('');
 });
 
+test('a legacy companion password does not bind to a friend server', async () => {
+  const { set } = await import('../app/js/util/store.js');
+  watchlist.setManualUrl('');
+  watchlist.setMode('auto');
+  session.server = { uri: 'http://192.168.1.10:32400', owned: false };
+  set('wsPassword', 'legacy-secret');
+  set('wsPasswordOrigin', undefined);
+  assert.equal(watchlist.password(), '');
+  session.server = { uri: 'http://192.168.1.10:32400', owned: true };
+  assert.equal(watchlist.password(), 'legacy-secret');
+  watchlist.setPassword('');
+});
+
 test('changing the companion address clears saved trust and password', () => {
   watchlist.setManualUrl('192.168.1.20:8789');
   watchlist.setPassword('old-secret');
@@ -650,6 +663,37 @@ test('searchAgain is blocked when the Jellyfin profile is forbidden', async () =
     globalThis.fetch = saved;
     watchlist.setManualUrl('');
     watchlist.setPassword('');
+    session.server = null;
+  }
+});
+
+test('Jellyfin searchAgain and autoFetch send the token on the trusted path', async () => {
+  session.server = { kind: 'jellyfin', uri: 'http://192.168.1.10:8096', token: 'jf-secret', id: 'srv', userId: 'ada' };
+  session.user = { uuid: 'ada', title: 'Ada' };
+  watchlist.setManualUrl('127.0.0.1:8789');
+  watchlist.setPassword('pw');
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), opts });
+    return new Response(JSON.stringify({ status: 'searching' }));
+  };
+  try {
+    await watchlist.searchAgain({ type: 'movie', tmdb: 841 });
+    await watchlist.autoFetch({ tmdb: 841 }, 'trig-1');
+    await watchlist.autoFetchStatus({ tmdb: 841 }, 'trig-1');
+    assert.equal(calls.length, 3);
+    calls.forEach(c => {
+      assert.equal(c.opts.headers['X-Emby-Token'], 'jf-secret');
+    });
+    watchlist.setPassword('');
+    watchlist.setShareJellyfin(false);
+    await assert.rejects(() => watchlist.searchAgain({ type: 'movie', tmdb: 841 }), /Trust Orama Server/);
+  } finally {
+    globalThis.fetch = saved;
+    watchlist.setManualUrl('');
+    watchlist.setPassword('');
+    watchlist.setShareJellyfin(false);
     session.server = null;
   }
 });

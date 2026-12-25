@@ -137,6 +137,74 @@ test('a restricted Jellyfin profile does not load Coming up', async t => {
   assert.doesNotMatch(screen.el.textContent, /Secret Upcoming/);
 });
 
+test('Kids mode still hides Coming up for a restricted Jellyfin profile', async t => {
+  set('kids', { on: true, level: 'pg', libraries: [] });
+  setManualUrl('https://companion.test');
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: true };
+  session.token = 'jf-secret';
+  server.sections = async () => [];
+  server.hubs = async () => [];
+  const hits = [];
+  globalThis.fetch = async (url) => {
+    hits.push(String(url));
+    if (String(url).includes('/Users/Me')) {
+      return Response.json({ Id: 'viewer', Policy: { EnableAllFolders: false } });
+    }
+    if (String(url).includes('/api/tv/upcoming')) {
+      return Response.json({ items: [{ kind: 'movie', title: 'Secret Upcoming', tmdb: 1 }] });
+    }
+    return Response.json({ items: [], sections: [] });
+  };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(hits.some(u => u.includes('/api/tv/upcoming')), false);
+  assert.doesNotMatch(screen.el.textContent, /Secret Upcoming|Coming up/);
+});
+
+test('a cached Coming up row is cleared when Jellyfin Discover is denied', async t => {
+  setManualUrl('https://companion.test');
+  notifications.pause(true);
+  const now = Date.now;
+  let skew = 0;
+  Date.now = () => now() + skew;
+  t.after(() => { Date.now = now; notifications.pause(false); });
+  const server = jellyfin();
+  session.user = { uuid: 'viewer-upcoming' };
+  session.token = 'jf-secret';
+  server.sections = async () => [];
+  server.hubs = async () => [];
+  let restricted = false;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('/Users/Me')) {
+      return restricted
+        ? Response.json({ Id: 'viewer-upcoming', Policy: { EnableAllFolders: false } })
+        : jellyfinMe();
+    }
+    if (String(url).includes('/api/tv/upcoming')) {
+      return Response.json({ items: [{ kind: 'movie', title: 'Soon Film', tmdb: 1, air: '2026-12-25' }] });
+    }
+    return Response.json({ items: [], sections: [] });
+  };
+  const originalImage = globalThis.Image;
+  globalThis.Image = class { };
+  t.after(() => { globalThis.Image = originalImage; });
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  const show = async () => { screen.onShow(); for (let i = 0; i < 8; i++) await settle(); };
+  await show();
+  assert.match(screen.el.textContent, /Coming up|Soon Film/);
+  restricted = true;
+  skew = 120000;
+  screen.onHide();
+  await show();
+  const rowText = () => screen.el.querySelectorAll('.row').map(row => row.textContent).join('');
+  assert.doesNotMatch(rowText(), /Soon Film|Coming up/);
+});
+
 test('empty Search focuses the field on entry', t => {
   session.server = { id: 'media' };
   session.user = { uuid: 'viewer' };

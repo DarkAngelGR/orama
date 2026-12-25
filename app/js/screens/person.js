@@ -545,7 +545,7 @@ export function PersonScreen(person) {
         extrasPending = false;
         return;
       }
-      if (isJellyfin() && !kidsOn() && !(await watchlist.aiAllowed())) {
+      if (isJellyfin() && await watchlist.jellyfinProfileRestricted()) {
         extrasPending = false;
         return;
       }

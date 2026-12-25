@@ -46,6 +46,8 @@ test('Orama Server answers on 8789 under /api/updates', async () => {
   assert.equal(updates.baseUrl(), 'http://192.168.1.10:8789');
   await updates.installerCheck();
   assert.equal(calls.at(-1), 'POST http://192.168.1.10:8789/api/updates/check');
+  assert.equal(lastOpts.at(-1).headers['Content-Type'], 'application/json');
+  assert.equal(lastOpts.at(-1).body, '{}');
 });
 
 test('an older Watchlist Sync on 8789 falls through to the standalone installer on 8790', async () => {
@@ -95,13 +97,14 @@ test('auto mode never sends a password to a shared server', async () => {
   assert.equal(lastOpts[0].headers.Authorization, undefined);
 });
 
-test('the Downloads password is reused only on the same host', async () => {
+test('the Downloads password is reused only on the same origin', async () => {
   updates.setManualUrl('192.168.1.20:8789');
   watchlist.setManualUrl('192.168.1.10:8789');
   watchlist.setPassword('companion-secret');
   serve({
     'http://192.168.1.20:8789/api/updates/status': { status: 200, data: STATUS },
     'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS },
+    'https://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS },
   });
   await updates.installerStatus();
   assert.equal(lastOpts[0].headers.Authorization, undefined);
@@ -109,6 +112,38 @@ test('the Downloads password is reused only on the same host', async () => {
   updates.setManualUrl('192.168.1.10:8789');
   await updates.installerStatus();
   assert.match(lastOpts.at(-1).headers.Authorization, /^Basic /);
+
+  updates.setManualUrl('https://192.168.1.10:8789');
+  await updates.installerStatus();
+  assert.equal(lastOpts.at(-1).headers.Authorization, undefined);
+});
+
+test('an update password stays on the origin it was saved for', async () => {
+  updates.setManualUrl('192.168.1.10:8789');
+  updates.setPassword('update-secret');
+  serve({
+    'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS },
+    'http://10.0.0.8:8789/api/updates/status': { status: 200, data: STATUS },
+  });
+  await updates.installerStatus();
+  assert.match(lastOpts[0].headers.Authorization, /^Basic /);
+
+  updates.setManualUrl('10.0.0.8:8789');
+  assert.equal(updates.password(), '');
+  await updates.installerStatus();
+  assert.equal(lastOpts.at(-1).headers.Authorization, undefined);
+});
+
+test('auto mode does not send server A password after switching to server B', async () => {
+  updates.setPassword('update-secret');
+  serve({ 'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS } });
+  await updates.installerStatus();
+  assert.match(lastOpts[0].headers.Authorization, /^Basic /);
+
+  session.server = { uri: 'http://10.0.0.8:32400', owned: true };
+  serve({ 'http://10.0.0.8:8789/api/updates/status': { status: 200, data: STATUS } });
+  await updates.installerStatus();
+  assert.equal(lastOpts[0].headers.Authorization, undefined);
 });
 
 test('startInstall rejects an older version and allows reinstalling the running one', async () => {
@@ -120,4 +155,7 @@ test('startInstall rejects an older version and allows reinstalling the running 
   await assert.rejects(() => updates.startInstall('0.1.0'), /No newer version/);
   const again = await updates.startInstall(VERSION);
   assert.equal(again.started, true);
+  assert.equal(updates.offerInstall(VERSION), true);
+  assert.equal(updates.offerInstall('0.1.0'), false);
+  assert.equal(updates.offerInstall('9.9.9'), true);
 });

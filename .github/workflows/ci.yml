@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -70,12 +70,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/shot/node_modules/playwright/index.js
           LANG: C.UTF-8
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.update_baselines }}" = "true" ]; then
-            node tools/screenshots.mjs --update
-          else
-            node tools/screenshots.mjs
-          fi
+        run: node tools/screenshots.mjs
 
       - name: Diffs
         if: failure()
@@ -85,8 +80,38 @@ jobs:
           path: tools/screens-diff/
           if-no-files-found: ignore
 
+  update-baselines:
+    if: github.event_name == 'workflow_dispatch' && inputs.update_baselines
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fonts
+        run: sudo apt-get update && sudo apt-get install -y fonts-liberation
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/shot"
+          cd "$RUNNER_TEMP/shot"
+          npm init -y
+          npm install --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+
+      - name: Update screenshots
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/shot/node_modules/playwright/index.js
+          LANG: C.UTF-8
+        run: node tools/screenshots.mjs --update
+
       - name: Commit baselines
-        if: success() && github.event_name == 'workflow_dispatch' && inputs.update_baselines
+        if: success()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
