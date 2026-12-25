@@ -16,7 +16,7 @@ let calls = [];
 function serve(status, data) {
   calls = [];
   globalThis.fetch = async (url, opts = {}) => {
-    calls.push({ url, method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body });
+    calls.push({ url, method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body, redirect: opts.redirect });
     if (status === 'down') throw new TypeError('Failed to fetch');
     return { status, ok: status >= 200 && status < 300, json: async () => data };
   };
@@ -87,6 +87,7 @@ test('actions send the password header and map 401, 429 and the server error', a
   assert.equal(calls[0].method, 'POST');
   assert.equal(calls[0].url, 'http://192.168.1.10:8765/api/tv/action');
   assert.equal(calls[0].headers.Authorization, basic('s3cret'));
+  assert.equal(calls[0].redirect, 'error');
   assert.equal(calls[0].headers['X-Password'], undefined);
   assert.equal(calls[0].headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(calls[0].body), { action: 'restart', id: 'radarr', force: true });

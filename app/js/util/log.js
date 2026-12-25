@@ -20,6 +20,7 @@ function flush() {
   try {
     fetch('http://' + DEV_HOST + '/log', {
       method: 'POST', body, headers: { 'Content-Type': 'text/plain', 'X-Dev-Secret': DEV_SECRET },
+      redirect: 'error',
     }).catch(() => {});
   } catch (e) { /* devserver not running */ }
 }

@@ -1,4 +1,6 @@
 name: AI discovery syntax
+permissions:
+  contents: read
 on:
   pull_request:
     paths:

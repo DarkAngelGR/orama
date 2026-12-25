@@ -6,7 +6,8 @@
 import * as store from '../util/store.js';
 import { BETA, VERSION } from '../config.js';
 import { isWebOS } from '../platform/tizen.js';
-import { plexLanHost, password as companionPassword } from './watchlist.js';
+import { plexLanHost, password as companionPassword, baseUrl as companionUrl } from './watchlist.js';
+import { session } from '../session.js';
 import { asObj } from '../util/shape.js';
 
 export const DEFAULT_PORT = 8789;   // Orama Server
@@ -88,6 +89,7 @@ async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 80
       method, headers: Object.assign(body !== undefined ? { 'Content-Type': 'application/json' } : {}, headers),
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined,
+      redirect: 'error',
       // An older server answers with a password challenge. Without this the TV
       // opens its own login box over Orama.
       credentials: 'omit',
@@ -103,9 +105,22 @@ async function fetchJson(url, { method = 'GET', body, headers = {}, timeout = 80
   }
 }
 
-// Orama Server has one password, so the Downloads one works here too.
+function hostOf(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; }
+}
+
+// Orama Server has one password, so the Downloads one works here too, but only
+// on the same host. Auto mode talks to the Plex server's machine: a shared
+// server is not ours, so it never gets a password.
 function authHeaders() {
-  const pw = password() || companionPassword();
+  if (mode() === 'auto' && !(session.server && session.server.owned === true)) return {};
+  let pw = password();
+  if (!pw) {
+    const companion = companionPassword();
+    const updateHost = hostOf(baseUrl());
+    const companionHost = hostOf(companionUrl());
+    if (companion && updateHost && companionHost && updateHost === companionHost) pw = companion;
+  }
   return pw ? { Authorization: 'Basic ' + btoa('flexplex:' + pw) } : {};
 }
 
@@ -142,6 +157,10 @@ export async function installerStatus() {
 export async function startInstall(version) {
   const e = endpoint();
   if (!e) throw new Error('No local server address to try');
+  // Install a newer release, or reinstall the running one from Settings › Updates.
+  if (!version || (!newer(version, VERSION) && String(version).replace(/^v/i, '') !== String(VERSION))) {
+    throw new Error('No newer version to install');
+  }
   const r = await fetchJson(e.base + e.api + '/install', { method: 'POST', body: version ? { version } : {}, headers: authHeaders() });
   if (r.status === 409) return { already: true };
   const data = asObj(r.data) || {};

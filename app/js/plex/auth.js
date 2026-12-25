@@ -52,12 +52,14 @@ export async function getServers(token) {
 export function identityMatches(reply, resource) {
   const want = resource && resource.clientIdentifier;
   const got = reply && reply.MediaContainer && reply.MediaContainer.machineIdentifier;
-  return !want || !got || String(got) === String(want);
+  if (!want) return true;
+  return !!got && String(got) === String(want);
 }
 
 function probe(uri, resource, timeout) {
   const started = Date.now();
-  return request(uri + '/identity', { token: resource.accessToken, timeout }).then(reply => {
+  // /identity does not need the token; sending it would leak it to whoever answers.
+  return request(uri + '/identity', { timeout }).then(reply => {
     if (!identityMatches(reply, resource)) throw new Error('a different server answered at ' + uri);
     return { uri, ms: Date.now() - started };
   });
@@ -79,7 +81,9 @@ export function candidateUris(resource) {
   const relay = conns.filter(c => flag(c.relay));
   const nearby = flag(resource.owned) || flag(resource.publicAddressMatches);
   const localTiers = [];
-  if (resource.httpsRequired !== true && !flag(resource.httpsRequired)) {
+  // Plain HTTP on a private address is only for our server or one that shares
+  // our public address. A friend's LAN IPs are not on this network.
+  if (nearby && resource.httpsRequired !== true && !flag(resource.httpsRequired)) {
     localTiers.push(local.map(c => 'http://' + c.address + ':' + c.port));
   }
   localTiers.push(local.map(c => c.uri));

@@ -1,7 +1,7 @@
 // Send remote-control keys to a Samsung TV over its LAN websocket API.
 // Usage: node tools/remote.mjs KEY_DOWN KEY_DOWN:10 KEY_ENTER ...
 //   KEY:N repeats N times; "wait:ms" pauses. Token is cached in .env as TV_REMOTE_TOKEN.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -30,7 +30,8 @@ ws.onmessage = async ev => {
   const t = msg.data && msg.data.token;
   if (t && t !== env.TV_REMOTE_TOKEN) {
     const text = readFileSync(envPath, 'utf8').replace(/^TV_REMOTE_TOKEN=.*\n?/m, '');
-    writeFileSync(envPath, text.replace(/\n?$/, '\n') + `TV_REMOTE_TOKEN=${t}\n`);
+    writeFileSync(envPath, text.replace(/\n?$/, '\n') + `TV_REMOTE_TOKEN=${t}\n`, { mode: 0o600 });
+    chmodSync(envPath, 0o600);
   }
   for (const s of steps) {
     if (s.wait) { await sleep(s.wait); continue; }

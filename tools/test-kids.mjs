@@ -46,7 +46,11 @@ test('filters titles above the cap and unrated titles outside kids libraries', (
   assert.equal(allows({ contentRating: 'TV-MA' }, { on: true, level: 'tv14', libraries: [] }), false);
   assert.equal(allows({ contentRating: 'R' }, { on: false, level: 'g', libraries: [] }), true);
   assert.equal(allows({ ratingKey: 'sync-9', syncplay: { groupId: '9' } }, pg), true);
-  assert.equal(allows({ type: 'clip', contentRating: '' }, pg), true);
+  assert.equal(allows({ type: 'clip', extraType: 1, contentRating: '' }, pg), true);
+  assert.equal(allows({ type: 'clip', extraType: 1, contentRating: 'R' }, pg), false);
+  assert.equal(allows({ type: 'clip', contentRating: '' }, pg, 'movies'), false);
+  assert.equal(allows({ type: 'clip', contentRating: '', librarySectionID: 'kids' }, pg), true);
+  assert.equal(allows({ type: 'clip', jellyfin: true, contentRating: '' }, pg, 'videos'), false);
 
   const shown = visibleItems([
     { title: 'Ok', contentRating: 'G' },

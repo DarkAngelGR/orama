@@ -553,6 +553,7 @@ export function HomeScreen() {
   // Once at start and every 30 minutes; quietly nothing without watchlist-sync.
   async function loadUpcoming() {
     if (kidsOn() || Date.now() - upLoadedAt < 30 * 60000 || !watchlist.baseUrl()) return;
+    if (!(await watchlist.aiAllowed())) return;
     const gen = ++upcomingGen;
     upLoadedAt = Date.now();
     try {

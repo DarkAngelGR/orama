@@ -29,7 +29,7 @@ export async function startDevRemote() {
     try {
       // The secret proves to the devserver that we're the build it made, and
       // only that server can hand us code to run.
-      const res = await fetch('http://' + DEV_HOST + '/cmd', { headers: { 'X-Dev-Secret': DEV_SECRET } });
+      const res = await fetch('http://' + DEV_HOST + '/cmd', { headers: { 'X-Dev-Secret': DEV_SECRET }, redirect: 'error' });
       if (!res.ok) throw new Error('devserver ' + res.status + ' (rebuild with deploy.sh --dev?)');
       const cmds = await res.json();
       for (const c of cmds) await run(c);

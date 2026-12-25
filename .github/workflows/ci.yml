@@ -2,6 +2,9 @@
 # branch, including the webOS .ipk. Publishing stays in release.yml, which runs only on main.
 name: CI
 
+permissions:
+  contents: read
+
 on:
   pull_request:
   push:

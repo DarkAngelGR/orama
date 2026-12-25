@@ -104,7 +104,7 @@ export async function request(url, { method = 'GET', token, params, timeout = 15
   const detach = linkAbort(ctrl, signal);
   const full = withQuery(url, params);
   try {
-    const res = await fetch(full, { method, headers, body, signal: ctrl ? ctrl.signal : undefined });
+    const res = await fetch(full, { method, headers, body, signal: ctrl ? ctrl.signal : undefined, redirect: 'error' });
     if (!res.ok) throw new HttpError(res.status, full);
     if (raw) return res;
     return readJson(await res.text(), full);

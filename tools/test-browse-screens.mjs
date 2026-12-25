@@ -74,6 +74,7 @@ afterEach(() => {
   localStorage.clear();
   session.server = null;
   session.user = null;
+  session.token = null;
   globalThis.fetch = originalFetch;
 });
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -108,6 +109,33 @@ function defaultJellyfinPolicy(extra = {}) {
 function jellyfinMe(policy = {}) {
   return Response.json({ Id: 'viewer', Name: 'Viewer', Policy: defaultJellyfinPolicy(policy) });
 }
+
+test('a restricted Jellyfin profile does not load Coming up', async t => {
+  setManualUrl('https://companion.test');
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: true };
+  session.token = 'jf-secret';
+  server.sections = async () => [];
+  server.hubs = async () => [];
+  const hits = [];
+  globalThis.fetch = async (url) => {
+    hits.push(String(url));
+    if (String(url).includes('/Users/Me')) {
+      return Response.json({ Id: 'viewer', Policy: { EnableAllFolders: false } });
+    }
+    if (String(url).includes('/api/tv/upcoming')) {
+      return Response.json({ items: [{ kind: 'movie', title: 'Secret Upcoming', tmdb: 1 }] });
+    }
+    return Response.json({ items: [], sections: [] });
+  };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(hits.some(u => u.includes('/api/tv/upcoming')), false);
+  assert.doesNotMatch(screen.el.textContent, /Secret Upcoming/);
+});
 
 test('empty Search focuses the field on entry', t => {
   session.server = { id: 'media' };

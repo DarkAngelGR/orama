@@ -312,6 +312,33 @@ test('nativeRetrySubtitles posts Guid ids, keeps Season 0, and stays native', as
   }
 });
 
+test('a saved companion password stays on the origin it was saved for', () => {
+  watchlist.setManualUrl('192.168.1.20:8789');
+  watchlist.setPassword('old-secret');
+  assert.equal(watchlist.password(), 'old-secret');
+  watchlist.setMode('auto');
+  session.server = { uri: 'http://10.0.0.8:32400' };
+  assert.equal(watchlist.password(), '');
+  watchlist.setManualUrl('192.168.1.20:8789');
+  watchlist.setPassword('old-secret');
+  assert.equal(watchlist.password(), 'old-secret');
+  watchlist.setManualUrl('');
+  watchlist.setPassword('');
+});
+
+test('an existing saved password is bound to the current companion address', async () => {
+  const { set } = await import('../app/js/util/store.js');
+  watchlist.setManualUrl('192.168.1.20:8789');
+  set('wsPassword', 'legacy-secret');
+  set('wsPasswordOrigin', undefined);
+  assert.equal(watchlist.password(), 'legacy-secret');
+  watchlist.setMode('auto');
+  session.server = { uri: 'http://10.0.0.8:32400' };
+  assert.equal(watchlist.password(), '');
+  watchlist.setManualUrl('');
+  watchlist.setPassword('');
+});
+
 test('changing the companion address clears saved trust and password', () => {
   watchlist.setManualUrl('192.168.1.20:8789');
   watchlist.setPassword('old-secret');

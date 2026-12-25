@@ -8,16 +8,21 @@ localStorage.removeItem = key => localStorage.delete(key);
 
 const { session } = await import('../app/js/session.js');
 const updates = await import('../app/js/plex/updates.js');
+const watchlist = await import('../app/js/plex/watchlist.js');
+const { VERSION } = await import('../app/js/config.js');
 
 const STATUS = { product: 'flexplex-installer', installed: '0.31.0', latest: { version: '0.32.0', notes: '' } };
 let calls = [];
+let lastOpts = [];
 
 // routes: { 'http://host:port/path': { status, data } | 'down' }
 function serve(routes) {
   calls = [];
+  lastOpts = [];
   globalThis.fetch = async (url, opts = {}) => {
     const path = url.split('?')[0];
     calls.push((opts.method || 'GET') + ' ' + path);
+    lastOpts.push(opts);
     const r = routes[path];
     if (!r || r === 'down') throw new TypeError('Failed to fetch');
     return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.data };
@@ -25,8 +30,12 @@ function serve(routes) {
 }
 
 beforeEach(() => {
-  session.server = { uri: 'http://192.168.1.10:32400' };
+  session.server = { uri: 'http://192.168.1.10:32400', owned: true };
   updates.setMode('auto');
+  updates.setPassword('');
+  watchlist.setMode('auto');
+  watchlist.setManualUrl('');
+  watchlist.setPassword('');
 });
 
 test('Orama Server answers on 8789 under /api/updates', async () => {
@@ -45,7 +54,7 @@ test('an older Watchlist Sync on 8789 falls through to the standalone installer 
     'http://192.168.1.10:8790/api/install': { status: 202, data: { started: true } } });
   await updates.installerStatus();
   assert.equal(updates.baseUrl(), 'http://192.168.1.10:8790');
-  const r = await updates.startInstall('0.32.0');
+  const r = await updates.startInstall('0.33.0');
   assert.equal(r.started, true);
   assert.equal(calls.at(-1), 'POST http://192.168.1.10:8790/api/install');
 });
@@ -69,4 +78,46 @@ test('a manual address without a port means Orama Server; :8790 tries the instal
   assert.deepEqual(updates.candidates().map(c => c.base + c.api),
     ['http://192.168.1.20:8790/api', 'http://192.168.1.20:8790/api/updates']);
   updates.setManualUrl('');
+});
+
+test('update fetches refuse redirects', async () => {
+  serve({ 'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS } });
+  await updates.installerStatus();
+  assert.equal(lastOpts[0].redirect, 'error');
+});
+
+test('auto mode never sends a password to a shared server', async () => {
+  session.server = { uri: 'http://192.168.1.10:32400', owned: false };
+  updates.setPassword('update-secret');
+  watchlist.setPassword('companion-secret');
+  serve({ 'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS } });
+  await updates.installerStatus();
+  assert.equal(lastOpts[0].headers.Authorization, undefined);
+});
+
+test('the Downloads password is reused only on the same host', async () => {
+  updates.setManualUrl('192.168.1.20:8789');
+  watchlist.setManualUrl('192.168.1.10:8789');
+  watchlist.setPassword('companion-secret');
+  serve({
+    'http://192.168.1.20:8789/api/updates/status': { status: 200, data: STATUS },
+    'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS },
+  });
+  await updates.installerStatus();
+  assert.equal(lastOpts[0].headers.Authorization, undefined);
+
+  updates.setManualUrl('192.168.1.10:8789');
+  await updates.installerStatus();
+  assert.match(lastOpts.at(-1).headers.Authorization, /^Basic /);
+});
+
+test('startInstall rejects an older version and allows reinstalling the running one', async () => {
+  serve({
+    'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS },
+    'http://192.168.1.10:8789/api/updates/install': { status: 202, data: { started: true } },
+  });
+  await updates.installerStatus();
+  await assert.rejects(() => updates.startInstall('0.1.0'), /No newer version/);
+  const again = await updates.startInstall(VERSION);
+  assert.equal(again.started, true);
 });

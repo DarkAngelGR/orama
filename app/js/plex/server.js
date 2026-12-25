@@ -208,7 +208,7 @@ export class Server {
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : 0;
     try {
-      const r = await fetch(this.url('/library/parts/' + part.id + '/indexes/sd'), { signal: ctrl ? ctrl.signal : undefined });
+      const r = await fetch(this.url('/library/parts/' + part.id + '/indexes/sd'), { signal: ctrl ? ctrl.signal : undefined, redirect: 'error' });
       if (!r.ok) throw new Error('Plex answered ' + r.status);
       return r.arrayBuffer();
     } catch (e) {

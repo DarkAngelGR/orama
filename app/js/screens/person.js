@@ -322,7 +322,8 @@ export function PersonScreen(person) {
   }
 
   function discoveryOn() {
-    return isJellyfin() && watchlist.jellyfinTrusted() && !kidsOn();
+    return isJellyfin() && watchlist.jellyfinTrusted() && !kidsOn()
+      && !(session.user && session.user.restricted);
   }
 
   function headerTall() {
@@ -541,6 +542,10 @@ export function PersonScreen(person) {
   async function loadAlso(owned) {
     try {
       if (!isJellyfin() && await restrictedHome()) {
+        extrasPending = false;
+        return;
+      }
+      if (isJellyfin() && !kidsOn() && !(await watchlist.aiAllowed())) {
         extrasPending = false;
         return;
       }

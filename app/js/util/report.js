@@ -22,10 +22,11 @@ export function clip(s, n) {
 export function redact(text) {
   let s = String(text == null ? '' : text);
   s = s.replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s:@]*:[^/\s@]*@/gi, '$1');
-  s = s.replace(/([?&#](?:X-Plex-Token|access_token|api[_-]?key|token|password|passwd|secret|auth)=)[^&#\s]*/gi, '$1redacted');
+  s = s.replace(/([?&#](?:X-Plex-Token|X-Emby-Token|X-Orama-Profile-Token|X-Dev-Secret|AccessToken|authToken|access_token|api[_-]?key|token|password|passwd|secret|auth)=)[^&#\s]*/gi, '$1redacted');
   s = s.replace(/\b(Bearer\s+)\S+/gi, '$1redacted');
   s = s.replace(/\b(Basic\s+)[A-Za-z0-9+/=]+/gi, '$1redacted');
-  s = s.replace(/\b((?:X-Plex-Token|Authorization)\b["']?\s*[:=]\s*["']?)[^\s"',&]+/gi, '$1redacted');
+  s = s.replace(/(MediaBrowser\b[\s\S]*?\bToken=")[^"]+/gi, '$1redacted');
+  s = s.replace(/\b((?:X-Plex-Token|X-Emby-Token|X-Emby-Authorization|X-Orama-Profile-Token|X-Dev-Secret|Authorization|AccessToken|authToken)\b["']?\s*[:=]\s*["']?)[^\s"',&]+/gi, '$1redacted');
   return s;
 }
 
@@ -98,6 +99,7 @@ async function deliver(level, where, message) {
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : 0;
     fetch(base + '/api/tv/log', {
       method: 'POST', headers, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined,
+      redirect: 'error',
     }).catch(() => {}).finally(() => clearTimeout(timer));
   } catch (e) {}
 }

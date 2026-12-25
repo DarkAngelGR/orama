@@ -216,14 +216,14 @@ if [ "$WEBOS" = 1 ]; then
   # --package picks the ares-package bin inside @webos-tools/cli.
   APP_ID=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).id)' "$OUT/appinfo.json")
   IPK="build/$PACKAGE_NAME-$VERSION.ipk"
-  npx --yes --package @webos-tools/cli ares-package --no-minify "$OUT" -o "$WORK"
+  npx --yes --package @webos-tools/cli@3.2.6 ares-package --no-minify "$OUT" -o "$WORK"
   mv "$WORK/${APP_ID}_${VERSION}_all.ipk" "$ROOT/$IPK"
   echo "packaged $IPK"
   [ "$INSTALL" = 1 ] || exit 0
   [ -n "${WEBOS_DEVICE:-}" ] || { echo "Set WEBOS_DEVICE in .env to the ares device name." >&2; exit 1; }
-  npx --yes --package @webos-tools/cli ares-install --device "$WEBOS_DEVICE" "$ROOT/$IPK"
+  npx --yes --package @webos-tools/cli@3.2.6 ares-install --device "$WEBOS_DEVICE" "$ROOT/$IPK"
   if [ "$RUN" = 1 ]; then
-    npx --yes --package @webos-tools/cli ares-launch --device "$WEBOS_DEVICE" "$APP_ID"
+    npx --yes --package @webos-tools/cli@3.2.6 ares-launch --device "$WEBOS_DEVICE" "$APP_ID"
   fi
   exit 0
 fi

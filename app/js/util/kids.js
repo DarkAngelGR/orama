@@ -179,7 +179,9 @@ export function allows(item, state, libraryId) {
   if (item.syncplay && String(item.ratingKey || '').indexOf('sync-') === 0) return true;
   const age = ratingAge(item.contentRating);
   if (age == null) {
-    if (item.type === 'clip' || item.extraType) return true;
+    // Trailers and other extras stay visible when unrated. A Jellyfin Video
+    // library item is also type clip, but it is not an extra.
+    if (item.extraType) return true;
     const lib = libraryId != null && libraryId !== '' ? libraryId : item.librarySectionID;
     if (lib == null || lib === '') return false;
     return (state.libraries || []).map(String).indexOf(String(lib)) >= 0;

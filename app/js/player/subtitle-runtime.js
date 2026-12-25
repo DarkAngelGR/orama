@@ -22,7 +22,7 @@ async function fetchSubtitle(url, run) {
     if (ctrl) ctrl.abort();
   };
   try {
-    const response = await fetch(url, { signal: ctrl ? ctrl.signal : undefined });
+    const response = await fetch(url, { signal: ctrl ? ctrl.signal : undefined, redirect: 'error' });
     if (!response.ok) {
       const error = new Error('Plex answered ' + response.status);
       error.status = response.status;

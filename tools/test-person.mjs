@@ -228,6 +228,7 @@ test('Jellyfin person uses Orama Server credits and still shows library titles',
   };
   setManualUrl('http://orama.test');
   globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     assert.match(String(url), /\/api\/tv\/person\?/);
     assert.match(String(url), /tmdb=55/);
     assert.match(String(url), /q=Ana/);
@@ -356,9 +357,12 @@ test('empty TMDB bio does not wipe Jellyfin facts', async t => {
     return {};
   };
   setManualUrl('http://orama.test');
-  globalThis.fetch = async () => Response.json({
-    biography: '', birthday: '', deathday: '', birthplace: '', credits: [],
-  });
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
+    return Response.json({
+      biography: '', birthday: '', deathday: '', birthplace: '', credits: [],
+    });
+  };
   const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa' });
   t.after(() => screen.destroy());
   await settle(); await settle(); await settle(); await settle();
@@ -468,6 +472,17 @@ function trustDiscovery() {
   setPassword('pw');
 }
 
+function unrestrictedJellyfinMe() {
+  return Response.json({
+    Id: 'viewer',
+    Policy: {
+      EnableAllFolders: true, EnableAllChannels: true, EnableMediaPlayback: true,
+      MaxParentalRating: null, BlockedTags: [], AllowedTags: [], BlockUnratedItems: [],
+      AccessSchedules: [], BlockedMediaFolders: [], BlockedChannels: [],
+    },
+  });
+}
+
 function jellyfinPerson(t, extra) {
   const server = new JellyfinServer({ id: 'media', userId: 'viewer', uri: 'http://jf', token: 't' });
   session.server = server;
@@ -529,10 +544,31 @@ test('upcomingTile joins movie labels and skips a missing air time', () => {
   assert.doesNotMatch(episode.note, /·/);
 });
 
+test('a restricted Jellyfin profile does not get Person Discovery', async t => {
+  jellyfinPerson(t);
+  trustDiscovery();
+  session.user = { uuid: 'viewer', restricted: true };
+  let companionHit = false;
+  globalThis.fetch = async (url) => {
+    if (String(url).indexOf('orama.test') >= 0) companionHit = true;
+    if (String(url).indexOf('/Users/Me') >= 0) {
+      return Response.json({ Id: 'viewer', Policy: { EnableAllFolders: false } });
+    }
+    return Response.json({ tmdb: 55, biography: LONG_BIO, credits: [{ title: 'Secret Film', tmdb: 9 }] });
+  };
+  const screen = PersonScreen({ title: 'Ana Ferreira', filter: 'person=pa', id: 'pa', summary: LONG_BIO });
+  t.after(() => screen.destroy());
+  await settleN(8);
+  assert.equal(companionHit, false);
+  assert.equal(screen.el.querySelector('.person-actions').classList.contains('hidden'), true);
+  assert.doesNotMatch(screen.el.textContent, /Secret Film/);
+});
+
 test('Person Discovery shows Follow and Compare and walks bio, actions, then rows', async t => {
   jellyfinPerson(t);
   trustDiscovery();
   globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     if (String(url).indexOf('/watchlist/follows') >= 0) return Response.json({ items: [] });
     return Response.json({ tmdb: 55, biography: LONG_BIO, credits: [] });
   };
@@ -565,6 +601,7 @@ test('Person Discovery focuses Follow when the filmography has no rows', async t
   jellyfinPerson(t, { get: async () => ({ Metadata: [] }) });
   trustDiscovery();
   globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     if (String(url).indexOf('/watchlist/follows') >= 0) return Response.json({ items: [] });
     return Response.json({ tmdb: 55, biography: '', credits: [] });
   };
@@ -589,6 +626,7 @@ test('Person Discovery rematches a localized follow once personTmdb resolves', a
   });
   trustDiscovery();
   globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     if (String(url).indexOf('/watchlist/follows') >= 0) {
       return Response.json({ items: [{ person_id: 55, name: 'Localized Name' }] });
     }
@@ -619,6 +657,7 @@ test('Follow waits for the Jellyfin person id before posting person_id', async t
   });
   trustDiscovery();
   globalThis.fetch = async (url, opts) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     if (String(url).indexOf('/watchlist/follows') >= 0 && opts && opts.method === 'POST' && String(url).indexOf('/remove') < 0) {
       posts.push(JSON.parse(opts.body));
       return Response.json({ ok: true });
@@ -644,6 +683,7 @@ test('Person Discovery keeps Follow on 404 and still opens Compare after 403', a
   jellyfinPerson(t);
   trustDiscovery();
   globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     if (String(url).indexOf('/watchlist/follows') >= 0) {
       return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
     }
@@ -658,6 +698,7 @@ test('Person Discovery keeps Follow on 404 and still opens Compare after 403', a
   const container = new Element();
   router.init(container, () => false);
   globalThis.fetch = async (url) => {
+    if (String(url).indexOf('/Users/Me') >= 0) return unrestrictedJellyfinMe();
     if (String(url).indexOf('/watchlist/follows') >= 0) {
       return new Response(JSON.stringify({ error: 'This Jellyfin profile cannot follow people' }), { status: 403 });
     }

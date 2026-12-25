@@ -26,6 +26,7 @@ case "$(uname -s)" in
   *) fail "Only macOS and Linux are supported (on Windows, use WSL)." ;;
 esac
 [ -f "$ENV" ] || cp "$ROOT/.env.example" "$ENV"
+chmod 600 "$ENV"
 TIZEN_STUDIO="$(get_env TIZEN_STUDIO)"; TIZEN_STUDIO="${TIZEN_STUDIO/\$HOME/$HOME}"; TIZEN_STUDIO="${TIZEN_STUDIO:-$HOME/tizen-studio}"
 TIZEN="$TIZEN_STUDIO/tools/ide/bin/tizen"
 SDB="$TIZEN_STUDIO/tools/sdb"
@@ -137,5 +138,6 @@ bold "4/4  Connecting to the TV"
 "$SDB" connect "$TV_IP:26101" >/dev/null 2>&1 || true
 "$SDB" devices | grep -q "^$TV_IP:26101" || fail "The TV didn't accept the connection. Restart the TV and run this again."
 ok "connected"
+chmod 600 "$ENV"
 
 printf '\n\033[1mAll set.\033[0m Install Orama on your TV with:\n\n    ./scripts/deploy.sh\n\n'

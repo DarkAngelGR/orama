@@ -9,7 +9,7 @@ import { session, useProfile, useServer, useJellyfin, isJellyfin, signOut } from
 import { homeUsers, switchHomeUser, getServers, connect } from '../plex/auth.js';
 import {
   publicUsers, savedJellyfinUser, userMe, quickConnectEnabled, quickConnectStart, quickConnectDone,
-  signInWithQuickConnect, signInWithPassword, rememberJellyfinUser,
+  signInWithQuickConnect, signInWithPassword,
 } from '../plex/jellyfin.js';
 import { PromptScreen } from './prompt.js';
 import { confirmPin } from './kids.js';
@@ -179,7 +179,6 @@ export function UsersScreen({ onDone } = {}) {
             const auth = await signInWithQuickConnect(session.server.uri, qc.Secret);
             if (!alive || gen !== round) return;
             if (!auth.User || auth.User.Id !== u.uuid) {
-              rememberJellyfinUser(session.server.id, auth);
               showList();
               setText(note, 'That signed in as ' + ((auth.User && auth.User.Name) || 'someone else') + ', not ' + u.title + '.');
               return;
@@ -318,6 +317,17 @@ export function UsersScreen({ onDone } = {}) {
     }
   }
 
+  async function leaveEmpty() {
+    if (kidsOn() && !unlocked) {
+      if (!await confirmPin() || !alive) return;
+      unlocked = true;
+    }
+    if (!alive) return;
+    if (isJellyfin()) router.open(() => import('./jellyfin-login.js').then(m => () => m.JellyfinLoginScreen({ onDone: onDone
+      || (() => { session.skipProfileOnce = true; window.dispatchEvent(new Event('flexplex:restart')); }) })));
+    else { signOut(); window.dispatchEvent(new Event('flexplex:restart')); }
+  }
+
   load();
 
   return {
@@ -334,11 +344,8 @@ export function UsersScreen({ onDone } = {}) {
       if (!users.length) {
         if (action === 'left' || action === 'right') { emptyIndex = action === 'left' ? 0 : 1; paintEmpty(); return true; }
         if (action === 'enter') {
-          if (emptyIndex === 0) {
-            if (isJellyfin()) router.open(() => import('./jellyfin-login.js').then(m => () => m.JellyfinLoginScreen({ onDone: onDone
-              || (() => { session.skipProfileOnce = true; window.dispatchEvent(new Event('flexplex:restart')); }) })));
-            else { signOut(); window.dispatchEvent(new Event('flexplex:restart')); }
-          } else router.back();
+          if (emptyIndex === 0) leaveEmpty();
+          else router.back();
           return true;
         }
         if (action === 'back') { router.back(); return true; }

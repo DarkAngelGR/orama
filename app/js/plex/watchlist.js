@@ -34,18 +34,41 @@ export function setManualUrl(url) {
   if (prev && u !== prev) {
     store.set('wsJellyfinShare', undefined);
     store.set('wsPassword', undefined);
+    store.set('wsPasswordOrigin', undefined);
   }
   store.set('wsUrl', u || undefined);
   if (u) setMode('manual');
   else if (mode() === 'manual') setMode('auto');
 }
 
+function companionOrigin() {
+  const m = /^(https?:\/\/[^/?#]+)/i.exec(String(baseUrl() || '').trim());
+  return m ? m[1].toLowerCase() : '';
+}
+
+// The saved password is only for the origin it was stored against. A password
+// saved before origins were recorded is bound to the current address once.
 export function password() {
-  return store.get('wsPassword', '');
+  const pw = store.get('wsPassword', '');
+  if (!pw) return '';
+  const origin = companionOrigin();
+  if (!origin) return '';
+  const saved = store.get('wsPasswordOrigin', '');
+  if (!saved) {
+    store.set('wsPasswordOrigin', origin);
+    return pw;
+  }
+  return saved === origin ? pw : '';
 }
 
 export function setPassword(pw) {
-  store.set('wsPassword', pw || undefined);
+  if (!pw) {
+    store.set('wsPassword', undefined);
+    store.set('wsPasswordOrigin', undefined);
+    return;
+  }
+  store.set('wsPassword', pw);
+  store.set('wsPasswordOrigin', companionOrigin() || undefined);
 }
 
 export function shareJellyfin() {
