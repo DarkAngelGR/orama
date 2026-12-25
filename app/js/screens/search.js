@@ -36,7 +36,7 @@ export function SearchScreen() {
   icon.innerHTML = icons.search;
   const input = h('input', 'search-input', bar);
   input.type = 'text';
-  input.placeholder = 'Search movies and shows, on your server and beyond';
+  input.placeholder = 'Search titles or describe what you want to watch';
   input.setAttribute('autocomplete', 'off');
   const ring = h('div', 'ring', bar);
   const chips = h('div', 'search-chips', el);
@@ -119,13 +119,20 @@ export function SearchScreen() {
       : (isJellyfin() ? arrSearch(q, groupFailed) : discover.search(q)).catch(groupFailed('catalog search failed', []));
     const smart = smartRow(q).catch(groupFailed('smart search failed', null));
     const people = peopleRow(q).catch(groupFailed('people search failed', null));
+    // Search natural-language descriptions only, not every title keystroke.
+    // The AI ranks metadata asynchronously and never blocks local library search.
+    const descriptive = !kids && q.length >= 12 && q.trim().split(/\s+/).length >= 3;
+    const ai = descriptive
+      ? watchlist.aiSearch(q).catch(e => { warn('AI discovery unavailable', e.message); return []; })
+      : Promise.resolve([]);
     let groups = [];
     let sm = null;
     let person = null;
     let elsewhere = null;
+    let aiHub = null;
     const publish = () => {
       if (gen !== generation || kids !== kidsOn()) return;
-      const hubs = [sm].concat(groups, [person, elsewhere]).filter(Boolean);
+      const hubs = [sm].concat(groups, [person, elsewhere, aiHub]).filter(Boolean);
       setRows(hubs);
       if (sm && !chips.children.length) {
         sm.chips.forEach(label => h('span', 'search-chip', chips).textContent = label);
@@ -170,6 +177,16 @@ export function SearchScreen() {
     }
     await peopleDone;
     if (gen !== generation) return;
+    const aiItems = await ai;
+    if (gen !== generation || kids !== kidsOn()) return;
+    if (aiItems.length && !kidsOn()) {
+      aiHub = {
+        hubIdentifier: 'ai-search', title: 'AI picks for your description',
+        Metadata: aiItems.slice(0, 20), onSelect: openCatalog,
+      };
+      publish();
+      watchlist.aiEvent('served', 'ai-search', Math.min(120, aiItems.length)).catch(() => {});
+    }
     if (failed) {
       retry = true;
       paintChoices();

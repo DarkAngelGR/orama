@@ -6,7 +6,7 @@ const GROUPS = [
   ['account', 'Account', ['Kids mode', 'Media server', 'Profile', 'User', "Who's watching at start", 'Sign out']],
   ['playback', 'Playback', ['Default quality', 'Audio formats', 'Force direct play', 'Audio language', 'OK on Continue Watching']],
   ['subtitles', 'Subtitles', ['Subtitle language', 'Subtitle size', 'Subtitle colour', 'Subtitle background']],
-  ['home', 'Home & recommendations', ['Discover rows on Home', 'Theme music', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']],
+  ['home', 'Home & recommendations', ['Discover rows on Home', 'Theme music', 'AI discovery', 'AI mood', 'AI quality report', 'AI profile ID', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']],
   ['appearance', 'Appearance', ['Animations', 'Seasonal theme']],
   ['downloads', 'Downloads & updates', ['Updates', 'Download service', 'Server monitor']],
   ['advanced', 'Advanced', ['Performance overlay', 'About', 'Demo: original slow renderer']],

@@ -11,6 +11,7 @@ const FULL = [
   'Audio language', 'Subtitle language', 'Subtitle size', 'Subtitle colour',
   'Subtitle background', 'OK on Continue Watching', 'Updates',
   'Download service', 'Server monitor', 'Performance overlay', 'Discover rows on Home',
+  'AI discovery', 'AI mood', 'AI quality report', 'AI profile ID',
   'AI recommendations', 'Auto-fetch movies', 'Reset taste profile',
   'Animations', 'Seasonal theme', 'About',
 ].map(row);
@@ -24,7 +25,7 @@ test('splits the full list into seven categories, in menu order', () => {
   assert.deepEqual(labels(groups[0].items), ['Kids mode', 'Media server', 'Profile', "Who's watching at start", 'Sign out']);
   assert.deepEqual(labels(groups[1].items), ['Default quality', 'Audio formats', 'Force direct play', 'Audio language', 'OK on Continue Watching']);
   assert.deepEqual(labels(groups[2].items), ['Subtitle language', 'Subtitle size', 'Subtitle colour', 'Subtitle background']);
-  assert.deepEqual(labels(groups[3].items), ['Discover rows on Home', 'Theme music', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']);
+  assert.deepEqual(labels(groups[3].items), ['Discover rows on Home', 'Theme music', 'AI discovery', 'AI mood', 'AI quality report', 'AI profile ID', 'AI recommendations', 'Auto-fetch movies', 'Reset taste profile']);
   assert.deepEqual(labels(groups[4].items), ['Animations', 'Seasonal theme']);
   assert.deepEqual(labels(groups[5].items), ['Updates', 'Download service', 'Server monitor']);
   assert.deepEqual(labels(groups[6].items), ['Performance overlay', 'About']);

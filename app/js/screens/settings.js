@@ -24,6 +24,7 @@ import {
   subLang, setSubLang, subChoices, audioLang, setAudioLang, audioChoices, subColor, setSubColor,
 } from '../player/subprefs.js';
 import * as watchlist from '../plex/watchlist.js';
+import { AIReportScreen } from './ai-report.js';
 import { DownloadsScreen } from './downloads.js';
 import { UpdatesScreen } from './updates.js';
 import { ServerSettingsScreen } from './server.js';
@@ -156,6 +157,10 @@ export function SettingsScreen() {
       }] : []),
       { label: 'Performance overlay', value: hudEnabled() ? 'On' : 'Off', help: 'Show live frame rate, worst frame time and input latency in the top-right corner.', kind: 'toggle', run: () => { setHud(!hudEnabled()); build(); } },
       { label: 'Discover rows on Home', value: watchlist.discoverEnabled() ? 'On' : 'Off', help: 'Show trending and recommended titles to request on Home.', kind: 'toggle', run: () => { watchlist.setDiscoverEnabled(!watchlist.discoverEnabled()); build(); } },
+      { label: 'AI discovery', value: watchlist.diversity() + '% adventurous', help: 'How adventurous Home and AI search picks should be. OK cycles 0, 25, 50, 75 and 100.', run: () => { watchlist.cycleDiversity(); build(); } },
+      { label: 'AI mood', value: watchlist.moodLabel(), help: 'Bias Discover and AI search toward a mood. OK cycles the presets.', run: () => { watchlist.cycleMood(); build(); } },
+      { label: 'AI quality report', value: 'Opens, requests and feedback', help: 'Private counts of titles served, opened and requested for this profile.', kind: 'page', run: () => router.push(AIReportScreen()), action: 'View' },
+      { label: 'AI profile ID', value: session.user && session.user.uuid ? String(session.user.uuid) : 'Unavailable', help: 'The profile ID Orama Server uses for AI allowlisting. It is not a substitute for the signed-in token.', inert: true, run: () => {} },
       ...(tasteKey ? [
         { label: 'AI recommendations', value: aiTasteEnabled(tasteKey) ? 'On' : 'Off',
           help: 'Rank personalised recommendations using your viewing history. Enabling shares titles and genres with your model provider.',

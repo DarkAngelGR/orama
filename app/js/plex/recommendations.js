@@ -1,7 +1,7 @@
 import { session } from '../session.js';
 import * as store from '../util/store.js';
 import { applyRanking, profileKey, rankLibraryCandidates, readTaste, tasteResetRevision, tasteTitle, topTasteGenres } from '../util/taste.js';
-import { baseUrl, discover, info, recommend } from './watchlist.js';
+import { baseUrl, discover, diversity, info, mood, recommendationEpoch, recommend } from './watchlist.js';
 import { acquire, tracked } from './requests.js';
 import { matchMedia } from './availability.js';
 import { asList } from '../util/shape.js';
@@ -40,8 +40,10 @@ function modelRanking(key, reset, companion, profile, seed, local) {
 export function discoverySections() {
   const address = baseUrl();
   if (!address) return Promise.resolve([]);
-  if (!discovery || discovery.address !== address || Date.now() - discovery.at >= 120000) {
-    const entry = { address, at: Date.now() };
+  const viewer = session.user && session.user.uuid ? String(session.user.uuid) : '';
+  const key = [address, viewer, recommendationEpoch(), mood(), diversity()].join('|');
+  if (!discovery || discovery.key !== key || Date.now() - discovery.at >= 120000) {
+    const entry = { key, at: Date.now() };
     entry.promise = discover().catch(e => {
       if (discovery === entry) discovery = null;
       throw e;

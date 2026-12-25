@@ -174,6 +174,8 @@ export function HomeScreen() {
   let syncGen = 0;
   let discoverHubs = [];   // titles you don't have yet (watchlist-sync), at the bottom
   let discoverLoadedAt = 0;
+  let discoverLoadedEpoch = -1;
+  let discoverGen = 0;
   let tasteItems = [];
   let worthItems = [];
   let requestItems = [];
@@ -505,16 +507,27 @@ export function HomeScreen() {
   // Trending and recommended titles you don't have, from Radarr/Sonarr via
   // watchlist-sync; OK opens their page with Request. Every 3 hours at most.
   async function loadDiscover() {
-    if (kidsOn() || Date.now() - discoverLoadedAt < 3 * 3600000 || !watchlist.baseUrl() || !watchlist.discoverEnabled()) return;
+    if (kidsOn() || !watchlist.baseUrl() || !watchlist.discoverEnabled()) return;
+    if (Date.now() - discoverLoadedAt < 3 * 3600000 && discoverLoadedEpoch === watchlist.recommendationEpoch()) return;
+    const gen = ++discoverGen;
+    const epoch = watchlist.recommendationEpoch();
     discoverLoadedAt = Date.now();
+    discoverLoadedEpoch = epoch;
     try {
       const sections = await discoverySections();
+      if (gen !== discoverGen || kidsOn() || epoch !== watchlist.recommendationEpoch()) return;
       discoverHubs = sections.filter(s => s.items.length).map(s => ({
-        hubIdentifier: 'flexplex.discover.' + s.id, title: s.title, type: 'movie', size: s.items.length, Metadata: s.items,
+        hubIdentifier: 'flexplex.discover.' + s.id, title: s.title, type: 'movie', size: s.items.length,
+        Metadata: s.items.map(item => Object.assign({}, item, { recommendationSource: s.id })),
       }));
       setHubs(composed());
       loadWorthRequesting();
-    } catch (e) { discoverLoadedAt = 0; /* watchlist-sync not there right now */ }
+      // These counts represent delivered tiles, not guaranteed visible cards.
+      sections.filter(s => s.items.length && ['recommended', 'hidden-gems', 'trending', 'popular'].includes(s.id))
+        .forEach(s => watchlist.aiEvent('served', s.id, Math.min(120, s.items.length)).catch(() => {}));
+    } catch (e) {
+      if (gen === discoverGen) discoverLoadedAt = 0; /* watchlist-sync not there right now */
+    }
   }
 
   // Once at start and every 30 minutes; quietly nothing without watchlist-sync.
@@ -837,6 +850,8 @@ export function HomeScreen() {
       // Coming back from playback: progress and Continue Watching changed.
       if (stale || Date.now() - loadedAt > 5000 || (returning && profile.length)) { stale = false; load(); }
       else if (returning) { loadTogether(); loadSync(); }
+      // A feedback action or exploration change invalidates Discover immediately.
+      loadDiscover();
     },
     onHide() {
       visible = false;

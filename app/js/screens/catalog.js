@@ -17,6 +17,7 @@ import { openItem, playItem } from '../nav.js';
 import { enabled as kidsOn } from '../util/kids.js';
 import { mountCrumb, mountClock } from '../ui/rail.js';
 import { showLogo } from '../ui/logo.js';
+import { Picker } from '../ui/picker.js';
 
 export function CatalogScreen(initial) {
   const el = h('div', 'screen detail catalog');
@@ -34,6 +35,7 @@ export function CatalogScreen(initial) {
   const summary = h('p', 'catalog-summary', body);
   const buttonsEl = h('div', 'catalog-actions', body);
   const note = h('div', 'catalog-feedback', body);
+  const tastePicker = new Picker(el);
   const card = h('aside', 'catalog-card', el);
   h('h2', '', card).textContent = 'Availability';
   const availability = h('div', 'catalog-availability', card);
@@ -62,6 +64,10 @@ export function CatalogScreen(initial) {
   const id = initial.ratingKey; // the 24-hex catalog id (Plex) or 'movie:TMDB' / 'show:TVDB'
   const arr = !!initial.arr;    // from Sonarr/Radarr: requested there directly
   const svc = initial.type === 'show' ? 'Sonarr' : 'Radarr';
+  const recommendationSource = initial.recommendationSource;
+  if (['recommended', 'hidden-gems', 'trending', 'popular', 'ai-search'].includes(recommendationSource)) {
+    watchlist.aiEvent('open', recommendationSource).catch(() => {});
+  }
 
   function renderInfo() {
     setText(title, item.title);
@@ -72,6 +78,9 @@ export function CatalogScreen(initial) {
       .concat((item.Role || []).length ? ['Starring ' + item.Role.slice(0, 3).map(r => r.tag).join(', ')] : []);
     setText(tags, genres.concat(people).join('   ·   '));
     setText(summary, item.summary || '');
+    if (item.aiReason && (!note.textContent || note.textContent.indexOf('Why recommended:') === 0)) {
+      setText(note, 'Why recommended: ' + item.aiReason);
+    }
     if (visible) art.set(session.server, item);
   }
 
@@ -122,6 +131,7 @@ export function CatalogScreen(initial) {
     else if (!locked) add(icons.download, 'Add to Watchlist', addIt);
     if (trailer) add(icons.film, 'Trailer', () => playItem(trailer, { offset: 0 }), 'trailer');
     add(icons.info, 'More info', openInfo, 'info');
+    if (!locked && arr && watchlist.baseUrl()) add(icons.quality, 'Your taste', openTaste, 'taste');
     const kept = keep ? buttons.findIndex(b => b.key === keep) : -1;
     if (kept >= 0) buttonIndex = kept;
     buttonIndex = Math.min(buttonIndex, buttons.length - 1);
@@ -130,6 +140,36 @@ export function CatalogScreen(initial) {
 
   function openInfo() {
     router.open(() => import('./info.js').then(m => () => m.InfoScreen(item)));
+  }
+
+  function openTaste() {
+    if (kidsOn()) return;
+    tastePicker.open('Improve your recommendations', [
+      { label: 'More like this', value: 'more' },
+      { label: 'Less like this', value: 'less' },
+      { label: 'Hide from recommendations', value: 'hide' },
+      { label: 'Clear my feedback', value: 'clear' },
+    ], sendTaste);
+  }
+
+  async function sendTaste(action) {
+    if (busy || kidsOn()) return;
+    busy = true;
+    renderButtons();
+    try {
+      await watchlist.feedback(item, action);
+      if (alive) {
+        setText(note, action === 'more' ? 'Your AI will recommend more titles like this.' :
+          action === 'less' ? 'Your AI will recommend fewer titles like this.' :
+          action === 'hide' ? 'This title will be hidden from AI suggestions.' :
+          'Your preference for this title was cleared.');
+      }
+    } catch (e) {
+      if (alive) setText(note, 'Could not save taste feedback: ' + e.message);
+    } finally {
+      busy = false;
+      if (alive) renderButtons();
+    }
   }
 
   async function addIt() {
@@ -221,6 +261,10 @@ export function CatalogScreen(initial) {
         unavailable: 'Could not verify availability. Check the companion connection.',
       }[r.status];
       setText(note, label || 'Check request status in Orama Server.');
+      if (['pending', 'already-there', 'added', 'searching', 'active', 'have'].includes(r.status) &&
+          ['recommended', 'hidden-gems', 'trending', 'popular', 'ai-search'].includes(recommendationSource)) {
+        watchlist.aiEvent('request', recommendationSource).catch(() => {});
+      }
     } catch (e) {
       error('request failed', e);
       if (e && (e.status === 401 || e.status === 403)) authFailed = true;
@@ -314,7 +358,14 @@ export function CatalogScreen(initial) {
       }
       checked = result;
       canSearch = !!(capabilities && capabilities.search_again);
-      if (result.source) { item = Object.assign({}, item, result.source); renderInfo(); }
+      if (result.source) {
+        const reason = item.aiReason;
+        const source = item.recommendationSource;
+        item = Object.assign({}, item, result.source);
+        if (reason && !item.aiReason) item.aiReason = reason;
+        if (source && !item.recommendationSource) item.recommendationSource = source;
+        renderInfo();
+      }
       else if (visible) art.set(session.server, item);
       showDownload();
       return;
@@ -326,7 +377,13 @@ export function CatalogScreen(initial) {
       discover.onWatchlist(id).catch(e => { warn('watchlist state failed', e.message); return false; }),
     ]);
     if (!alive || gen !== loadGen || session.server !== server || kidsOn()) return;
-    if (full) { item = Object.assign({}, initial, full); renderInfo(); showDownload(); }
+    if (full) {
+      item = Object.assign({}, initial, full);
+      if (initial.aiReason && !item.aiReason) item.aiReason = initial.aiReason;
+      if (initial.recommendationSource && !item.recommendationSource) item.recommendationSource = initial.recommendationSource;
+      renderInfo();
+      showDownload();
+    }
     else if (visible) art.set(session.server, item);
     listed = state;
     renderButtons();
@@ -406,6 +463,7 @@ export function CatalogScreen(initial) {
       if (unsubRequests) { unsubRequests(); unsubRequests = null; }
     },
     onKey(action) {
+      if (tastePicker.isOpen) return tastePicker.onKey(action);
       if (action === 'left') { buttonIndex = Math.max(0, buttonIndex - 1); renderButtons(); return true; }
       if (action === 'right') { buttonIndex = Math.min(buttons.length - 1, buttonIndex + 1); renderButtons(); return true; }
       if (action === 'enter' && buttons[buttonIndex]) { buttons[buttonIndex].run(); return true; }
