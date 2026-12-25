@@ -146,6 +146,33 @@ test('auto mode does not send server A password after switching to server B', as
   assert.equal(lastOpts[0].headers.Authorization, undefined);
 });
 
+test('a legacy update password stays put until the destination changes', async () => {
+  const { set } = await import('../app/js/util/store.js');
+  updates.setMode('auto');
+  set('upPassword', 'legacy-secret');
+  set('upPasswordOrigin', undefined);
+  serve({ 'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS } });
+  await updates.installerStatus();
+  assert.match(lastOpts[0].headers.Authorization, /^Basic /);
+
+  set('upPassword', 'legacy-secret');
+  set('upPasswordOrigin', undefined);
+  updates.setManualUrl('192.168.1.10:8789');
+  assert.equal(updates.password(), '');
+});
+
+test('auto mode sends the saved password to a legacy installer on 8790', async () => {
+  updates.setPassword('update-secret');
+  serve({
+    'http://192.168.1.10:8789/api/updates/status': { status: 404, data: { error: 'not found' } },
+    'http://192.168.1.10:8790/api/status': { status: 200, data: STATUS },
+  });
+  await updates.installerStatus();
+  assert.equal(updates.baseUrl(), 'http://192.168.1.10:8790');
+  const legacy = lastOpts.find((_, i) => calls[i].includes('192.168.1.10:8790'));
+  assert.match(legacy.headers.Authorization, /^Basic /);
+});
+
 test('startInstall rejects an older version and allows reinstalling the running one', async () => {
   serve({
     'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS },

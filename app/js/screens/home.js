@@ -5,6 +5,7 @@ import { BETA } from '../config.js';
 import { Row } from '../ui/row.js';
 import { useAmbience, HeroArt, legacyGradients } from '../ui/backdrop.js';
 import { session, isJellyfin } from '../session.js';
+import { confirmSavedServer } from '../plex/auth.js';
 import { metaParts, techChips, duration } from '../util/format.js';
 import { ratingLabel } from '../util/rated.js';
 import { isFast } from '../input.js';
@@ -420,7 +421,7 @@ export function HomeScreen() {
   async function loadTogether() {
     clearTimeout(togetherTimer);
     togetherTimer = 0;
-    if (!together.available()) return;
+    if (!together.available() || session.verified === false) return;
     const gen = ++togetherGen;
     try {
       const rooms = await together.rooms();
@@ -678,6 +679,21 @@ export function HomeScreen() {
       loadError = 'Couldn\'t load your library. Press OK to retry.';
       if (!rows.length) emptyState(loadError, true);
       return;
+    }
+    if (!isJellyfin() && session.token !== 'lan-dev' && (session.verified === false || server.verified === false)) {
+      try {
+        await confirmSavedServer(server);
+        if (gen !== loadGen || session.server !== server || session.user !== user) return;
+        session.verified = true;
+        server.verified = true;
+        notifications.refresh();
+      } catch (e) {
+        if (gen !== loadGen) return;
+        loading = false;
+        loadError = 'Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.';
+        if (!rows.length) emptyState(loadError, true);
+        return;
+      }
     }
     try {
       const [sections, hubs] = await Promise.all([server.sections(), server.hubs()]);

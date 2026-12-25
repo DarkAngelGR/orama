@@ -95,6 +95,10 @@ function wsUrl(s) {
   return base + '/:/websockets/notifications?X-Plex-Token=' + encodeURIComponent(s.token);
 }
 
+function plexUnverified(s) {
+  return !!(s && s.kind !== 'jellyfin' && s.verified === false);
+}
+
 function jfUrl(s) {
   const base = s.uri.replace(/^http/i, 'ws').replace(/\/+$/, '');
   return base + '/socket?api_key=' + encodeURIComponent(s.token) + '&deviceId=' + encodeURIComponent(clientId);
@@ -143,6 +147,7 @@ function connectJellyfin() {
 
 function connect() {
   server = session.server;
+  if (plexUnverified(server)) return;
   if (server && server.kind === 'jellyfin') {
     if (typeof WebSocket !== 'undefined') connectJellyfin();
     return;
@@ -177,7 +182,7 @@ function connect() {
 async function poll() {
   const s = session.server;
   const bound = server;
-  if (!s || (bound && s !== bound)) return;
+  if (!s || (bound && s !== bound) || plexUnverified(s)) return;
   let list;
   try {
     const mc = await s.get('/activities');
@@ -250,4 +255,9 @@ export function subscribe(fn) {
     listeners.delete(fn);
     if (!listeners.size) disconnect();
   };
+}
+
+export function refresh() {
+  if (paused || !listeners.size || ws || pollTimer) return;
+  connect();
 }

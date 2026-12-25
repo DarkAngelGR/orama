@@ -29,6 +29,7 @@ export class Server {
   }
 
   async get(path, params, { maxAge = 0, timeout, signal } = {}) {
+    if (this.verified === false) throw new Error('saved server is not verified');
     const key = withQuery(path, params);
     if (maxAge) {
       const hit = this.cache.get(key);
@@ -49,7 +50,7 @@ export class Server {
   // Posters/backdrops resized (and optionally blurred) by the server, so the TV
   // only ever downloads and decodes pixels it actually shows.
   image(path, width, height, { blur = 0, quality = 85, format = 'jpeg' } = {}) {
-    if (!path) return '';
+    if (!path || this.verified === false) return '';
     return withQuery(this.uri + '/photo/:/transcode', {
       width, height, minSize: 1, upscale: 1, blur: blur || undefined,
       quality, format, url: path, 'X-Plex-Token': this.token,
@@ -57,6 +58,7 @@ export class Server {
   }
 
   url(path, params) {
+    if (this.verified === false) return '';
     return withQuery(this.uri + path, Object.assign({ 'X-Plex-Token': this.token }, params));
   }
 

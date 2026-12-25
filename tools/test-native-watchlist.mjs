@@ -352,6 +352,22 @@ test('a legacy companion password does not bind to a friend server', async () =>
   watchlist.setPassword('');
 });
 
+test('a legacy companion password is cleared when Automatic becomes the first manual address', async () => {
+  const { set } = await import('../app/js/util/store.js');
+  watchlist.setManualUrl('');
+  watchlist.setMode('auto');
+  session.server = { uri: 'http://192.168.1.10:32400', owned: true };
+  set('wsPassword', 'legacy-secret');
+  set('wsPasswordOrigin', undefined);
+  assert.equal(watchlist.password(), 'legacy-secret');
+  set('wsPassword', 'legacy-secret');
+  set('wsPasswordOrigin', undefined);
+  watchlist.setManualUrl('192.168.1.10:8789');
+  assert.equal(watchlist.password(), '');
+  watchlist.setManualUrl('');
+  watchlist.setPassword('');
+});
+
 test('changing the companion address clears saved trust and password', () => {
   watchlist.setManualUrl('192.168.1.20:8789');
   watchlist.setPassword('old-secret');

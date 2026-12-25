@@ -29,7 +29,11 @@ export function newer(a, b) {
 
 // 'auto' (the Plex server's host: Orama Server, else the old installer), 'off', or 'manual'.
 export function mode() { return BETA ? 'off' : store.get('upMode', 'auto'); }
-export function setMode(m) { store.set('upMode', m === 'auto' ? undefined : m); }
+export function setMode(m) {
+  const next = m === 'auto' ? 'auto' : m;
+  if (next !== mode()) dropUnboundPassword();
+  store.set('upMode', m === 'auto' ? undefined : m);
+}
 export function manualUrl() { return store.get('upUrl', ''); }
 function originOf(url) {
   try {
@@ -49,17 +53,39 @@ function knownUpdateOrigin() {
   return host ? originOf('http://' + host + ':' + DEFAULT_PORT) : '';
 }
 
+function autoUpdateOrigin(origin) {
+  const known = knownUpdateOrigin();
+  if (!known || !origin) return false;
+  if (known === origin) return true;
+  try {
+    const a = new URL(known);
+    const b = new URL(origin);
+    return a.protocol === b.protocol && a.hostname === b.hostname
+      && ((a.port === String(DEFAULT_PORT) && b.port === String(LEGACY_PORT))
+        || (a.port === String(LEGACY_PORT) && b.port === String(DEFAULT_PORT)));
+  } catch (e) {
+    return false;
+  }
+}
+
+function dropUnboundPassword() {
+  if (store.get('upPassword', '') && !store.get('upPasswordOrigin', '')) {
+    store.set('upPassword', undefined);
+  }
+}
+
 function passwordFor(origin) {
   const pw = store.get('upPassword', '');
   if (!pw || !origin) return '';
   const saved = store.get('upPasswordOrigin', '');
   if (!saved) {
     const known = knownUpdateOrigin();
-    if (!known || known !== origin) return '';
-    store.set('upPasswordOrigin', origin);
+    if (!known || (known !== origin && !(mode() === 'auto' && autoUpdateOrigin(origin)))) return '';
+    store.set('upPasswordOrigin', known);
     return pw;
   }
-  return saved === origin ? pw : '';
+  if (saved === origin) return pw;
+  return mode() === 'auto' && autoUpdateOrigin(origin) && autoUpdateOrigin(saved) ? pw : '';
 }
 
 export function password() { return passwordFor(originOf(baseUrl())); }
@@ -70,17 +96,24 @@ export function setPassword(pw) {
     return;
   }
   store.set('upPassword', pw);
-  store.set('upPasswordOrigin', originOf(baseUrl()) || undefined);
+  store.set('upPasswordOrigin', originOf(baseUrl()) || knownUpdateOrigin() || undefined);
 }
 
 export function setManualUrl(url) {
   const prev = manualUrl();
+  const prevMode = mode();
   let u = (url || '').trim().replace(/\/+$/, '');
   if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;
   if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':' + DEFAULT_PORT;
-  if (prev && u !== prev) {
-    store.set('upPassword', undefined);
-    store.set('upPasswordOrigin', undefined);
+  const next = u || '';
+  const destChanged = next !== prev || (next && prevMode !== 'manual') || (!next && prevMode === 'manual');
+  if (destChanged) {
+    if (prev && next !== prev) {
+      store.set('upPassword', undefined);
+      store.set('upPasswordOrigin', undefined);
+    } else {
+      dropUnboundPassword();
+    }
   }
   store.set('upUrl', u || undefined);
   if (u) setMode('manual');

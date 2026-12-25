@@ -18,6 +18,8 @@ export function mode() {
 }
 
 export function setMode(m) {
+  const next = m === 'auto' || !m ? 'auto' : m;
+  if (next !== mode()) dropUnboundPassword();
   store.set('wsMode', m === 'auto' ? undefined : m);
 }
 
@@ -31,10 +33,14 @@ export function setManualUrl(url) {
   if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u;
   if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':' + DEFAULT_PORT;
   // A new companion address must not inherit trust or the password saved for the old one.
+  const destChanged = (u || '') !== prev || ((u || '') && mode() !== 'manual') || (!(u || '') && mode() === 'manual');
   if (prev && u !== prev) {
     store.set('wsJellyfinShare', undefined);
     store.set('wsPassword', undefined);
     store.set('wsPasswordOrigin', undefined);
+  } else if (destChanged) {
+    dropUnboundPassword();
+    if ((u || '') !== prev) store.set('wsJellyfinShare', undefined);
   }
   store.set('wsUrl', u || undefined);
   if (u) setMode('manual');
@@ -58,6 +64,13 @@ function knownPriorCompanionOrigin() {
   if (!(session.server && session.server.owned === true)) return '';
   const host = plexLanHost();
   return host ? ('http://' + host + ':' + DEFAULT_PORT) : '';
+}
+
+function dropUnboundPassword() {
+  if (store.get('wsPassword', '') && !store.get('wsPasswordOrigin', '')) {
+    store.set('wsPassword', undefined);
+    store.set('wsJellyfinShare', undefined);
+  }
 }
 
 // The saved password is only for the origin it was stored against. A password

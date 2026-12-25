@@ -29,6 +29,9 @@ export const session = {
   accountToken: (store.get('server') || {}).kind === 'jellyfin' ? null : (store.get('accountToken') || store.get('token')),
   server: null,
   skipProfileOnce: false,
+  // Saved Plex addresses stay unverified until a tokenless /identity match.
+  // Tests and a fresh login leave this true.
+  verified: true,
 };
 
 // Installs from before profiles: the signed-in token is the account holder's.
@@ -113,6 +116,8 @@ export function useProfile(token, user) {
 export function useServer(resource, uri) {
   const rec = { uri, token: resource.accessToken, name: resource.name, id: resource.clientIdentifier, owned: !!resource.owned };
   session.server = makeServer(rec);
+  session.verified = true;
+  if (session.server) session.server.verified = true;
   store.set('server', rec);
 }
 
@@ -179,6 +184,7 @@ export function signOut() {
   session.user = null;
   store.set('accountToken', undefined);
   session.server = null;
+  session.verified = true;
   store.set('token', undefined);
   store.set('user', undefined);
   store.set('server', undefined);

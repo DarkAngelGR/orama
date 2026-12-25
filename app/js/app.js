@@ -36,18 +36,27 @@ async function verify(id, onReconnect) {
   try {
     if (isJellyfin() || token === 'lan-dev') await server.get('/identity');
     else await confirmSavedServer(server);
+    if (!same()) return;
+    session.verified = true;
+    server.verified = true;
   } catch (e) {
     if (!same()) return;
     if (e.status === 401) { signOut(); goLogin(); return; }
+    session.verified = false;
+    server.verified = false;
     warn(e.identity ? 'saved server identity did not match, re-resolving' : 'saved server unreachable, re-resolving', e.message);
     try {
       // reconnect() installs a new server object, so compare against that one:
       // null means a profile or server switch got there first.
       const fresh = await reconnect();
       if (!fresh || id !== startId || session.token !== token || session.server !== fresh) return;
+      session.verified = true;
+      fresh.verified = true;
       onReconnect();
     } catch (err) {
       if (!same()) return;
+      session.verified = false;
+      if (session.server) session.server.verified = false;
       if (err.status === 401) { signOut(); goLogin(); }
     }
   }
@@ -102,6 +111,8 @@ function start() {
     } else {
       // Tokenless /identity first so a reused address cannot receive the Plex token.
       // Offline or slow servers still reach Home from cache after the check fails.
+      session.verified = false;
+      session.server.verified = false;
       verify(id, () => {}).then(enter, enter);
     }
   } else {

@@ -44,6 +44,7 @@ jobs:
   # this job (update baselines), not from a developer's machine: font and WebGL
   # output differ. Until that has been run once, this job fails on purpose.
   screenshots:
+    if: github.event_name != 'workflow_dispatch' || inputs.update_baselines != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

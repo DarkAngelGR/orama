@@ -75,6 +75,7 @@ afterEach(() => {
   session.server = null;
   session.user = null;
   session.token = null;
+  session.verified = true;
   globalThis.fetch = originalFetch;
 });
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -1099,4 +1100,52 @@ test('hiding the only AI result updates the status and keeps Retry usable', asyn
     keys(screen, 'down', 'enter');
     for (let i = 0; i < 4; i++) await settle();
   }
+});
+
+test('Home never sends the Plex token to an unverified address, and recovers after the real server returns', async t => {
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  const server = new Server({
+    uri: 'http://192.168.1.10:32400', token: 'secret-token', id: 'abc', name: 'Home',
+  });
+  session.server = server;
+  session.token = 'secret-token';
+  session.user = { title: 'Owner' };
+  session.verified = false;
+  server.verified = false;
+  const calls = [];
+  let identity = 'zzz';
+  let online = true;
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), headers: opts.headers || {} });
+    if (!online) throw new TypeError('Failed to fetch');
+    if (String(url).includes('/identity')) {
+      return Response.json({ machineIdentifier: identity });
+    }
+    return Response.json({ MediaContainer: { Directory: [], Hub: [] } });
+  };
+  const mediaToken = () => calls.some(c => String(c.url).startsWith('http://192.168.1.10:32400')
+    && ((c.headers && c.headers['X-Plex-Token'] === 'secret-token')
+      || String(c.url).includes('secret-token') || String(c.url).includes('X-Plex-Token')));
+
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(mediaToken(), false);
+  assert.equal(calls.some(c => /\/hubs|\/library\/sections/.test(c.url)), false);
+  assert.match(screen.el.textContent, /Press OK to retry/);
+
+  identity = 'abc';
+  online = false;
+  calls.length = 0;
+  keys(screen, 'enter');
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(mediaToken(), false);
+
+  online = true;
+  calls.length = 0;
+  keys(screen, 'enter');
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(calls.some(c => /\/identity$/.test(c.url.split('?')[0]) && !c.headers['X-Plex-Token']), true);
+  assert.equal(mediaToken(), true);
 });
