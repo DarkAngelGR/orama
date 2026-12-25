@@ -245,11 +245,12 @@ export function UsersScreen({ onDone } = {}) {
     busy = true;
     setText(note, 'Switching to ' + u.title + '…');
     const saved = savedJellyfinUser(session.server.id, u.uuid);
-    if (saved) {
+    // An admin with a password always types it; a saved token would hand admin to anyone at the TV.
+    if (saved && !(saved.admin && u.hasPassword)) {
       try {
         const me = await userMe(session.server.uri, saved.token);
         if (!alive) { busy = false; return; }
-        if (me && me.Id === u.uuid) {
+        if (me && me.Id === u.uuid && !(u.hasPassword && me.Policy && me.Policy.IsAdministrator)) {
           finishJellyfin({ AccessToken: saved.token, User: me, ServerId: session.server.id });
           busy = false;
           return;

@@ -159,3 +159,36 @@ test('Kids mode asks for the PIN before signing out or opening Jellyfin login', 
   assert.match(router.top().el.textContent, /Kids PIN/);
   assert.equal(session.token, 'tok-a');
 });
+
+test('a saved admin with a password is asked for it, a saved standard user is not', async t => {
+  for (const admin of [true, false]) {
+    jellyfinSession();
+    localStorage.setItem('ss.jfUsers', JSON.stringify({ srv: { b: { token: 'tok-b', name: 'Sam', admin } } }));
+    const container = new Element();
+    document.body.appendChild(container);
+    router.init(container, () => false);
+    const asked = [];
+    globalThis.fetch = async url => {
+      const href = String(url);
+      asked.push(href);
+      if (href.includes('/Users/Public')) {
+        return Response.json([
+          { Id: 'a', Name: 'Alex', HasPassword: true, HasConfiguredPassword: true },
+          { Id: 'b', Name: 'Sam', HasPassword: true, HasConfiguredPassword: true },
+        ]);
+      }
+      if (href.includes('/QuickConnect/Enabled')) return Response.json(false);
+      if (href.includes('/Users/Me')) return Response.json({ Id: 'b', Name: 'Sam', Policy: { IsAdministrator: admin } });
+      return Response.json({});
+    };
+    const screen = UsersScreen();
+    t.after(() => screen.destroy());
+    router.reset(screen);
+    await settleN(4);
+    screen.onKey('right');
+    screen.onKey('enter');
+    await settleN(6);
+    assert.equal(asked.some(u => u.includes('/Users/Me')), !admin);
+    assert.equal(router.top().name === 'prompt', admin);
+  }
+});
