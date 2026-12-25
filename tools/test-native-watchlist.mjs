@@ -326,44 +326,26 @@ test('a saved companion password stays on the origin it was saved for', () => {
   watchlist.setPassword('');
 });
 
-test('an existing saved password is bound to the current companion address', async () => {
+test('a legacy companion password is dropped and asked for again', async () => {
   const { set } = await import('../app/js/util/store.js');
   watchlist.setManualUrl('192.168.1.20:8789');
   set('wsPassword', 'legacy-secret');
   set('wsPasswordOrigin', undefined);
-  assert.equal(watchlist.password(), 'legacy-secret');
-  watchlist.setMode('auto');
-  session.server = { uri: 'http://10.0.0.8:32400' };
   assert.equal(watchlist.password(), '');
+  assert.equal(watchlist.passwordNeeded(), true);
   watchlist.setManualUrl('');
   watchlist.setPassword('');
 });
 
-test('a legacy companion password does not bind to a friend server', async () => {
+test('a companion password is sent only to the origin it was saved for', async () => {
   const { set } = await import('../app/js/util/store.js');
-  watchlist.setManualUrl('');
-  watchlist.setMode('auto');
-  session.server = { uri: 'http://192.168.1.10:32400', owned: false };
-  set('wsPassword', 'legacy-secret');
-  set('wsPasswordOrigin', undefined);
+  watchlist.setManualUrl('192.168.1.20:8789');
+  watchlist.setPassword('bound-secret');
+  assert.equal(watchlist.password(), 'bound-secret');
+  set('wsPasswordOrigin', 'https://192.168.1.20:8789');
   assert.equal(watchlist.password(), '');
-  session.server = { uri: 'http://192.168.1.10:32400', owned: true };
-  assert.equal(watchlist.password(), 'legacy-secret');
-  watchlist.setPassword('');
-});
-
-test('a legacy companion password is cleared when Automatic becomes the first manual address', async () => {
-  const { set } = await import('../app/js/util/store.js');
-  watchlist.setManualUrl('');
-  watchlist.setMode('auto');
-  session.server = { uri: 'http://192.168.1.10:32400', owned: true };
-  set('wsPassword', 'legacy-secret');
-  set('wsPasswordOrigin', undefined);
-  assert.equal(watchlist.password(), 'legacy-secret');
-  set('wsPassword', 'legacy-secret');
-  set('wsPasswordOrigin', undefined);
-  watchlist.setManualUrl('192.168.1.10:8789');
-  assert.equal(watchlist.password(), '');
+  set('wsPasswordOrigin', 'http://192.168.1.20:8789');
+  assert.equal(watchlist.password(), 'bound-secret');
   watchlist.setManualUrl('');
   watchlist.setPassword('');
 });

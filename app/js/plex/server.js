@@ -28,14 +28,34 @@ export class Server {
     this.cache = new Map();
   }
 
+  // Saved addresses stay unverified until a tokenless /identity match. Every
+  // authenticated call and every token-bearing URL goes through this.
+  unverified() {
+    return this.verified === false;
+  }
+
+  requireVerified() {
+    if (this.unverified()) throw new Error('saved server is not verified');
+  }
+
+  plexRequest(path, opts) {
+    if (this.unverified()) return Promise.reject(new Error('saved server is not verified'));
+    return request(this.uri + path, Object.assign({ token: this.token }, opts));
+  }
+
+  tokenParams(params) {
+    if (this.unverified()) return null;
+    return Object.assign({ 'X-Plex-Token': this.token }, params);
+  }
+
   async get(path, params, { maxAge = 0, timeout, signal } = {}) {
-    if (this.verified === false) throw new Error('saved server is not verified');
+    this.requireVerified();
     const key = withQuery(path, params);
     if (maxAge) {
       const hit = this.cache.get(key);
       if (hit && Date.now() - hit.t < maxAge) return hit.data;
     }
-    const json = await request(this.uri + path, { token: this.token, params, timeout, signal });
+    const json = await this.plexRequest(path, { params, timeout, signal });
     if (!asObj(json)) throw unreadable(this.uri + path);
     const data = json.MediaContainer || json;
     if (!asObj(data)) throw unreadable(this.uri + path);
@@ -50,16 +70,23 @@ export class Server {
   // Posters/backdrops resized (and optionally blurred) by the server, so the TV
   // only ever downloads and decodes pixels it actually shows.
   image(path, width, height, { blur = 0, quality = 85, format = 'jpeg' } = {}) {
-    if (!path || this.verified === false) return '';
-    return withQuery(this.uri + '/photo/:/transcode', {
+    if (!path) return '';
+    const params = this.tokenParams({
       width, height, minSize: 1, upscale: 1, blur: blur || undefined,
-      quality, format, url: path, 'X-Plex-Token': this.token,
+      quality, format, url: path,
     });
+    return params ? withQuery(this.uri + '/photo/:/transcode', params) : '';
   }
 
   url(path, params) {
-    if (this.verified === false) return '';
-    return withQuery(this.uri + path, Object.assign({ 'X-Plex-Token': this.token }, params));
+    const q = this.tokenParams(params);
+    return q ? withQuery(this.uri + path, q) : '';
+  }
+
+  notificationsUrl() {
+    if (this.unverified() || !this.uri) return '';
+    const base = this.uri.replace(/^http/i, 'ws').replace(/\/+$/, '');
+    return base + '/:/websockets/notifications?X-Plex-Token=' + encodeURIComponent(this.token);
   }
 
   // Genre, year, decade, resolution and content rating, as this library lists them.
@@ -183,17 +210,17 @@ export class Server {
   // Delete a movie or show, files included. Plex allows it only for the
   // server owner, with Settings › Library › "Allow media deletion" on.
   deleteItem(ratingKey) {
-    return request(this.uri + '/library/metadata/' + ratingKey, { method: 'DELETE', token: this.token, raw: true, timeout: 30000 });
+    return this.plexRequest('/library/metadata/' + ratingKey, { method: 'DELETE', raw: true, timeout: 30000 });
   }
 
   // Scan a library section for changes (e.g. files another app deleted).
   scanSection(sectionId) {
-    return request(this.uri + '/library/sections/' + sectionId + '/refresh', { token: this.token, raw: true }).catch(() => {});
+    return this.plexRequest('/library/sections/' + sectionId + '/refresh', { raw: true }).catch(() => {});
   }
 
   // Ask Plex to re-read a title's files (e.g. a subtitle file Bazarr replaced).
   refresh(ratingKey) {
-    return request(this.uri + '/library/metadata/' + ratingKey + '/refresh', { method: 'PUT', token: this.token, raw: true }).catch(() => {});
+    return this.plexRequest('/library/metadata/' + ratingKey + '/refresh', { method: 'PUT', raw: true }).catch(() => {});
   }
 
   // Trailers, featurettes etc. for a movie or show: local extras files and the
@@ -207,10 +234,12 @@ export class Server {
   // any (Settings › Library › "Generate video preview thumbnails").
   async previewThumbs(part) {
     if (!part || !part.id || !/sd/.test(part.indexes || '')) return null;
+    const href = this.url('/library/parts/' + part.id + '/indexes/sd');
+    if (!href) return null;
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : 0;
     try {
-      const r = await fetch(this.url('/library/parts/' + part.id + '/indexes/sd'), { signal: ctrl ? ctrl.signal : undefined, redirect: 'error' });
+      const r = await fetch(href, { signal: ctrl ? ctrl.signal : undefined, redirect: 'error' });
       if (!r.ok) throw new Error('Plex answered ' + r.status);
       return r.arrayBuffer();
     } catch (e) {
@@ -332,25 +361,25 @@ export class Server {
   }
 
   timeline(params) {
-    return request(this.uri + '/:/timeline', { token: this.token, params, timeout: 8000 }).catch(() => {});
+    return this.plexRequest('/:/timeline', { params, timeout: 8000 }).catch(() => {});
   }
 
   // Drop it from Continue Watching without changing its watched state.
   removeFromContinueWatching(ratingKey) {
-    return request(this.uri + '/actions/removeFromContinueWatching', {
-      method: 'PUT', token: this.token, params: { ratingKey }, raw: true, timeout: 8000,
+    return this.plexRequest('/actions/removeFromContinueWatching', {
+      method: 'PUT', params: { ratingKey }, raw: true, timeout: 8000,
     });
   }
 
   scrobble(ratingKey) {
-    return request(this.uri + '/:/scrobble', {
-      token: this.token, params: { identifier: 'com.plexapp.plugins.library', key: ratingKey },
+    return this.plexRequest('/:/scrobble', {
+      params: { identifier: 'com.plexapp.plugins.library', key: ratingKey },
     });
   }
 
   unscrobble(ratingKey) {
-    return request(this.uri + '/:/unscrobble', {
-      token: this.token, params: { identifier: 'com.plexapp.plugins.library', key: ratingKey },
+    return this.plexRequest('/:/unscrobble', {
+      params: { identifier: 'com.plexapp.plugins.library', key: ratingKey },
     });
   }
 
@@ -360,7 +389,7 @@ export class Server {
   // profile 5, which the TV can't show; Plex tone maps it).
   transcodeUrl(item, { session, offsetMs = 0, mediaIndex = 0, maxBitrate = 40000, resolution = '3840x2160', audioStreamID, subtitleStreamID, forceVideo = false } = {}) {
     const extra = plexProfileExtra();
-    return withQuery(this.uri + '/video/:/transcode/universal/start.m3u8', Object.assign({}, identity(), {
+    const params = this.tokenParams(Object.assign({}, identity(), {
       path: '/library/metadata/' + item.ratingKey,
       mediaIndex, partIndex: 0,
       protocol: 'hls', fastSeek: 1,
@@ -376,8 +405,8 @@ export class Server {
       audioBoost: 100, location: 'lan', copyts: 1,
       session, 'X-Plex-Session-Identifier': session,
       'X-Plex-Client-Profile-Extra': extra,
-      'X-Plex-Token': this.token,
     }));
+    return params ? withQuery(this.uri + '/video/:/transcode/universal/start.m3u8', params) : '';
   }
 
   // On-demand subtitles. Search returns the normalized hits; download asks Plex
@@ -395,16 +424,16 @@ export class Server {
     const o = opts || {};
     const id = o.itemId || subtitleItemId(item);
     // 2xx is enough. PMS often answers this PUT with an empty body or XML.
-    return request(this.uri + '/library/metadata/' + id + '/subtitles', {
-      method: 'PUT', token: this.token, timeout: 60000, raw: true, signal: o.signal,
+    return this.plexRequest('/library/metadata/' + id + '/subtitles', {
+      method: 'PUT', timeout: 60000, raw: true, signal: o.signal,
       params: plexDownloadParams(result),
     });
   }
 
   // Selected audio/subtitle streams are stored per part on the server.
   selectStreams(partId, { audioStreamID, subtitleStreamID }) {
-    return request(this.uri + '/library/parts/' + partId, {
-      method: 'PUT', token: this.token,
+    return this.plexRequest('/library/parts/' + partId, {
+      method: 'PUT',
       params: { audioStreamID, subtitleStreamID, allParts: 1 },
     }).catch(() => {});
   }
@@ -415,21 +444,22 @@ export class Server {
   // for a sidecar (advancedSubtitles=text keeps ASS as text instead of burning).
   // /library/streams/{id} is the fallback for a stream Plex has already extracted.
   embeddedTextUrls(item, sub, mediaIndex = 0) {
-    const primary = withQuery(this.uri + '/video/:/transcode/universal/subtitles', Object.assign({}, identity(), {
+    const params = this.tokenParams(Object.assign({}, identity(), {
       path: '/library/metadata/' + item.ratingKey,
       mediaIndex, partIndex: 0,
       protocol: 'http',
       directPlay: 0, directStream: 1, directStreamAudio: 1,
       subtitles: 'sidecar', advancedSubtitles: 'text',
       subtitleStreamID: sub && sub.id,
-      'X-Plex-Token': this.token,
     }));
+    if (!params) return ['', ''];
+    const primary = withQuery(this.uri + '/video/:/transcode/universal/subtitles', params);
     return [primary, this.url('/library/streams/' + (sub && sub.id), { encoding: 'utf-8' })];
   }
 
   stopTranscode(session) {
-    return request(this.uri + '/video/:/transcode/universal/stop', {
-      token: this.token, params: { session }, timeout: 5000,
+    return this.plexRequest('/video/:/transcode/universal/stop', {
+      params: { session }, timeout: 5000,
     }).catch(() => {});
   }
 }

@@ -31,17 +31,18 @@ async function verify(id, onReconnect) {
   // Same rule as reconnect: a profile or server switch that lands first is left alone.
   const token = session.token;
   const server = session.server;
-  if (!server) return;
+  if (!server) return false;
   const same = () => id === startId && session.token === token && session.server === server;
   try {
     if (isJellyfin() || token === 'lan-dev') await server.get('/identity');
     else await confirmSavedServer(server);
-    if (!same()) return;
+    if (!same()) return false;
     session.verified = true;
     server.verified = true;
+    return true;
   } catch (e) {
-    if (!same()) return;
-    if (e.status === 401) { signOut(); goLogin(); return; }
+    if (!same()) return false;
+    if (e.status === 401) { signOut(); goLogin(); return false; }
     session.verified = false;
     server.verified = false;
     warn(e.identity ? 'saved server identity did not match, re-resolving' : 'saved server unreachable, re-resolving', e.message);
@@ -49,16 +50,28 @@ async function verify(id, onReconnect) {
       // reconnect() installs a new server object, so compare against that one:
       // null means a profile or server switch got there first.
       const fresh = await reconnect();
-      if (!fresh || id !== startId || session.token !== token || session.server !== fresh) return;
+      if (!fresh || id !== startId || session.token !== token || session.server !== fresh) return false;
       session.verified = true;
       fresh.verified = true;
       onReconnect();
+      return true;
     } catch (err) {
-      if (!same()) return;
+      if (!same()) return false;
       session.verified = false;
       if (session.server) session.server.verified = false;
       if (err.status === 401) { signOut(); goLogin(); }
+      return false;
     }
+  }
+}
+
+async function verifyUntilReady(id, onReconnect) {
+  let wait = 1000;
+  while (id === startId && session.token && session.server) {
+    if (await verify(id, onReconnect)) return;
+    if (id !== startId || session.verified !== false) return;
+    await new Promise(resolve => setTimeout(resolve, wait));
+    wait = Math.min(wait * 2, 30000);
   }
 }
 
@@ -109,11 +122,12 @@ function start() {
       enter();
       verify(id, () => { if (!choosingProfile) goHome(); });
     } else {
-      // Tokenless /identity first so a reused address cannot receive the Plex token.
-      // Offline or slow servers still reach Home from cache after the check fails.
+      // Cached Home paints at once. Tokenless /identity retries until the saved
+      // server answers, so a reused address never receives the Plex token.
       session.verified = false;
       session.server.verified = false;
-      verify(id, () => {}).then(enter, enter);
+      enter();
+      verifyUntilReady(id, () => { if (!choosingProfile) goHome(); });
     }
   } else {
     goLogin();

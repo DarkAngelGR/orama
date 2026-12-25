@@ -69,7 +69,7 @@ export function DownloadsScreen() {
       { label: 'Connection', value: m === 'off' ? 'Off' : isJellyfin() && !watchlist.manualUrl() ? 'Not set' : (isJellyfin() || m === 'manual') ? 'Saved address' : 'Automatic',
         run: () => { watchlist.setMode(m === 'off' ? (watchlist.manualUrl() || isJellyfin() ? 'manual' : 'auto') : 'off'); check(); } },
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
-      { label: 'Password', value: watchlist.password() ? 'Set' : 'None', run: editPassword },
+      { label: 'Password', value: watchlist.password() ? 'Set' : (watchlist.passwordNeeded() ? 'Enter again' : 'None'), run: editPassword },
     ];
     if (isJellyfin()) {
       items.push({

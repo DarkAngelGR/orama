@@ -1113,6 +1113,11 @@ test('Home never sends the Plex token to an unverified address, and recovers aft
   session.user = { title: 'Owner' };
   session.verified = false;
   server.verified = false;
+  set('homeCache', {
+    server: 'abc',
+    sections: [],
+    hubs: [hub('continueWatching', 'Continue Watching', movie('42', { title: 'Cached Film', thumb: '/library/metadata/42/thumb' }))],
+  });
   const calls = [];
   let identity = 'zzz';
   let online = true;
@@ -1131,9 +1136,11 @@ test('Home never sends the Plex token to an unverified address, and recovers aft
   const screen = HomeScreen();
   t.after(() => screen.destroy());
   for (let i = 0; i < 6; i++) await settle();
+  assert.match(screen.el.textContent, /Cached Film/);
   assert.equal(mediaToken(), false);
   assert.equal(calls.some(c => /\/hubs|\/library\/sections/.test(c.url)), false);
-  assert.match(screen.el.textContent, /Press OK to retry/);
+  await assert.rejects(() => Promise.resolve().then(() => server.scrobble('42')), /not verified/);
+  assert.equal(mediaToken(), false);
 
   identity = 'abc';
   online = false;
@@ -1141,10 +1148,52 @@ test('Home never sends the Plex token to an unverified address, and recovers aft
   keys(screen, 'enter');
   for (let i = 0; i < 6; i++) await settle();
   assert.equal(mediaToken(), false);
+  assert.match(screen.el.textContent, /Cached Film/);
 
   online = true;
+  identity = 'abc';
   calls.length = 0;
   keys(screen, 'enter');
+  for (let i = 0; i < 8; i++) await settle();
+  assert.equal(calls.some(c => /\/identity$/.test(c.url.split('?')[0]) && !c.headers['X-Plex-Token']), true);
+  assert.equal(mediaToken(), true);
+});
+
+test('Home retries tokenless verification with backoff after Plex returns', async t => {
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  const server = new Server({
+    uri: 'http://192.168.1.10:32400', token: 'secret-token', id: 'abc', name: 'Home',
+  });
+  session.server = server;
+  session.token = 'secret-token';
+  session.user = { title: 'Owner' };
+  session.verified = false;
+  server.verified = false;
+  set('homeCache', {
+    server: 'abc',
+    sections: [],
+    hubs: [hub('movie.recentlyadded', 'Recently Added', movie('7', { title: 'Cached Again' }))],
+  });
+  const calls = [];
+  let online = false;
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), headers: opts.headers || {} });
+    if (!online) throw new TypeError('Failed to fetch');
+    if (String(url).includes('/identity')) return Response.json({ machineIdentifier: 'abc' });
+    return Response.json({ MediaContainer: { Directory: [], Hub: [] } });
+  };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  for (let i = 0; i < 6; i++) await settle();
+  assert.match(screen.el.textContent, /Cached Again/);
+  const mediaToken = () => calls.some(c => String(c.url).startsWith('http://192.168.1.10:32400')
+    && ((c.headers && c.headers['X-Plex-Token'] === 'secret-token')
+      || String(c.url).includes('secret-token') || String(c.url).includes('X-Plex-Token')));
+  assert.equal(mediaToken(), false);
+
+  online = true;
+  await new Promise(resolve => setTimeout(resolve, 1200));
   for (let i = 0; i < 8; i++) await settle();
   assert.equal(calls.some(c => /\/identity$/.test(c.url.split('?')[0]) && !c.headers['X-Plex-Token']), true);
   assert.equal(mediaToken(), true);

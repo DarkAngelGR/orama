@@ -30,8 +30,6 @@ export function newer(a, b) {
 // 'auto' (the Plex server's host: Orama Server, else the old installer), 'off', or 'manual'.
 export function mode() { return BETA ? 'off' : store.get('upMode', 'auto'); }
 export function setMode(m) {
-  const next = m === 'auto' ? 'auto' : m;
-  if (next !== mode()) dropUnboundPassword();
   store.set('upMode', m === 'auto' ? undefined : m);
 }
 export function manualUrl() { return store.get('upUrl', ''); }
@@ -45,58 +43,41 @@ function originOf(url) {
   }
 }
 
-function knownUpdateOrigin() {
-  if (mode() === 'manual') return originOf(manualUrl());
-  if (mode() !== 'auto') return '';
-  if (!(session.server && session.server.owned === true)) return '';
-  const host = plexLanHost();
-  return host ? originOf('http://' + host + ':' + DEFAULT_PORT) : '';
-}
-
-function autoUpdateOrigin(origin) {
-  const known = knownUpdateOrigin();
-  if (!known || !origin) return false;
-  if (known === origin) return true;
-  try {
-    const a = new URL(known);
-    const b = new URL(origin);
-    return a.protocol === b.protocol && a.hostname === b.hostname
-      && ((a.port === String(DEFAULT_PORT) && b.port === String(LEGACY_PORT))
-        || (a.port === String(LEGACY_PORT) && b.port === String(DEFAULT_PORT)));
-  } catch (e) {
-    return false;
-  }
-}
+let askPasswordAgain = false;
 
 function dropUnboundPassword() {
   if (store.get('upPassword', '') && !store.get('upPasswordOrigin', '')) {
     store.set('upPassword', undefined);
+    store.set('upPasswordOrigin', undefined);
+    askPasswordAgain = true;
   }
 }
 
 function passwordFor(origin) {
+  dropUnboundPassword();
   const pw = store.get('upPassword', '');
   if (!pw || !origin) return '';
-  const saved = store.get('upPasswordOrigin', '');
-  if (!saved) {
-    const known = knownUpdateOrigin();
-    if (!known || (known !== origin && !(mode() === 'auto' && autoUpdateOrigin(origin)))) return '';
-    store.set('upPasswordOrigin', known);
-    return pw;
-  }
-  if (saved === origin) return pw;
-  return mode() === 'auto' && autoUpdateOrigin(origin) && autoUpdateOrigin(saved) ? pw : '';
+  return store.get('upPasswordOrigin', '') === origin ? pw : '';
 }
 
 export function password() { return passwordFor(originOf(baseUrl())); }
+export function passwordNeeded() { dropUnboundPassword(); return askPasswordAgain && !password(); }
 export function setPassword(pw) {
+  askPasswordAgain = false;
   if (!pw) {
     store.set('upPassword', undefined);
     store.set('upPasswordOrigin', undefined);
     return;
   }
+  const origin = originOf(baseUrl());
+  if (!origin) {
+    store.set('upPassword', undefined);
+    store.set('upPasswordOrigin', undefined);
+    askPasswordAgain = true;
+    return;
+  }
   store.set('upPassword', pw);
-  store.set('upPasswordOrigin', originOf(baseUrl()) || knownUpdateOrigin() || undefined);
+  store.set('upPasswordOrigin', origin);
 }
 
 export function setManualUrl(url) {
@@ -107,13 +88,11 @@ export function setManualUrl(url) {
   if (u && !/:\d+$/.test(u.replace(/^https?:\/\//i, ''))) u += ':' + DEFAULT_PORT;
   const next = u || '';
   const destChanged = next !== prev || (next && prevMode !== 'manual') || (!next && prevMode === 'manual');
-  if (destChanged) {
-    if (prev && next !== prev) {
-      store.set('upPassword', undefined);
-      store.set('upPasswordOrigin', undefined);
-    } else {
-      dropUnboundPassword();
-    }
+  if (destChanged && prev && next !== prev) {
+    store.set('upPassword', undefined);
+    store.set('upPasswordOrigin', undefined);
+  } else if (destChanged) {
+    dropUnboundPassword();
   }
   store.set('upUrl', u || undefined);
   if (u) setMode('manual');
@@ -198,6 +177,10 @@ function authHeaders(targetBase) {
   return pw ? { Authorization: 'Basic ' + btoa('flexplex:' + pw) } : {};
 }
 
+function updatesPasswordMessage() {
+  return passwordNeeded() ? 'Enter the Orama Server password again' : 'Orama Server needs its password';
+}
+
 // Offer Install or Reinstall only for the running version or a newer release.
 export function offerInstall(version) {
   if (!version) return false;
@@ -224,7 +207,7 @@ export async function installerStatus() {
       problem = problem || 'Can\'t reach Orama Server at ' + where;
       continue;
     }
-    if (r.status === 401) { problem = 'Orama Server needs its password'; continue; }
+    if (r.status === 401) { problem = updatesPasswordMessage(); continue; }
     if (!r.ok || !asObj(r.data) || r.data.product !== 'flexplex-installer') {
       if (!/password/.test(problem)) problem = 'That address isn\'t Orama Server';
       continue;

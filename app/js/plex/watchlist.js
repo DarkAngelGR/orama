@@ -18,8 +18,6 @@ export function mode() {
 }
 
 export function setMode(m) {
-  const next = m === 'auto' || !m ? 'auto' : m;
-  if (next !== mode()) dropUnboundPassword();
   store.set('wsMode', m === 'auto' ? undefined : m);
 }
 
@@ -39,7 +37,6 @@ export function setManualUrl(url) {
     store.set('wsPassword', undefined);
     store.set('wsPasswordOrigin', undefined);
   } else if (destChanged) {
-    dropUnboundPassword();
     if ((u || '') !== prev) store.set('wsJellyfinShare', undefined);
   }
   store.set('wsUrl', u || undefined);
@@ -52,53 +49,49 @@ function companionOrigin() {
   return m ? m[1].toLowerCase() : '';
 }
 
-function knownPriorCompanionOrigin() {
-  const manual = manualUrl();
-  if (manual) {
-    const m = /^(https?:\/\/[^/?#]+)/i.exec(String(manual).trim());
-    return m ? m[1].toLowerCase() : '';
-  }
-  if (mode() !== 'auto') return '';
-  // Auto mode uses the Plex LAN host. A friend's server is not ours, so a
-  // password saved before origins were recorded must not bind there.
-  if (!(session.server && session.server.owned === true)) return '';
-  const host = plexLanHost();
-  return host ? ('http://' + host + ':' + DEFAULT_PORT) : '';
-}
+let askPasswordAgain = false;
 
 function dropUnboundPassword() {
   if (store.get('wsPassword', '') && !store.get('wsPasswordOrigin', '')) {
     store.set('wsPassword', undefined);
+    store.set('wsPasswordOrigin', undefined);
     store.set('wsJellyfinShare', undefined);
+    askPasswordAgain = true;
   }
 }
 
-// The saved password is only for the origin it was stored against. A password
-// saved before origins were recorded binds only to a known prior companion
-// address; otherwise the TV asks for the password again.
+// The saved password is only for the exact origin it was stored against.
+// A password saved without an origin is dropped; the TV asks for it again.
 export function password() {
+  dropUnboundPassword();
   const pw = store.get('wsPassword', '');
   if (!pw) return '';
   const origin = companionOrigin();
   if (!origin) return '';
-  const saved = store.get('wsPasswordOrigin', '');
-  if (!saved) {
-    const known = knownPriorCompanionOrigin();
-    if (!known || known !== origin) return '';
-    store.set('wsPasswordOrigin', origin);
-    return pw;
-  }
-  return saved === origin ? pw : '';
+  return store.get('wsPasswordOrigin', '') === origin ? pw : '';
+}
+
+export function passwordNeeded() {
+  dropUnboundPassword();
+  return askPasswordAgain && !password();
 }
 
 export function setPassword(pw) {
+  askPasswordAgain = false;
   if (!pw) {
     store.set('wsPassword', undefined);
     store.set('wsPasswordOrigin', undefined);
     return;
   }
+  const origin = companionOrigin();
+  if (!origin) {
+    store.set('wsPassword', undefined);
+    store.set('wsPasswordOrigin', undefined);
+    askPasswordAgain = true;
+    return;
+  }
   store.set('wsPassword', pw);
-  store.set('wsPasswordOrigin', companionOrigin() || undefined);
+  store.set('wsPasswordOrigin', origin);
 }
 
 export function shareJellyfin() {
@@ -214,7 +207,9 @@ async function call(path, { method = 'GET', body, timeout = 8000 } = {}) {
   } finally {
     clearTimeout(timer);
   }
-  if (res.status === 401) throw new WatchlistError('Orama Server needs its password (Settings › Downloads)', 401);
+  if (res.status === 401) throw new WatchlistError(passwordNeeded()
+    ? 'Enter the Orama Server password again'
+    : 'Orama Server needs its password (Settings › Downloads)', 401);
   // An older watchlist-sync without the TV endpoints answers 404.
   if (res.status === 404) throw new WatchlistError('Orama Server is out of date: update it on the server', 404);
   let data = {};

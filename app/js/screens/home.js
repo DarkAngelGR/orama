@@ -137,6 +137,21 @@ export function HomeScreen() {
   retryButton.textContent = 'Retry';
   let loading = true;
   let loadError = '';
+  let retryTimer = 0;
+  let retryWait = 1000;
+  function plexUnverified() {
+    const server = session.server;
+    return !isJellyfin() && session.token !== 'lan-dev' && server
+      && (session.verified === false || server.verified === false);
+  }
+  function scheduleReload() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => {
+      retryTimer = 0;
+      if (visible) load();
+    }, retryWait);
+    retryWait = Math.min(retryWait * 2, 30000);
+  }
   function emptyState(message, canRetry) {
     setText(emptyText, message);
     toggleClass(empty, 'hidden', !message);
@@ -680,18 +695,20 @@ export function HomeScreen() {
       if (!rows.length) emptyState(loadError, true);
       return;
     }
-    if (!isJellyfin() && session.token !== 'lan-dev' && (session.verified === false || server.verified === false)) {
+    if (plexUnverified()) {
       try {
         await confirmSavedServer(server);
         if (gen !== loadGen || session.server !== server || session.user !== user) return;
         session.verified = true;
         server.verified = true;
+        retryWait = 1000;
         notifications.refresh();
       } catch (e) {
         if (gen !== loadGen) return;
         loading = false;
         loadError = 'Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.';
         if (!rows.length) emptyState(loadError, true);
+        scheduleReload();
         return;
       }
     }
@@ -707,6 +724,7 @@ export function HomeScreen() {
         ...hub, Metadata: (hub.Metadata || []).filter(item => item && !acquisitionItem(item)),
       }));
       store.set('homeCache', { server: server.id, sections, hubs: cacheHubs });
+      retryWait = 1000;
       loadTaste();
       loadUpcoming();
       loadDiscover();
@@ -718,6 +736,7 @@ export function HomeScreen() {
       loading = false;
       loadError = 'Couldn\'t load from ' + (server.name || 'the server') + '. Press OK to retry.';
       if (!rows.length) emptyState(loadError, true);
+      scheduleReload();
     }
   }
 
@@ -917,6 +936,8 @@ export function HomeScreen() {
       syncTimer = 0;
       clearTimeout(serverTimer);
       serverTimer = 0;
+      clearTimeout(retryTimer);
+      retryTimer = 0;
     },
     destroy() {
       tasteRequest++;
@@ -931,6 +952,8 @@ export function HomeScreen() {
       clearTimeout(togetherTimer);
       clearTimeout(syncTimer);
       clearTimeout(serverTimer);
+      clearTimeout(retryTimer);
+      retryTimer = 0;
       serverGen++;
       rail.destroy();
       unsubscribe();
@@ -955,6 +978,12 @@ export function HomeScreen() {
       }
       if (action === 'hold') { openTileMenu(); return true; }
       const row = rows[rowIndex];
+      // Cached rows stay on screen while the saved address is unverified.
+      // OK retries the tokenless check even then, and never opens a title yet.
+      if (action === 'enter' && (plexUnverified() || loadError)) {
+        if (!loading) load();
+        return true;
+      }
       if (!row) {
         if (action === 'up') { openRail(); return true; }
         if (action === 'enter') { if (!loading) load(); return true; }

@@ -91,8 +91,8 @@ function onMessage(e) {
 }
 
 function wsUrl(s) {
-  const base = s.uri.replace(/^http/i, 'ws').replace(/\/+$/, '');
-  return base + '/:/websockets/notifications?X-Plex-Token=' + encodeURIComponent(s.token);
+  if (s && typeof s.notificationsUrl === 'function') return s.notificationsUrl();
+  return '';
 }
 
 function plexUnverified(s) {
@@ -153,9 +153,11 @@ function connect() {
     return;
   }
   if (!server || typeof WebSocket === 'undefined') { startPolling(); return; }
+  const href = wsUrl(server);
+  if (!href) return;
   let opened = false;
   try {
-    ws = new WebSocket(wsUrl(server));
+    ws = new WebSocket(href);
   } catch (e) {
     startPolling();
     return;

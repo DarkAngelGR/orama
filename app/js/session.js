@@ -43,7 +43,14 @@ export function makeServer(rec) {
   return rec && rec.kind === 'jellyfin' ? new JellyfinServer(rec) : new Server(rec);
 }
 
-if (saved) session.server = makeServer(saved);
+if (saved) {
+  session.server = makeServer(saved);
+  // A restored Plex address is unverified until tokenless /identity matches.
+  if (session.server && saved.kind !== 'jellyfin') {
+    session.verified = false;
+    session.server.verified = false;
+  }
+}
 
 export function isJellyfin() {
   return !!(session.server && session.server.kind === 'jellyfin');

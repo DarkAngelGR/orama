@@ -110,6 +110,46 @@ test('a saved Plex server is confirmed without sending the token', async () => {
   }
 });
 
+test('an unverified Plex server never sends the token on requests or URLs', async () => {
+  const { Server } = await import('../app/js/plex/server.js');
+  const calls = [];
+  const saved = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    calls.push({ url: String(url), headers: opts.headers || {} });
+    return new Response(JSON.stringify({ MediaContainer: {} }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  try {
+    const server = new Server({
+      uri: 'http://192.168.1.10:32400', token: 'secret-token', id: 'abc', name: 'Home',
+    });
+    server.verified = false;
+    await assert.rejects(() => server.get('/hubs'), /not verified/);
+    await assert.rejects(() => Promise.resolve().then(() => server.scrobble('1')), /not verified/);
+    await assert.rejects(() => Promise.resolve().then(() => server.unscrobble('1')), /not verified/);
+    await assert.rejects(() => Promise.resolve().then(() => server.removeFromContinueWatching('1')), /not verified/);
+    await assert.rejects(() => Promise.resolve().then(() => server.deleteItem('1')), /not verified/);
+    await server.timeline({ ratingKey: '1' });
+    assert.equal(await server.previewThumbs({ id: '9', indexes: 'sd' }), null);
+    assert.equal(server.image('/library/metadata/1/thumb', 100, 150), '');
+    assert.equal(server.url('/library/parts/1/file.mkv'), '');
+    assert.equal(server.transcodeUrl({ ratingKey: '1' }, { session: 's' }), '');
+    assert.deepEqual(server.embeddedTextUrls({ ratingKey: '1' }, { id: '2' }), ['', '']);
+    assert.equal(server.notificationsUrl(), '');
+    assert.equal(calls.length, 0);
+
+    server.verified = true;
+    await server.get('/hubs');
+    await server.scrobble('1');
+    assert.equal(calls.some(c => c.headers['X-Plex-Token'] === 'secret-token'), true);
+    assert.match(server.image('/library/metadata/1/thumb', 100, 150), /X-Plex-Token=secret-token/);
+    assert.match(server.notificationsUrl(), /X-Plex-Token=secret-token/);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
 test('identity is probed without the Plex token', async () => {
   const calls = [];
   const saved = globalThis.fetch;

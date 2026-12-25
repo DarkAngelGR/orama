@@ -146,22 +146,19 @@ test('auto mode does not send server A password after switching to server B', as
   assert.equal(lastOpts[0].headers.Authorization, undefined);
 });
 
-test('a legacy update password stays put until the destination changes', async () => {
+test('a legacy update password is dropped and asked for again', async () => {
   const { set } = await import('../app/js/util/store.js');
   updates.setMode('auto');
   set('upPassword', 'legacy-secret');
   set('upPasswordOrigin', undefined);
-  serve({ 'http://192.168.1.10:8789/api/updates/status': { status: 200, data: STATUS } });
-  await updates.installerStatus();
-  assert.match(lastOpts[0].headers.Authorization, /^Basic /);
-
-  set('upPassword', 'legacy-secret');
-  set('upPasswordOrigin', undefined);
-  updates.setManualUrl('192.168.1.10:8789');
   assert.equal(updates.password(), '');
+  assert.equal(updates.passwordNeeded(), true);
+  serve({ 'http://192.168.1.10:8789/api/updates/status': { status: 401, data: {} } });
+  await assert.rejects(updates.installerStatus(), /Enter the Orama Server password again/);
+  assert.equal(lastOpts[0].headers.Authorization, undefined);
 });
 
-test('auto mode sends the saved password to a legacy installer on 8790', async () => {
+test('auto mode does not send an 8789 password to a legacy installer on 8790', async () => {
   updates.setPassword('update-secret');
   serve({
     'http://192.168.1.10:8789/api/updates/status': { status: 404, data: { error: 'not found' } },
@@ -169,8 +166,19 @@ test('auto mode sends the saved password to a legacy installer on 8790', async (
   });
   await updates.installerStatus();
   assert.equal(updates.baseUrl(), 'http://192.168.1.10:8790');
+  const first = lastOpts.find((_, i) => calls[i].includes('192.168.1.10:8789'));
   const legacy = lastOpts.find((_, i) => calls[i].includes('192.168.1.10:8790'));
-  assert.match(legacy.headers.Authorization, /^Basic /);
+  assert.match(first.headers.Authorization, /^Basic /);
+  assert.equal(legacy.headers.Authorization, undefined);
+});
+
+test('a manual legacy installer address keeps its own password', async () => {
+  updates.setManualUrl('192.168.1.10:8790');
+  updates.setPassword('legacy-secret');
+  serve({ 'http://192.168.1.10:8790/api/status': { status: 200, data: STATUS } });
+  await updates.installerStatus();
+  assert.equal(updates.baseUrl(), 'http://192.168.1.10:8790');
+  assert.match(lastOpts[0].headers.Authorization, /^Basic /);
 });
 
 test('startInstall rejects an older version and allows reinstalling the running one', async () => {

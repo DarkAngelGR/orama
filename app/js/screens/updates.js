@@ -120,7 +120,7 @@ export function UpdatesScreen() {
       { label: 'Connection', value: m === 'off' ? 'Off' : m === 'manual' ? 'Saved address' : 'Automatic',
         run: () => { updates.setMode(m === 'off' ? (updates.manualUrl() ? 'manual' : 'auto') : 'off'); check(false); } },
       { label: 'Address', value: base ? base.replace(/^https?:\/\//, '') : '—', run: editAddress },
-      { label: 'Password', value: updates.password() ? 'Set' : 'None', run: editPassword },
+      { label: 'Password', value: updates.password() ? 'Set' : (updates.passwordNeeded() ? 'Enter again' : 'None'), run: editPassword },
     );
     const kept = keep ? items.findIndex(it => it.label === keep) : -1;
     if (kept >= 0) index = kept;
