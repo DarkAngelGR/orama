@@ -925,3 +925,82 @@ test('a Hide finishing while the next query is being typed does not cancel it', 
   await new Promise(resolve => setTimeout(resolve, 450));
   assert.ok(searched.includes('alien'));
 });
+
+test('cached Discover picks disappear once a Jellyfin parental limit is added, even after the cache expired', async t => {
+  setManualUrl('companion.test');
+  notifications.pause(true);
+  const now = Date.now;
+  let skew = 0;
+  Date.now = () => now() + skew;
+  t.after(() => { Date.now = now; notifications.pause(false); });
+  const server = jellyfin();
+  server.hubs = async () => [];
+  server.sections = async () => [];
+  session.user = { uuid: 'viewer-expired', restricted: false };
+  session.token = 'jf-cached';
+  let limit = {};
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe(limit);
+    if (href.includes('/api/tv/discover')) {
+      return Response.json({ sections: [{ id: 'recommended', title: 'Recommended',
+        items: [{ kind: 'movie', title: 'Cached Pick', tmdb: 9, status: 'none' }] }] });
+    }
+    return Response.json({ items: [], ok: true });
+  };
+  const originalImage = globalThis.Image;
+  globalThis.Image = class { };
+  t.after(() => { globalThis.Image = originalImage; });
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  const show = async () => { screen.onShow(); for (let i = 0; i < 6; i++) await settle(); };
+  await show();
+  const rowText = () => screen.el.querySelectorAll('.row').map(row => row.textContent).join('');
+  assert.match(rowText(), /Cached Pick/);
+  limit = { MaxParentalRating: 10 };
+  skew = 4 * 3600000;
+  server.hubs = async () => { throw new Error('offline'); };
+  screen.onHide();
+  await show();
+  assert.doesNotMatch(rowText(), /Cached Pick/);
+});
+
+test('hiding the only AI result updates the status and keeps Retry usable', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'viewer-only', restricted: false };
+  session.token = 'jf-only';
+  let broken = false;
+  server.search = async () => { if (broken) throw new Error('test server unavailable'); return []; };
+  server.genreNames = async () => [];
+  server.req = async () => ({ Items: [] });
+  let hidden = false;
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe();
+    if (href.includes('/api/tv/feedback')) hidden = true;
+    if (href.includes('/api/tv/ai/search')) {
+      return Response.json({ available: true, items: hidden ? [] : [{ kind: 'movie', title: 'Only Film', tmdb: 77, status: 'none' }] });
+    }
+    return Response.json({ items: [], ok: true });
+  };
+  const { feedback } = await import('../app/js/plex/watchlist.js');
+  for (const fails of [false, true]) {
+    broken = fails;
+    hidden = false;
+    const screen = SearchScreen();
+    t.after(() => screen.destroy());
+    screen.el.querySelector('.search-input').value = 'Best sci-fi shows';
+    screen.onShow();
+    await settle();
+    keys(screen, 'down', 'right', 'right', 'enter');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.match(screen.el.textContent, /Only Film/);
+    await feedback({ type: 'movie', tmdb: 77, title: 'Only Film' }, 'hide');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.doesNotMatch(screen.el.textContent, /Only Film/);
+    assert.match(screen.el.textContent, fails ? /Search failed/ : /Nothing found/);
+    keys(screen, 'down', 'enter');
+    for (let i = 0; i < 4; i++) await settle();
+  }
+});

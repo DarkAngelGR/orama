@@ -504,19 +504,22 @@ export function HomeScreen() {
     }
   }
 
+  function dropDiscover() {
+    discoverLoadedAt = 0;
+    if (!discoverHubs.length && !worthItems.length) return;
+    discoverHubs = [];
+    worthItems = [];
+    worthSignature = '';
+    setHubs(composed());
+  }
+
   // Trending and recommended titles you don't have, from Radarr/Sonarr via
   // watchlist-sync; OK opens their page with Request. Every 3 hours at most.
   async function loadDiscover() {
     if (kidsOn() || !watchlist.baseUrl() || !watchlist.discoverEnabled()) return;
     if (Date.now() - discoverLoadedAt < 3 * 3600000 && discoverLoadedEpoch === watchlist.recommendationEpoch()) {
       // Cached picks still obey a parental limit added since they were fetched.
-      if (discoverHubs.length && !(await watchlist.aiAllowed())) {
-        discoverHubs = [];
-        worthItems = [];
-        worthSignature = '';
-        discoverLoadedAt = 0;
-        setHubs(composed());
-      }
+      if (discoverHubs.length && !(await watchlist.aiAllowed())) dropDiscover();
       return;
     }
     const gen = ++discoverGen;
@@ -527,10 +530,7 @@ export function HomeScreen() {
     discoverLoadedEpoch = epoch;
     try {
       if (!(await watchlist.aiAllowed())) {
-        if (gen === discoverGen) {
-          discoverHubs = [];
-          discoverLoadedAt = 0;
-        }
+        if (gen === discoverGen) dropDiscover();
         return;
       }
       const sections = await discoverySections();

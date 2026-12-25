@@ -128,6 +128,17 @@ export function SearchScreen() {
     let person = null;
     let elsewhere = null;
     let aiHub = null;
+    let done = false;
+    // Status and Retry, again whenever a late AI refresh changes what's left.
+    const finish = () => {
+      done = true;
+      if (failed) {
+        retry = true;
+        paintChoices();
+        setText(status, rows.length ? 'Some results couldn’t load' : 'Search failed');
+        render();
+      } else if (!rows.length) setText(status, 'Nothing found for “' + q + '”');
+    };
     const publish = () => {
       if (gen !== generation || kids !== kidsOn()) return;
       const hubs = [sm].concat(groups, [person, elsewhere, aiHub]).filter(Boolean);
@@ -148,6 +159,7 @@ export function SearchScreen() {
         Metadata: items.slice(0, 20), onSelect: openCatalog,
       } : null;
       publish();
+      if (done) finish();
       if (items.length) watchlist.aiEvent('served', 'ai-search', Math.min(120, items.length)).catch(() => {});
     };
     reloadAI = descriptive ? loadAI : null;
@@ -192,12 +204,7 @@ export function SearchScreen() {
     if (gen !== generation) return;
     await ai;
     if (gen !== generation || kids !== kidsOn()) return;
-    if (failed) {
-      retry = true;
-      paintChoices();
-      setText(status, rows.length ? 'Some results couldn’t load' : 'Search failed');
-      render();
-    } else if (!rows.length) setText(status, 'Nothing found for “' + q + '”');
+    finish();
   }
 
   function titleRows(hubs) {
