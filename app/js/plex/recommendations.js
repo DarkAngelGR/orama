@@ -41,7 +41,8 @@ export function discoverySections() {
   const address = baseUrl();
   if (!address) return Promise.resolve([]);
   const viewer = session.user && session.user.uuid ? String(session.user.uuid) : '';
-  const key = [address, viewer, recommendationEpoch(), mood(), diversity()].join('|');
+  const token = session.token || '';
+  const key = [address, viewer, token, recommendationEpoch(), mood(), diversity()].join('|');
   if (!discovery || discovery.key !== key || Date.now() - discovery.at >= 120000) {
     const entry = { key, at: Date.now() };
     entry.promise = discover().catch(e => {

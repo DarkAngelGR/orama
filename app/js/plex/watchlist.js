@@ -101,18 +101,33 @@ function parsedCallUrl(base, path) {
   try { return new URL(String(base || '') + String(path || '')); } catch (e) { return null; }
 }
 
-// Decide from the URL that will actually be requested. A saved address with a
-// path or query must not inherit the AI allowlist from the appended suffix.
+// AI tokens are only for a companion saved as a bare origin: scheme, host, port.
+function companionBareOrigin(base) {
+  try {
+    const parsed = new URL(String(base || ''));
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return '';
+    if (parsed.pathname && parsed.pathname !== '/') return '';
+    return parsed.origin;
+  } catch (e) {
+    return '';
+  }
+}
+
+// Exact Discover/feedback paths, and a single safe segment under /api/tv/ai/.
 function aiProfilePath(pathname) {
   const path = pathname || '';
-  return path === '/api/tv/discover' || path.indexOf('/api/tv/discover/') === 0 ||
-    path === '/api/tv/feedback' || path.indexOf('/api/tv/ai/') === 0;
+  if (path === '/api/tv/discover' || path === '/api/tv/feedback') return true;
+  return /^\/api\/tv\/ai\/[A-Za-z0-9][A-Za-z0-9_-]*$/.test(path);
 }
 
 function maySendProfileToken(base, path) {
   if (!session.token) return false;
+  const origin = companionBareOrigin(base);
+  if (!origin) return false;
   const parsed = parsedCallUrl(base, path);
-  if (!parsed || parsed.protocol !== 'https:' || !aiProfilePath(parsed.pathname)) return false;
+  if (!parsed || parsed.protocol !== 'https:' || parsed.origin !== origin) return false;
+  if (!aiProfilePath(parsed.pathname)) return false;
   // Jellyfin tokens follow the same trust rule as native watchlist calls.
   if (jellyfinServer() && !jellyfinTrusted()) return false;
   return true;
@@ -321,7 +336,21 @@ export const MOODS = [
 ];
 
 let discoveryEpoch = 0;
+const epochWatchers = [];
 export function recommendationEpoch() { return discoveryEpoch; }
+
+export function onRecommendationEpoch(fn) {
+  epochWatchers.push(fn);
+  return () => {
+    const at = epochWatchers.indexOf(fn);
+    if (at >= 0) epochWatchers.splice(at, 1);
+  };
+}
+
+function bumpDiscovery() {
+  discoveryEpoch++;
+  epochWatchers.forEach(fn => { try { fn(discoveryEpoch); } catch (e) { /* a screen can outlive its listener */ } });
+}
 
 export function mood() {
   const uuid = session.user && session.user.uuid ? session.user.uuid : 'default';
@@ -339,7 +368,7 @@ export function cycleMood() {
   const next = MOODS[(current + 1) % MOODS.length].id;
   const uuid = session.user && session.user.uuid ? session.user.uuid : 'default';
   store.set('aiMood:' + uuid, next === 'any' ? undefined : next);
-  discoveryEpoch++;
+  bumpDiscovery();
 }
 
 function profileId() {
@@ -351,15 +380,13 @@ function knownPlexRestricted() {
   return !!(u && (u.restricted || u.managed));
 }
 
-// Same rule as Person Discovery: restricted/managed Home profiles, and a
-// saved login whose flags are still unknown, stay closed. Unknown asks plex.tv
-// once; a failed lookup counts as restricted.
-async function plexRestricted() {
-  const u = session.user;
-  if (!u) return true;
-  if (u.restricted !== undefined || u.managed !== undefined) return knownPlexRestricted();
-  if (!session.accountToken) return true;
-  const token = session.accountToken;
+const RESTRICTION_FAIL_MS = 30000;
+let plexLookup = null;
+let plexLookupFail = null;
+let jellyfinLookup = null;
+let jellyfinLookupFail = null;
+
+async function lookupPlexRestricted(u, token) {
   try {
     const me = (await homeUsers(token)).find(x => x.uuid === u.uuid);
     if (session.user !== u || session.accountToken !== token) return true;
@@ -367,36 +394,69 @@ async function plexRestricted() {
     u.restricted = !!me.restricted;
     u.managed = !!me.managed;
     store.set('user', u);
+    plexLookupFail = null;
     return knownPlexRestricted();
   } catch (e) {
+    plexLookupFail = { user: u, token: token, until: Date.now() + RESTRICTION_FAIL_MS };
     return true;
   }
 }
 
-// Jellyfin requests ask the companion to confirm the profile. AI uses that
-// check when the session is trusted, and Jellyfin's own Policy otherwise.
+// Same rule as Person Discovery: restricted/managed Home profiles, and a
+// saved login whose flags are still unknown, stay closed. Unknown asks plex.tv
+// once; concurrent callers share that lookup, and a failure stays closed briefly.
+async function plexRestricted() {
+  const u = session.user;
+  if (!u) return true;
+  if (u.restricted !== undefined || u.managed !== undefined) return knownPlexRestricted();
+  if (!session.accountToken) return true;
+  const token = session.accountToken;
+  if (plexLookupFail && plexLookupFail.user === u && plexLookupFail.token === token &&
+      Date.now() < plexLookupFail.until) return true;
+  if (plexLookup && plexLookup.user === u && plexLookup.token === token) return plexLookup.promise;
+  const promise = lookupPlexRestricted(u, token).then(result => {
+    if (plexLookup && plexLookup.promise === promise) plexLookup = null;
+    return result;
+  });
+  plexLookup = { user: u, token: token, promise: promise };
+  return promise;
+}
+
+async function readJellyfinRestricted(server, u, token) {
+  if (!server.uri || !token) return true;
+  try {
+    const me = await userMe(server.uri, token);
+    if (session.user !== u || jellyfinServer() !== server) return true;
+    const restricted = jellyfinPolicyRestricted(me);
+    u.restricted = restricted;
+    store.set('user', u);
+    jellyfinLookupFail = null;
+    return restricted;
+  } catch (e) {
+    jellyfinLookupFail = { server: server, user: u, token: token, until: Date.now() + RESTRICTION_FAIL_MS };
+    return true;
+  }
+}
+
+// Restriction comes from the signed-in Jellyfin server's Policy, never from
+// the companion. The answer is cached for this session/profile; a failed read
+// stays closed for a short time.
 async function jellyfinRestricted() {
   const server = jellyfinServer();
   const u = session.user;
   if (!server || !u) return true;
-  if (jellyfinTrusted()) {
-    try {
-      await nativeSession();
-    } catch (e) {
-      if (!e || e.status !== 404) return true;
-    }
-  }
-  if (session.user !== u || jellyfinServer() !== server) return true;
-  if (u.restricted !== undefined) return !!u.restricted;
-  try {
-    const me = await userMe(server.uri, server.token || session.token);
-    if (session.user !== u || jellyfinServer() !== server) return true;
-    u.restricted = jellyfinPolicyRestricted(me);
-    store.set('user', u);
-    return !!u.restricted;
-  } catch (e) {
-    return true;
-  }
+  const token = server.token || session.token || '';
+  if (jellyfinLookup && jellyfinLookup.server === server && jellyfinLookup.user === u &&
+      jellyfinLookup.token === token) return jellyfinLookup.promise;
+  if (jellyfinLookupFail && jellyfinLookupFail.server === server && jellyfinLookupFail.user === u &&
+      jellyfinLookupFail.token === token && Date.now() < jellyfinLookupFail.until) return true;
+  const promise = readJellyfinRestricted(server, u, token).then(result => {
+    if (jellyfinLookupFail && jellyfinLookupFail.user === u && jellyfinLookupFail.token === token &&
+        jellyfinLookup && jellyfinLookup.promise === promise) jellyfinLookup = null;
+    return result;
+  });
+  jellyfinLookup = { server: server, user: u, token: token, promise: promise };
+  return promise;
 }
 
 // Kids mode, restricted Plex Home profiles, and restricted Jellyfin profiles
@@ -417,7 +477,7 @@ export function cycleDiversity() {
   const steps = [0, 25, 50, 75, 100];
   const at = steps.indexOf(diversity());
   store.set('aiDiversity', steps[(at + 1) % steps.length]);
-  discoveryEpoch++;
+  bumpDiscovery();
 }
 
 // Titles you don't have yet. The active Orama profile is passed as a hint
@@ -427,9 +487,10 @@ export async function discover() {
   try {
     if (!(await aiAllowed())) return [];
     const who = profileId();
+    const token = session.token;
     const query = '?viewer=' + encodeURIComponent(who) + '&diversity=' + diversity() + '&mood=' + mood();
     const r = await call('/api/tv/discover' + query, { timeout: 30000 });
-    if (!(await aiAllowed()) || who !== profileId()) return [];
+    if (!(await aiAllowed()) || who !== profileId() || token !== session.token) return [];
     return (r.sections || []).map(s => ({ id: s.id, title: s.title, items: (s.items || []).map(toCatalog) }));
   } catch (e) {
     if (e.status === 404) return [];
@@ -449,7 +510,7 @@ export async function feedback(item, action) {
   const response = await call('/api/tv/feedback', {
     method: 'POST', body: { viewer, kind, id, action }, timeout: 10000,
   });
-  discoveryEpoch++;
+  bumpDiscovery();
   return response;
 }
 

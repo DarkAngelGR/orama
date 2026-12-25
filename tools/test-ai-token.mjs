@@ -8,7 +8,8 @@ localStorage.setItem = (key, value) => localStorage.set(key, value);
 localStorage.removeItem = key => localStorage.delete(key);
 
 const watchlist = await import('../app/js/plex/watchlist.js');
-const { session } = await import('../app/js/session.js');
+const { session, jellyfinPolicyRestricted } = await import('../app/js/session.js');
+const { discoverySections } = await import('../app/js/plex/recommendations.js');
 
 const originalFetch = globalThis.fetch;
 
@@ -26,12 +27,16 @@ afterEach(() => {
 });
 
 function json(data) {
+  const body = JSON.stringify(data);
   return {
     ok: true,
     status: 200,
     json: async () => data,
+    text: async () => body,
   };
 }
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
 
 async function capture(url, extra = {}) {
   const calls = [];
@@ -51,6 +56,7 @@ async function capture(url, extra = {}) {
       return json({ product: 'watchlist-sync' });
     }
     if (String(href).includes('/api/tv/watchlist/session')) return json({ ok: true });
+    if (String(href).includes('/Users/Me')) return json({ Policy: {} });
     return json({ ok: true });
   };
   await watchlist.discover();
@@ -113,6 +119,17 @@ test('profile token allowlist uses the final parsed URL, not the appended path',
   assert.equal(tokenOf(calls[0]), undefined);
   assert.equal(new URL(calls[0].href).pathname, '/gateway/api/tv/discover');
   assert.equal(calls[0].redirect, 'error');
+
+  calls.length = 0;
+  set('wsUrl', 'https://nas.test:8789/api/tv/discover/relay');
+  await watchlist.discover();
+  await watchlist.aiSearch('something quiet for tonight');
+  await watchlist.feedback({ type: 'movie', tmdb: 42 }, 'more');
+  assert.ok(calls.length >= 3);
+  calls.forEach(c => {
+    assert.equal(tokenOf(c), undefined);
+    assert.equal(new URL(c.href).origin, 'https://nas.test:8789');
+  });
 });
 
 test('Jellyfin AI calls honour Share Jellyfin session and the companion password', async () => {
@@ -126,7 +143,7 @@ test('Jellyfin AI calls honour Share Jellyfin session and the companion password
   const ai = untrusted.filter(c => /\/api\/tv\/(discover|ai\/|feedback)/.test(new URL(c.href).pathname));
   assert.ok(ai.length >= 5);
   ai.forEach(c => assert.equal(tokenOf(c), undefined));
-  assert.equal(untrusted.some(c => JSON.stringify(c).includes('jf-secret')), false);
+  assert.equal(untrusted.filter(c => c.href.includes('nas.test')).some(c => JSON.stringify(c).includes('jf-secret')), false);
 
   watchlist.setShareJellyfin(true);
   const shared = await capture('https://nas.test:8789', {
@@ -169,4 +186,145 @@ test('restricted Plex and Jellyfin profiles get no AI search, Discover, or feedb
   assert.deepEqual(await watchlist.aiSearch('something quiet for tonight'), []);
   await assert.rejects(() => watchlist.feedback({ type: 'movie', tmdb: 42 }, 'hide'), /stay off|403/);
   assert.equal(calls.filter(c => /\/api\/tv\/(discover|ai\/|feedback)/.test(c.href)).length, 0);
+});
+
+test('Jellyfin BlockedTags without a max rating stay restricted', async () => {
+  assert.equal(jellyfinPolicyRestricted({ Policy: { BlockedTags: ['horror'] } }), true);
+  assert.equal(jellyfinPolicyRestricted({ Policy: { AllowedTags: ['family'] } }), true);
+  assert.equal(jellyfinPolicyRestricted({ Policy: { BlockUnratedItems: ['Movie'] } }), true);
+  assert.equal(jellyfinPolicyRestricted({ Policy: { AccessSchedules: [{ DayOfWeek: 'Sunday' }] } }), true);
+  assert.equal(jellyfinPolicyRestricted({ Policy: { MaxParentalRating: 7 } }), true);
+  assert.equal(jellyfinPolicyRestricted({ Policy: {} }), false);
+  assert.equal(jellyfinPolicyRestricted({}), true);
+
+  const calls = [];
+  session.server = { kind: 'jellyfin', uri: 'http://jellyfin.test', token: 'jf-kid', id: 'jf' };
+  session.user = { uuid: 'jf-kid', title: 'Kid', restricted: false };
+  session.token = 'jf-kid';
+  watchlist.setManualUrl('https://nas.test:8789');
+  watchlist.setPassword('pw');
+  globalThis.fetch = async (href, opts) => {
+    calls.push({ href: String(href), headers: (opts && opts.headers) || {} });
+    if (String(href).includes('/Users/Me')) return json({ Policy: { BlockedTags: ['horror'] } });
+    return json({
+      available: true,
+      items: [{ kind: 'movie', title: 'Adult Film', tmdb: 9, status: 'none' }],
+      sections: [{ id: 'recommended', title: 'For you', items: [{ kind: 'movie', title: 'Adult Film', tmdb: 9 }] }],
+    });
+  };
+  assert.deepEqual(await watchlist.discover(), []);
+  assert.deepEqual(await watchlist.aiSearch('something quiet for tonight'), []);
+  await assert.rejects(() => watchlist.feedback({ type: 'movie', tmdb: 42 }, 'hide'), /stay off|403/);
+  assert.equal(calls.some(c => c.href.includes('/Users/Me')), true);
+  assert.equal(calls.filter(c => /\/api\/tv\/(discover|ai\/|feedback)/.test(c.href)).length, 0);
+  assert.equal(calls.some(c => c.headers['X-Emby-Token'] || c.href.includes('/api/tv/watchlist/session')), false);
+});
+
+test('Jellyfin AI restriction uses the signed-in server Policy, not the companion', async () => {
+  const calls = [];
+  session.server = { kind: 'jellyfin', uri: 'http://jellyfin.test', token: 'jf-secret', id: 'jf' };
+  session.user = { uuid: 'jf-viewer', title: 'Ada', restricted: false };
+  session.token = 'jf-secret';
+  watchlist.setManualUrl('http://nas.test:8789');
+  watchlist.setPassword('pw');
+  globalThis.fetch = async (href, opts) => {
+    calls.push({ href: String(href), headers: (opts && opts.headers) || {} });
+    if (String(href).includes('/Users/Me')) return json({ Policy: {} });
+    if (String(href).includes('/api/tv/watchlist/session')) {
+      return { ok: false, status: 503, json: async () => ({ error: 'JELLYFIN_URL missing' }) };
+    }
+    if (String(href).includes('/api/tv/discover')) return json({ sections: [] });
+    if (String(href).includes('/api/tv/ai/search')) return json({ available: true, items: [] });
+    return json({ ok: true });
+  };
+  await watchlist.discover();
+  await watchlist.aiSearch('something quiet for tonight');
+  await watchlist.aiStats();
+  await watchlist.aiEvent('served', 'recommended', 2);
+  const jellyfinCalls = calls.filter(c => c.href.includes('/Users/Me'));
+  assert.equal(jellyfinCalls.length, 1);
+  assert.equal(calls.some(c => c.href.includes('/api/tv/watchlist/session')), false);
+  assert.equal(calls.some(c => c.headers['X-Emby-Token']), false);
+  assert.equal(calls.some(c => JSON.stringify(c).includes('jf-secret') && c.href.includes('nas.test')), false);
+  assert.ok(calls.some(c => c.href.includes('/api/tv/discover')));
+});
+
+test('concurrent AI actions share one plex.tv home users lookup', async () => {
+  const calls = [];
+  let release;
+  session.server = { kind: 'plex', uri: 'http://192.168.1.10:32400', id: 'plex' };
+  session.user = { uuid: 'viewer-1', title: 'Ada' };
+  session.token = 'profile-secret';
+  session.accountToken = 'account-secret';
+  watchlist.setManualUrl('https://nas.test:8789');
+  globalThis.fetch = async (href, opts) => {
+    calls.push(String(href));
+    if (String(href).includes('/home/users')) {
+      await new Promise(resolve => { release = resolve; });
+      return json({ users: [{ uuid: 'viewer-1', restricted: false, managed: false }] });
+    }
+    if (String(href).includes('/api/tv/ai/search')) return json({ available: true, items: [] });
+    if (String(href).includes('/api/tv/discover')) return json({ sections: [] });
+    if (String(href).includes('/api/tv/ai/stats')) return json({ by_source: {}, feedback: {} });
+    return json({ ok: true });
+  };
+  const pending = Promise.all([
+    watchlist.discover(),
+    watchlist.aiSearch('something quiet for tonight'),
+    watchlist.aiStats(),
+    watchlist.aiEvent('open', 'recommended'),
+  ]);
+  for (let i = 0; i < 10 && typeof release !== 'function'; i++) await tick();
+  assert.equal(typeof release, 'function');
+  release();
+  await pending;
+  assert.equal(calls.filter(href => href.includes('/home/users')).length, 1);
+
+  calls.length = 0;
+  session.user = { uuid: 'viewer-2', title: 'Bea' };
+  session.token = 'profile-2';
+  session.accountToken = 'account-2';
+  globalThis.fetch = async href => {
+    calls.push(String(href));
+    if (String(href).includes('/home/users')) throw new Error('plex.tv down');
+    return json({ sections: [], available: true, items: [], ok: true });
+  };
+  assert.deepEqual(await watchlist.discover(), []);
+  assert.deepEqual(await watchlist.aiSearch('something quiet for tonight'), []);
+  assert.equal(calls.filter(href => href.includes('/home/users')).length, 1);
+});
+
+test('Discover pending work is dropped when the profile token changes', async () => {
+  const discoverTokens = [];
+  let release;
+  session.server = { kind: 'plex', uri: 'http://192.168.1.10:32400', id: 'plex' };
+  session.user = { uuid: 'viewer-a', title: 'Ada', restricted: false, managed: false };
+  session.token = 'token-a1';
+  session.accountToken = 'token-a1';
+  watchlist.setManualUrl('https://nas.test:8789');
+  globalThis.fetch = async (href, opts) => {
+    if (String(href).includes('/api/tv/discover')) {
+      discoverTokens.push((opts.headers || {})['X-Orama-Profile-Token']);
+      if (discoverTokens.length === 1) await new Promise(resolve => { release = resolve; });
+      return json({ sections: [{ id: 'recommended', title: 'For you', items: [] }] });
+    }
+    return json({ ok: true, sections: [] });
+  };
+  const first = discoverySections();
+  for (let i = 0; i < 10 && typeof release !== 'function'; i++) await tick();
+  session.user = { uuid: 'viewer-b', title: 'Bea', restricted: false, managed: false };
+  session.token = 'token-b';
+  const second = discoverySections();
+  session.user = { uuid: 'viewer-a', title: 'Ada', restricted: false, managed: false };
+  session.token = 'token-a2';
+  const third = discoverySections();
+  assert.equal(typeof release, 'function');
+  release();
+  const firstResult = await first;
+  await second;
+  await third;
+  assert.deepEqual(firstResult, []);
+  assert.ok(discoverTokens.length >= 2);
+  assert.equal(discoverTokens[0], 'token-a1');
+  assert.equal(discoverTokens[discoverTokens.length - 1], 'token-a2');
 });

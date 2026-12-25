@@ -83,9 +83,15 @@ const keys = (screen, ...actions) => actions.forEach(action => screen.onKey(acti
 const focusedChoice = screen => screen.el.querySelector('.search-choice.focus')?.textContent;
 
 function jellyfin() {
-  session.server = new JellyfinServer({ id: 'media', userId: 'viewer' });
+  session.server = new JellyfinServer({
+    id: 'media', userId: 'viewer', uri: 'http://jellyfin.test', token: 'jf-secret',
+  });
   session.user = { uuid: 'viewer' };
   return session.server;
+}
+
+function jellyfinMe(policy = {}) {
+  return Response.json({ Id: 'viewer', Name: 'Viewer', Policy: policy });
 }
 
 test('empty Search focuses the field on entry', t => {
@@ -436,6 +442,7 @@ test('taste feedback keeps focus on Your taste so the next OK cannot request', a
   const requested = [];
   globalThis.fetch = async (url, opts) => {
     const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe();
     if (href.includes('/lookup?')) {
       return Response.json({ items: [{ tmdb: 42, kind: 'movie', title: 'Sunny', status: 'none' }] });
     }
@@ -477,6 +484,7 @@ test('restricted profiles do not see unfiltered AI Search results', async t => {
   const aiCalls = [];
   globalThis.fetch = async url => {
     const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe({ MaxParentalRating: 10 });
     if (href.includes('/api/tv/ai/search')) {
       aiCalls.push(href);
       return Response.json({
@@ -507,6 +515,7 @@ test('AI Search refreshes after Hide from recommendations and Back', async t => 
   let hidden = false;
   globalThis.fetch = async url => {
     const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe();
     if (href.includes('/api/tv/ai/search')) {
       return Response.json({
         available: true,
@@ -529,6 +538,57 @@ test('AI Search refreshes after Hide from recommendations and Back', async t => 
   const { feedback } = await import('../app/js/plex/watchlist.js');
   await feedback({ type: 'movie', tmdb: 77, title: 'Hidden Film' }, 'hide');
   screen.onShow();
+  await settle();
+  await settle();
+  assert.doesNotMatch(screen.el.textContent, /Hidden Film/);
+});
+
+test('Back during Hide refreshes AI Search when the save finishes', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: false };
+  session.token = 'jf-secret';
+  server.search = async () => [];
+  server.genreNames = async () => [];
+  server.req = async () => ({ Items: [] });
+  let hidden = false;
+  let releaseHide;
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe();
+    if (href.includes('/api/tv/ai/search')) {
+      return Response.json({
+        available: true,
+        items: hidden ? [] : [{ kind: 'movie', title: 'Hidden Film', tmdb: 77, status: 'none' }],
+      });
+    }
+    if (href.includes('/api/tv/feedback')) {
+      await new Promise(resolve => { releaseHide = resolve; });
+      hidden = true;
+      return Response.json({ ok: true });
+    }
+    return Response.json({ items: [], ok: true });
+  };
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  screen.el.querySelector('.search-input').value = 'something quiet for tonight';
+  screen.onShow();
+  await settle();
+  keys(screen, 'down', 'right', 'right', 'enter');
+  await settle();
+  await settle();
+  assert.match(screen.el.textContent, /Hidden Film/);
+  const { feedback } = await import('../app/js/plex/watchlist.js');
+  const saving = feedback({ type: 'movie', tmdb: 77, title: 'Hidden Film' }, 'hide');
+  await settle();
+  screen.onHide();
+  screen.onShow();
+  await settle();
+  await settle();
+  assert.match(screen.el.textContent, /Hidden Film/);
+  assert.equal(typeof releaseHide, 'function');
+  releaseHide();
+  await saving;
   await settle();
   await settle();
   assert.doesNotMatch(screen.el.textContent, /Hidden Film/);
@@ -574,6 +634,111 @@ test('late Discover served counts are dropped after a profile switch', async t =
   await settle();
   assert.equal(events.length, 0);
   assert.doesNotMatch(screen.el.textContent, /Old Pick/);
+});
+
+test('switching A to B to A does not reuse the first Discover request', async t => {
+  setManualUrl('https://companion.test');
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  session.server = {
+    id: 'media', image: () => '', sections: async () => [], hubs: async () => [],
+  };
+  session.user = { uuid: 'viewer-a', restricted: false, managed: false };
+  session.token = 'token-a1';
+  session.accountToken = 'token-a1';
+  const pending = [];
+  const events = [];
+  let discoverCalls = 0;
+  globalThis.fetch = async (url, opts) => {
+    const href = String(url);
+    if (href.includes('/api/tv/discover')) {
+      discoverCalls++;
+      const n = discoverCalls;
+      await new Promise(resolve => { pending[n] = resolve; });
+      return Response.json({
+        sections: [{ id: 'recommended', title: 'Recommended', items: [
+          { kind: 'movie', title: n === 1 ? 'Old Pick' : 'New Pick', tmdb: n, status: 'none' },
+        ] }],
+      });
+    }
+    if (href.includes('/api/tv/ai/event')) {
+      events.push({
+        token: opts && opts.headers && opts.headers['X-Orama-Profile-Token'],
+        body: opts && opts.body,
+      });
+      return Response.json({ ok: true });
+    }
+    return Response.json({ items: [], sections: [] });
+  };
+  const first = HomeScreen();
+  t.after(() => first.destroy());
+  await settle();
+  assert.equal(discoverCalls, 1);
+  first.destroy();
+  session.user = { uuid: 'viewer-b', restricted: false, managed: false };
+  session.token = 'token-b';
+  session.accountToken = 'token-b';
+  const second = HomeScreen();
+  t.after(() => second.destroy());
+  await settle();
+  second.destroy();
+  session.user = { uuid: 'viewer-a', restricted: false, managed: false };
+  session.token = 'token-a2';
+  session.accountToken = 'token-a2';
+  const third = HomeScreen();
+  t.after(() => third.destroy());
+  await settle();
+  assert.ok(discoverCalls >= 2);
+  pending[1]();
+  await settle();
+  await settle();
+  assert.equal(events.length, 0);
+  assert.doesNotMatch(third.el.textContent, /Old Pick/);
+  const latest = discoverCalls;
+  if (pending[latest]) pending[latest]();
+  await settle();
+  await settle();
+  assert.ok(events.length > 0);
+  events.forEach(event => assert.equal(event.token, 'token-a2'));
+  assert.match(third.el.textContent, /New Pick/);
+});
+
+test('unrestricted Jellyfin Discover still loads when the companion has no Jellyfin URL', async t => {
+  setManualUrl('https://companion.test');
+  notifications.pause(true);
+  t.after(() => notifications.pause(false));
+  const server = jellyfin();
+  session.user = { uuid: 'viewer', restricted: false };
+  session.token = 'jf-secret';
+  server.image = () => '';
+  server.sections = async () => [];
+  server.hubs = async () => [];
+  const calls = [];
+  globalThis.fetch = async url => {
+    const href = String(url);
+    calls.push(href);
+    if (href.includes('/Users/Me')) return jellyfinMe();
+    if (href.includes('/api/tv/watchlist/session')) {
+      return new Response(JSON.stringify({ error: 'JELLYFIN_URL missing' }), { status: 503 });
+    }
+    if (href.includes('/api/tv/discover')) {
+      return Response.json({
+        sections: [{ id: 'recommended', title: 'Recommended', items: [
+          { kind: 'movie', title: 'Open Pick', tmdb: 5, status: 'none' },
+        ] }],
+      });
+    }
+    return Response.json({ items: [], sections: [], ok: true });
+  };
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  await settle();
+  await settle();
+  await settle();
+  assert.equal(calls.filter(url => url.includes('/api/tv/watchlist/session')).length, 0);
+  assert.equal(calls.filter(url => url.includes('/Users/Me')).length, 1);
+  assert.equal(calls.some(url => url.includes('jf-secret')), false);
+  assert.match(screen.el.textContent, /Open Pick/);
 });
 
 test('restricted Home profiles skip personalised Discover', async t => {

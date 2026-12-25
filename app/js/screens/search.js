@@ -401,26 +401,32 @@ export function SearchScreen() {
 
   let shownProfile = profile();
   let shownEpoch = watchlist.recommendationEpoch();
+  let visible = false;
+  function refreshIfStale() {
+    const current = profile();
+    const epoch = watchlist.recommendationEpoch();
+    if (current !== shownProfile || epoch !== shownEpoch) {
+      shownProfile = current;
+      shownEpoch = epoch;
+      setRows([]);
+      run(String(input.value || '').trim());
+    }
+  }
+  const stopEpoch = watchlist.onRecommendationEpoch(() => { if (visible) refreshIfStale(); });
   return {
     el,
     name: 'search',
     crumb: 'Search',
     onShow() {
-      const current = profile();
-      const epoch = watchlist.recommendationEpoch();
-      if (current !== shownProfile || epoch !== shownEpoch) {
-        shownProfile = current;
-        shownEpoch = epoch;
-        setRows([]);
-        run(input.value.trim());
-      }
+      visible = true;
+      refreshIfStale();
       ambience.restore();
       rail.paintWho();
       rail.syncServer();
       dress(el);
       if (!input.value) input.focus();
     },
-    onHide() { input.blur(); },
+    onHide() { visible = false; input.blur(); },
     wantsHold() {
       return rowIndex >= 0 && !picker.isOpen && !rail.isOpen() && libraryItem(rows[rowIndex] && rows[rowIndex].current());
     },
@@ -489,6 +495,6 @@ export function SearchScreen() {
       }
       return false;
     },
-    destroy() { clearTimeout(timer); generation++; rail.destroy(); },
+    destroy() { visible = false; stopEpoch(); clearTimeout(timer); generation++; rail.destroy(); },
   };
 }

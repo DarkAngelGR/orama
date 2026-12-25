@@ -37,12 +37,17 @@ export function isJellyfin() {
   return !!(session.server && session.server.kind === 'jellyfin');
 }
 
-// Jellyfin parental limits are the profile restriction Orama can see locally.
+function nonemptyList(value) {
+  return Array.isArray(value) && value.length > 0;
+}
+
+// Any Jellyfin content limit hides unfiltered AI Discover. Missing Policy fails closed.
 export function jellyfinPolicyRestricted(user) {
   const policy = user && user.Policy;
   if (!policy) return true;
-  if (policy.IsAdministrator) return false;
-  return policy.MaxParentalRating != null && policy.MaxParentalRating !== '';
+  if (policy.MaxParentalRating != null && policy.MaxParentalRating !== '') return true;
+  return nonemptyList(policy.BlockedTags) || nonemptyList(policy.AllowedTags) ||
+    nonemptyList(policy.BlockUnratedItems) || nonemptyList(policy.AccessSchedules);
 }
 
 // Signed in to a Jellyfin server: auth = Jellyfin's AuthenticationResult.
