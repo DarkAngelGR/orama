@@ -849,3 +849,79 @@ test('restricted Home profiles skip personalised Discover', async t => {
   assert.equal(calls.filter(url => url.includes('/api/tv/discover')).length, 0);
   assert.doesNotMatch(screen.el.textContent, /Adult Film|Recommended/);
 });
+
+test('cached Discover picks disappear once a Jellyfin parental limit is added', async t => {
+  setManualUrl('companion.test');
+  notifications.pause(true);
+  const now = Date.now;
+  let skew = 0;
+  Date.now = () => now() + skew;
+  t.after(() => { Date.now = now; notifications.pause(false); });
+  const server = jellyfin();
+  server.hubs = async () => [];
+  server.sections = async () => [];
+  session.user = { uuid: 'viewer-cached', restricted: false };
+  session.token = 'jf-cached';
+  let limit = {};
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe(limit);
+    if (href.includes('/api/tv/discover')) {
+      return Response.json({ sections: [{ id: 'recommended', title: 'Recommended',
+        items: [{ kind: 'movie', title: 'Cached Pick', tmdb: 9, status: 'none' }] }] });
+    }
+    return Response.json({ items: [], ok: true });
+  };
+  const originalImage = globalThis.Image;
+  globalThis.Image = class { };
+  t.after(() => { globalThis.Image = originalImage; });
+  const screen = HomeScreen();
+  t.after(() => screen.destroy());
+  const show = async () => { screen.onShow(); for (let i = 0; i < 6; i++) await settle(); };
+  await show();
+  const rowText = () => screen.el.querySelectorAll('.row').map(row => row.textContent).join('');
+  assert.match(rowText(), /Cached Pick/);
+  limit = { MaxParentalRating: 10 };
+  skew = 61000;
+  screen.onHide();
+  await show();
+  assert.doesNotMatch(rowText(), /Cached Pick/);
+});
+
+test('a Hide finishing while the next query is being typed does not cancel it', async t => {
+  setManualUrl('companion.test');
+  const server = jellyfin();
+  session.user = { uuid: 'viewer-typing', restricted: false };
+  session.token = 'jf-typing';
+  const searched = [];
+  server.search = async q => { searched.push(q); return []; };
+  server.genreNames = async () => [];
+  server.req = async () => ({ Items: [] });
+  globalThis.fetch = async url => {
+    const href = String(url);
+    if (href.includes('/Users/Me')) return jellyfinMe();
+    return Response.json({ available: true, items: [], ok: true });
+  };
+  // The fake DOM drops listeners; keep the input's so typing can be replayed.
+  const create = document.createElement;
+  let typed;
+  t.mock.method(document, 'createElement', tag => {
+    const el = create(tag);
+    if (tag === 'input') el.addEventListener = (type, fn) => { if (type === 'input') typed = fn; };
+    return el;
+  });
+  const screen = SearchScreen();
+  t.after(() => screen.destroy());
+  const input = screen.el.querySelector('.search-input');
+  input.value = 'Best sci-fi shows';
+  screen.onShow();
+  await settle();
+  keys(screen, 'down', 'right', 'right', 'enter');
+  for (let i = 0; i < 4; i++) await settle();
+  input.value = 'alien';
+  typed();
+  const { feedback } = await import('../app/js/plex/watchlist.js');
+  await feedback({ type: 'movie', tmdb: 1, title: 'x' }, 'hide');
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.ok(searched.includes('alien'));
+});

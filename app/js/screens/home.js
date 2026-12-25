@@ -508,7 +508,17 @@ export function HomeScreen() {
   // watchlist-sync; OK opens their page with Request. Every 3 hours at most.
   async function loadDiscover() {
     if (kidsOn() || !watchlist.baseUrl() || !watchlist.discoverEnabled()) return;
-    if (Date.now() - discoverLoadedAt < 3 * 3600000 && discoverLoadedEpoch === watchlist.recommendationEpoch()) return;
+    if (Date.now() - discoverLoadedAt < 3 * 3600000 && discoverLoadedEpoch === watchlist.recommendationEpoch()) {
+      // Cached picks still obey a parental limit added since they were fetched.
+      if (discoverHubs.length && !(await watchlist.aiAllowed())) {
+        discoverHubs = [];
+        worthItems = [];
+        worthSignature = '';
+        discoverLoadedAt = 0;
+        setHubs(composed());
+      }
+      return;
+    }
     const gen = ++discoverGen;
     const epoch = watchlist.recommendationEpoch();
     const user = session.user;

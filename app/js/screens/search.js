@@ -98,14 +98,13 @@ export function SearchScreen() {
     const changed = query !== q;
     query = q;
     const gen = ++generation;
+    reloadAI = null;
     if (q.length >= 2 && save) remember(q);
     retry = false;
     paintChoices();
     chips.textContent = '';
-    if (changed || q.length < 2) {
-      pinnedFocus = null;
-      setRows([]);
-    } else render();
+    if (changed || q.length < 2) setRows([]);
+    else render();
     if (q.length < 2) { setText(status, ''); return; }
     setText(status, 'Searching…');
 
@@ -124,9 +123,6 @@ export function SearchScreen() {
     // Search natural-language descriptions only, not every title keystroke.
     // The AI ranks metadata asynchronously and never blocks local library search.
     const descriptive = !kids && q.length >= 12 && q.trim().split(/\s+/).length >= 3;
-    const ai = descriptive
-      ? watchlist.aiSearch(q).catch(e => { warn('AI discovery unavailable', e.message); return []; })
-      : Promise.resolve([]);
     let groups = [];
     let sm = null;
     let person = null;
@@ -141,6 +137,21 @@ export function SearchScreen() {
       }
       if (hubs.length && !retry) setText(status, '');
     };
+    // Also re-run alone after a taste change, so other rows and focus stay put.
+    const loadAI = async () => {
+      const epoch = watchlist.recommendationEpoch();
+      const items = await watchlist.aiSearch(q)
+        .catch(e => { warn('AI discovery unavailable', e.message); return []; });
+      if (gen !== generation || kids !== kidsOn() || epoch !== watchlist.recommendationEpoch()) return;
+      aiHub = items.length ? {
+        hubIdentifier: 'ai-search', title: 'AI picks for your description',
+        Metadata: items.slice(0, 20), onSelect: openCatalog,
+      } : null;
+      publish();
+      if (items.length) watchlist.aiEvent('served', 'ai-search', Math.min(120, items.length)).catch(() => {});
+    };
+    reloadAI = descriptive ? loadAI : null;
+    const ai = descriptive ? loadAI() : Promise.resolve();
     const smartDone = smart.then(result => { sm = result; publish(); });
     const peopleDone = people.then(result => { person = result; publish(); });
     try {
@@ -179,16 +190,8 @@ export function SearchScreen() {
     }
     await peopleDone;
     if (gen !== generation) return;
-    const aiItems = await ai;
+    await ai;
     if (gen !== generation || kids !== kidsOn()) return;
-    if (aiItems.length && !kidsOn()) {
-      aiHub = {
-        hubIdentifier: 'ai-search', title: 'AI picks for your description',
-        Metadata: aiItems.slice(0, 20), onSelect: openCatalog,
-      };
-      publish();
-      watchlist.aiEvent('served', 'ai-search', Math.min(120, aiItems.length)).catch(() => {});
-    }
     if (failed) {
       retry = true;
       paintChoices();
@@ -240,6 +243,7 @@ export function SearchScreen() {
   }
 
   let genreList = null;
+  let reloadAI = null;
   async function smartRow(q) {
     const server = session.server;
     if (!server.smartSearch) return null;
@@ -311,27 +315,8 @@ export function SearchScreen() {
     return rest;
   }
 
-  let pinnedFocus = null;
-  function pinFocus() {
-    const row = rows[rowIndex];
-    const item = row && row.current();
-    pinnedFocus = item ? { hubId: row.hubId, ratingKey: item.ratingKey } : pinnedFocus;
-  }
-  function restorePinnedFocus() {
-    if (!pinnedFocus) return false;
-    for (let i = 0; i < rows.length; i++) {
-      const at = rows[i].items.findIndex(it => it.ratingKey === pinnedFocus.ratingKey);
-      if (at < 0) continue;
-      rowIndex = i;
-      rows[i].focusIndex(at);
-      return true;
-    }
-    return false;
-  }
-
   function setRows(hubs) {
-    if (rowIndex >= 0) pinFocus();
-    const keepKey = pinnedFocus && pinnedFocus.ratingKey;
+    const focused = rows[rowIndex];
     const previous = new Map(rows.map(row => [row.hubId, row]));
     let y = 0;
     rows = hubs.map(hub => {
@@ -340,7 +325,7 @@ export function SearchScreen() {
       previous.delete(id);
       if (row) {
         const item = row.current();
-        row.setItems(hub.Metadata, (item && item.ratingKey) || keepKey);
+        row.setItems(hub.Metadata, item && item.ratingKey);
       } else {
         const kind = hub.type === 'episode' ? 'episode' : hub.type === 'person' ? 'person' : 'poster';
         row = new Row({
@@ -356,10 +341,8 @@ export function SearchScreen() {
       return row;
     });
     previous.forEach(row => row.el.remove());
-    if (!restorePinnedFocus()) {
-      if (!rows.length) rowIndex = -1;
-      else if (rowIndex >= 0) rowIndex = Math.min(rowIndex, rows.length - 1);
-    }
+    const kept = focused ? rows.findIndex(row => row.hubId === focused.hubId) : -1;
+    rowIndex = kept >= 0 ? kept : Math.min(rowIndex, rows.length - 1);
     render();
   }
 
@@ -432,13 +415,10 @@ export function SearchScreen() {
       const profileChanged = current !== shownProfile;
       shownProfile = current;
       shownEpoch = epoch;
-      // A Hide (or other taste change) should refresh results in place. Clearing
-      // every row would drop focus onto the search field.
       if (profileChanged) {
-        pinnedFocus = null;
         setRows([]);
-      }
-      run(profileChanged ? String(input.value || '').trim() : query);
+        run(String(input.value || '').trim());
+      } else if (reloadAI) reloadAI();
     }
   }
   const stopEpoch = watchlist.onRecommendationEpoch(() => { if (visible) refreshIfStale(); });
@@ -508,12 +488,11 @@ export function SearchScreen() {
         case 'right': row.move(1); return true;
         case 'up':
           rowIndex--;
-          if (rowIndex < 0) pinnedFocus = null;
           render();
           return true;
         case 'down':
           if (rowIndex < rows.length - 1) { rowIndex++; render(); }
-          else if (retry) { rowIndex = -1; choiceRow = 0; choiceCol = 0; pinnedFocus = null; render(); }
+          else if (retry) { rowIndex = -1; choiceRow = 0; choiceCol = 0; render(); }
           return true;
         case 'enter': row.select(); return true;
         case 'play': case 'playpause': {
